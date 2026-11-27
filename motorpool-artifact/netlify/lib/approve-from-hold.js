@@ -1111,13 +1111,17 @@ async function approvePendingVrf(store, body, options) {
     if (slice) {
       const hold = resolveHold(slice, key);
       const result = applyApproveFromHold(slice, hold, opts);
-      return persistRecordApprove(store, result);
+      const out = await persistRecordApprove(store, result);
+      /* a site request made into this VRF (site-vrf.js): the caller settles the site's PSRF lines */
+      if (hold && hold.site && out && typeof out === "object" && !out.already) out.site = hold.site;
+      return out;
     }
   }
   const snapshot = await loadSnapshot(store, key);
   const hold = resolveHold(snapshot, key);
   const result = applyApproveFromHold(snapshot, hold, opts);
   await persistApprove(store, snapshot, result);
+  if (hold && hold.site && result.payload && !result.payload.already) result.payload.site = hold.site;
   return result.payload;
 }
 

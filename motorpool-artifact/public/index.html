@@ -10027,8 +10027,6 @@ function buildNav(){
     });
   });
 }
-/* site-vrf.js: open Fuel with a site VRF's dispense filled in */
-window.siteVrfDispense=function(o){ S.dispensePrefill=o||null; go("fuel"); };
 function go(v){
   if(v==="vrf"&&S.view!=="vrf") S.draft=null;
   S.view=v; S.sel=null; hideTip(); render(); window.scrollTo(0,0);
@@ -12535,6 +12533,7 @@ function openReserve(no,asApprover){
       toast(madeVrf
         ? "Approved at "+peso(amt)+". VRF "+madeVrf+" is live — do the work, then liquidate it."
         : "RSV-"+r.no+" approved at "+peso(amt)+".");
+      if(r.site && window.SiteVrf) SiteVrf.settle(r.site,"Approved",madeVrf||r.vrfNo||"");   /* the site's PSRF lines (site-vrf.js) */
       m.remove();
       /* The log refresh and the liquidate sheet are not part of the save.
          Let the Approving… row clear before the page rebuilds. */
@@ -12548,6 +12547,7 @@ function openReserve(no,asApprover){
       r.status="Rejected"; r.approvedBy=aw.value.trim(); r.approvedAt=iso();
       r.decisionNote=an.value.trim();
       await saveReserves(r.no); toast("RSV-"+r.no+" rejected.");
+      if(r.site && window.SiteVrf) SiteVrf.settle(r.site,"Rejected","");
       m.remove(); render();
     });
     arow.appendChild(okb); arow.appendChild(nob);
@@ -12640,7 +12640,6 @@ function approveView(){
     ["Approved — not liquidated", String(approvedReserves().length), "on the reserve log"],
     ["Tolerance", Math.round(varianceTol()*100)+"%", "before a liquidation is flagged", true]
   ]));
-  if(window.SiteVrf) g.appendChild(SiteVrf.card());   /* site VRFs from the PSRF (site-vrf.js, 2026-11-27) */
   g.appendChild(cancelRequestsCard());
 
   var tol=el("div","card");
@@ -18291,6 +18290,13 @@ function vrfView(){
   }
   var d=S.draft;
   var g=el("div","grid"); g.style.gap="var(--space-4)";
+  /* site requests from the PSRF (site-vrf.js, 2026-11-28): Make VRF fills this form; Jeffrey's approval settles the site */
+  if(d.site){
+    var sb=el("div","banner info");
+    sb.innerHTML="<b>From the site's PSRF "+esc(d.site.psrf)+"</b> ("+esc(d.site.project)+") — paid by "+esc(d.site.route&&d.site.route.payBy||"")+
+      (d.site.route&&d.site.route.supplier?(" to "+esc(d.site.route.supplier)):"")+". Add the price, check it, then send it. Jeffrey's approval updates the site's request.";
+    g.appendChild(sb);
+  } else if(window.SiteVrf) g.appendChild(SiteVrf.card());
   var path=el("div","banner info");
   path.innerHTML="<div><b>Raise the VRF here.</b> Fuel does not need a gauge reading, a gauge photo, or a fuel check. "+
     "<b>Send for approval</b> assigns the number. A purchase total under ₱1,000 is approved at once and does not wait in the queue. "+
@@ -19185,6 +19191,8 @@ async function sendForApproval(d,btn,opts){
     if(fuelPrevNote) hold.fuelPrevNote=fuelPrevNote;
     /* Source never blocks this send. A blank source is left off the record. */
     copyVrfSourceFields(hold, {source:d.source, sourceNo:d.sourceNo});
+    var siteLink=d.site||null;
+    if(siteLink) hold.site=siteLink;   /* the site's PSRF lines this VRF answers (site-vrf.js) */
     var saved=await issueReserveConfirmed(hold);
     persisted=true;
     hold=saved;
@@ -19197,6 +19205,10 @@ async function sendForApproval(d,btn,opts){
       btn.textContent="Approving…";
       var posted=await postAndSaveReserve(hold);
       if(posted) liveNo=String(posted);
+    }
+    if(siteLink && window.SiteVrf){
+      if(auto) SiteVrf.settle(siteLink,"Approved",liveNo);
+      else SiteVrf.held(siteLink, vno||("RSV-"+(saved&&saved.no)));
     }
     var staged=d.photos?d.photos.slice():[];
     S.draft=null;
@@ -19350,10 +19362,7 @@ function fuelView(){
   g.appendChild(reserveReconcileCard());
 
   /* dispense form */
-  /* a Fuel reserve approval of a site VRF lands here with its unit, litres, driver and slip filled in (site-vrf.js) */
-  var pre=S.dispensePrefill||null; S.dispensePrefill=null; var preRef=pre&&pre.ref?String(pre.ref):"";
   var fc=el("div","card"), fh=el("div","hd"); fh.appendChild(el("h3",null,"Fuel Reserve — dispense from the drums"));
-  if(pre){ var pb=el("div","banner info"); pb.innerHTML="<b>From a site VRF</b> — "+esc(preRef)+": "+esc(String(pre.litres||""))+" L for "+esc(pre.unit||"the unit")+". Pick the bulk reserve, check the containers, then Record dispense."; fc.appendChild(pb); }
   fc.appendChild(fh);
   var fb=el("div","bd");
   var form=el("div","f3");
@@ -19378,7 +19387,7 @@ function fuelView(){
   rfld.style.gridColumn="1 / -1";
   fb.appendChild(rfld);
   var dt=el("input"); dt.type="date"; dt.value=iso();
-  var vs=unitPicker((pre&&pre.unit)||"",function(){ dcheck(); },{hint:"Search by code, name or plate."});
+  var vs=unitPicker("",function(){ dcheck(); },{hint:"Search by code, name or plate."});
   var ps=projectPicker("",null,{hint:"Pick a project on file. Use Manage to add or archive."});
   form.appendChild(fld("Date",dt)); form.appendChild(fld("Unit",vs)); form.appendChild(fld("Project",ps));
   fb.appendChild(form);
@@ -19392,7 +19401,6 @@ function fuelView(){
   });
   var form2=el("div","f3"); form2.style.marginTop="10px";
   var cn=el("input"); cn.type="number"; cn.min="1"; cn.step="1"; cn.value="1"; cn.className="mono";
-  if(pre&&pre.litres>0) cn.value=String(Math.max(1,Math.ceil(pre.litres/CONTAINER_L)));
   var lt=el("input"); lt.readOnly=true; lt.className="mono"; lt.value=CONTAINER_L+".00 L";
   var dPrice=el("input"); dPrice.readOnly=true; dPrice.className="mono"; dPrice.setAttribute("data-stock-price","auto");
   var dTot=el("input"); dTot.readOnly=true; dTot.className="mono";
@@ -19409,7 +19417,7 @@ function fuelView(){
   }
   cn.addEventListener("input",paintDispensePrice);
   paintDispensePrice();
-  var op=el("input"); op.placeholder="operator / driver"; if(pre&&pre.operator) op.value=pre.operator;
+  var op=el("input"); op.placeholder="operator / driver";
   form2.appendChild(fld("Containers",cn)); form2.appendChild(fld("Litres",lt)); form2.appendChild(fld("Released to",op));
   fb.appendChild(form2);
   var formPrice=el("div","f3"); formPrice.style.marginTop="10px";
@@ -19417,7 +19425,7 @@ function fuelView(){
   formPrice.appendChild(fld("Line total", dTot));
   fb.appendChild(formPrice);
   var sub;
-  var dodo=el("input"); dodo.className="mono"; dodo.inputMode="numeric"; if(pre&&pre.odo) dodo.value=pre.odo;
+  var dodo=el("input"); dodo.className="mono"; dodo.inputMode="numeric";
   var dodoW=fld("Meter reading now",dodo);
   var dhint=el("div","hint"); dodoW.appendChild(dhint);
   form2.appendChild(dodoW);
@@ -19486,7 +19494,7 @@ function fuelView(){
         supplier:"FUEL RESERVE",project:ps.getCode(),liters:L,
         odo:parseFloat(String(dodo.value).replace(/,/g,""))||null,
         override:null,reserve:rsvNo,vstatus:"Open",bypass:false,
-        notes:preRef?("Reserve dispense \u00b7 "+preRef):"Reserve dispense"}], op.value);
+        notes:"Reserve dispense"}], op.value);
       no=issued.vrf;
       await appendRows("withdrawals",[{date:dt.value,vrf:String(no),vehicle:vs.getCode(),project:ps.getCode(),
         fuel:"Diesel",cont:parseFloat(cn.value)||0,liters:L,cost:fifoTotal||null,rate:fifoRate||null,

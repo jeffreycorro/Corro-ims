@@ -34,7 +34,7 @@ test("decide passes rows, decision, quantities and route", async () => {
   assert.strictEqual(r.statusCode, 200);
   const p = JSON.parse(seen[0].body.p);
   assert.strictEqual(p.fn, "mp_decide");
-  assert.deepStrictEqual(p.args, [[3717], "Approved", ["100"], { payBy: "Fuel reserve" }]);
+  assert.deepStrictEqual(p.args, [[3717], "Approved", ["100"], { payBy: "Fuel reserve" }, ""]);
 });
 
 test("the web app's refusal comes back as a 400 with its words", async () => {

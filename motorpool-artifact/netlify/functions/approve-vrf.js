@@ -88,6 +88,17 @@ function createHandler(deps) {
 
       /* Optional body.backfill = { note, noRelease: true } is forwarded as-is. */
       const result = await approvePendingVrf(store, body);
+      /* a site request made into this VRF: settle the site's PSRF lines in the web app (site-vrf.js, 2026-11-28).
+         The approval stands whatever the web app answers; the answer rides along. */
+      if (result && result.site && !(deps && deps.skipSite)) {
+        const site = result.site;
+        delete result.site;
+        try {
+          const { callWebapp } = require("./site-vrf");
+          result.siteSettled = await callWebapp("mp_decide", [site.rows || [], "Approved", site.qtys || [], site.route || null, String(result.vrf || "")],
+            String(result.approvedBy || body.approvedBy || ""), {});
+        } catch (e) { result.siteError = (e && e.message) || "web app not updated"; }
+      }
       return reply(200, result);
     } catch (err) {
       const status = err && err.statusCode ? err.statusCode : 500;

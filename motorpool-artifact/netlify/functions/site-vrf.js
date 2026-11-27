@@ -13,6 +13,8 @@
  * GET  ?view=suppliers          Supplier List names (the fuel station for a P.O.)
  * POST { action:"decide", rows, decision, qtys, route }     route = { payBy: "P.O."|"Fuel reserve"|"GCash"|"Petty Cash"|"Cash", supplier }
  * POST { action:"route", psrf, project, to, opts }           change how an approved VRF is paid
+ * POST { action:"hold", rows, mpVrf }                       the site's lines were made into this VRF / RSV (2026-11-28)
+ * POST { action:"decide", …, mpVrf }                         on Jeffrey's Approve / Reject of that VRF
  * The decision carries the signed-in person's own name (profile full_name). No name, no decision.
  */
 
@@ -62,7 +64,12 @@ function createHandler(deps) {
           const rows = (Array.isArray(body.rows) ? body.rows : []).map(Number).filter((n) => n > 1);
           if (!rows.length) return json(400, { error: "Tick at least one VRF line." });
           if (["Approved", "Rejected", "On Hold", "Hold"].indexOf(String(body.decision)) < 0) return json(400, { error: "Approve, hold or reject?" });
-          return json(200, { ok: true, data: await callWebapp("mp_decide", [rows, String(body.decision), body.qtys || [], body.route || null], by, deps) });
+          return json(200, { ok: true, data: await callWebapp("mp_decide", [rows, String(body.decision), body.qtys || [], body.route || null, String(body.mpVrf || "")], by, deps) });
+        }
+        if (body.action === "hold") {
+          const rows = (Array.isArray(body.rows) ? body.rows : []).map(Number).filter((n) => n > 1);
+          if (!rows.length || !body.mpVrf) return json(400, { error: "Which lines, and which VRF?" });
+          return json(200, { ok: true, data: await callWebapp("mp_hold", [rows, String(body.mpVrf)], by, deps) });
         }
         if (body.action === "route") {
           return json(200, { ok: true, data: await callWebapp("mp_route", [String(body.psrf || ""), String(body.project || ""), String(body.to || ""), body.opts || {}], by, deps) });
