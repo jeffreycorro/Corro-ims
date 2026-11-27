@@ -59,6 +59,14 @@
     return s === "cancelled" || s === "canceled" || s === "duplicate" ||
       s === "not bought" || s === "rejected" || s === "archived";
   }
+  function drawLiquidated(x) {
+    if (!x) return false;
+    if (x.liq && x.liq.at) return true;
+    if (x.liquidatedAt) return true;
+    var s = String(x.vstatus || "").trim().toLowerCase();
+    if (x.vstatus != null && s === "") return true;            // old workbook line: no status = settled
+    return s === "closed" || s === "liquidated";
+  }
   function liveReserve(reserve) {
     var s = String(reserve && reserve.status || "").trim().toLowerCase();
     return s === "approved" || s === "closed" || s === "flagged";
@@ -272,6 +280,10 @@
           ledgerTotal: num(line.total) || 0
         });
       } else if (role === "drum-out") {
+        /* A VRF drawn on the reserve comes off the drums only once it is liquidated — with its proof (Jeffrey,
+           2026-11-28: "fuel reserve only deducts from actual if theres proof so similar to liquidated"). Old workbook
+           lines with no status count as before; a dispense recorded on the Fuel screen counts through its withdrawal. */
+        if (!drawLiquidated(line)) return;
         var outL = fuelLineLitres(line, "drum-out");
         addDraw(drawId(line.vrf, line.date, line.veh), {
           vrf: line.vrf, date: line.date, liters: outL, vehicle: line.veh || "",
@@ -299,6 +311,7 @@
           source: "reserve", seenLedger: false
         });
       } else if (role === "drum-out") {
+        if (!drawLiquidated(reserve)) return;   /* a request or an unliquidated approval takes nothing off the drums */
         var did = drawId(vrf, reserve.date, reserve.veh);
         if (drawMap[did] && drawMap[did].fromLedger && drawMap[did].liters > 0) return;
         var outL = fuelLineLitres(reserve, "drum-out");
