@@ -46,3 +46,7 @@
     Referrer-Policy = "no-referrer"
     X-Content-Type-Options = "nosniff"
     Cache-Control = "no-store"
+
+# Site VRF decisions wait for the web app, which may make a P.O. form or a withdrawal slip PDF.
+[functions.site-vrf]
+  timeout = 26

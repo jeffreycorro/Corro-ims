@@ -1,4 +1,4 @@
-<!doctype html><html><head><script src="/claude-shim.js"></script><link rel="manifest" href="/manifest.json"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/favicon.svg"><link rel="stylesheet" href="/pwa.css"><script src="/pwa.js"></script><script src="/vrf-report.js"></script><script src="/fuel-audit.js"></script><script src="/stock-fifo.js"></script><script src="/voucher-no.js"></script><script src="/vrf-save-guard.js"></script><script src="/vrf-cancel.js"></script><script src="/vrf-liquidation.js"></script><script src="/requesters.js"></script><script src="/photo-batch.js"></script><script src="/approvers.js"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><title>Corcondev Motorpool</title>
+<!doctype html><html><head><script src="/claude-shim.js"></script><link rel="manifest" href="/manifest.json"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/favicon.svg"><link rel="stylesheet" href="/pwa.css"><script src="/pwa.js"></script><script src="/vrf-report.js"></script><script src="/fuel-audit.js"></script><script src="/stock-fifo.js"></script><script src="/voucher-no.js"></script><script src="/vrf-save-guard.js"></script><script src="/vrf-cancel.js"></script><script src="/vrf-liquidation.js"></script><script src="/requesters.js"></script><script src="/photo-batch.js"></script><script src="/approvers.js"></script><script src="/site-vrf.js"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><title>Corcondev Motorpool</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600&family=Archivo+Narrow:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
@@ -10027,6 +10027,8 @@ function buildNav(){
     });
   });
 }
+/* site-vrf.js: open Fuel with a site VRF's dispense filled in */
+window.siteVrfDispense=function(o){ S.dispensePrefill=o||null; go("fuel"); };
 function go(v){
   if(v==="vrf"&&S.view!=="vrf") S.draft=null;
   S.view=v; S.sel=null; hideTip(); render(); window.scrollTo(0,0);
@@ -12638,6 +12640,7 @@ function approveView(){
     ["Approved — not liquidated", String(approvedReserves().length), "on the reserve log"],
     ["Tolerance", Math.round(varianceTol()*100)+"%", "before a liquidation is flagged", true]
   ]));
+  if(window.SiteVrf) g.appendChild(SiteVrf.card());   /* site VRFs from the PSRF (site-vrf.js, 2026-11-27) */
   g.appendChild(cancelRequestsCard());
 
   var tol=el("div","card");
@@ -19347,7 +19350,10 @@ function fuelView(){
   g.appendChild(reserveReconcileCard());
 
   /* dispense form */
+  /* a Fuel reserve approval of a site VRF lands here with its unit, litres, driver and slip filled in (site-vrf.js) */
+  var pre=S.dispensePrefill||null; S.dispensePrefill=null; var preRef=pre&&pre.ref?String(pre.ref):"";
   var fc=el("div","card"), fh=el("div","hd"); fh.appendChild(el("h3",null,"Fuel Reserve — dispense from the drums"));
+  if(pre){ var pb=el("div","banner info"); pb.innerHTML="<b>From a site VRF</b> — "+esc(preRef)+": "+esc(String(pre.litres||""))+" L for "+esc(pre.unit||"the unit")+". Pick the bulk reserve, check the containers, then Record dispense."; fc.appendChild(pb); }
   fc.appendChild(fh);
   var fb=el("div","bd");
   var form=el("div","f3");
@@ -19372,7 +19378,7 @@ function fuelView(){
   rfld.style.gridColumn="1 / -1";
   fb.appendChild(rfld);
   var dt=el("input"); dt.type="date"; dt.value=iso();
-  var vs=unitPicker("",function(){ dcheck(); },{hint:"Search by code, name or plate."});
+  var vs=unitPicker((pre&&pre.unit)||"",function(){ dcheck(); },{hint:"Search by code, name or plate."});
   var ps=projectPicker("",null,{hint:"Pick a project on file. Use Manage to add or archive."});
   form.appendChild(fld("Date",dt)); form.appendChild(fld("Unit",vs)); form.appendChild(fld("Project",ps));
   fb.appendChild(form);
@@ -19386,6 +19392,7 @@ function fuelView(){
   });
   var form2=el("div","f3"); form2.style.marginTop="10px";
   var cn=el("input"); cn.type="number"; cn.min="1"; cn.step="1"; cn.value="1"; cn.className="mono";
+  if(pre&&pre.litres>0) cn.value=String(Math.max(1,Math.ceil(pre.litres/CONTAINER_L)));
   var lt=el("input"); lt.readOnly=true; lt.className="mono"; lt.value=CONTAINER_L+".00 L";
   var dPrice=el("input"); dPrice.readOnly=true; dPrice.className="mono"; dPrice.setAttribute("data-stock-price","auto");
   var dTot=el("input"); dTot.readOnly=true; dTot.className="mono";
@@ -19402,7 +19409,7 @@ function fuelView(){
   }
   cn.addEventListener("input",paintDispensePrice);
   paintDispensePrice();
-  var op=el("input"); op.placeholder="operator / driver";
+  var op=el("input"); op.placeholder="operator / driver"; if(pre&&pre.operator) op.value=pre.operator;
   form2.appendChild(fld("Containers",cn)); form2.appendChild(fld("Litres",lt)); form2.appendChild(fld("Released to",op));
   fb.appendChild(form2);
   var formPrice=el("div","f3"); formPrice.style.marginTop="10px";
@@ -19410,7 +19417,7 @@ function fuelView(){
   formPrice.appendChild(fld("Line total", dTot));
   fb.appendChild(formPrice);
   var sub;
-  var dodo=el("input"); dodo.className="mono"; dodo.inputMode="numeric";
+  var dodo=el("input"); dodo.className="mono"; dodo.inputMode="numeric"; if(pre&&pre.odo) dodo.value=pre.odo;
   var dodoW=fld("Meter reading now",dodo);
   var dhint=el("div","hint"); dodoW.appendChild(dhint);
   form2.appendChild(dodoW);
@@ -19479,7 +19486,7 @@ function fuelView(){
         supplier:"FUEL RESERVE",project:ps.getCode(),liters:L,
         odo:parseFloat(String(dodo.value).replace(/,/g,""))||null,
         override:null,reserve:rsvNo,vstatus:"Open",bypass:false,
-        notes:"Reserve dispense"}], op.value);
+        notes:preRef?("Reserve dispense \u00b7 "+preRef):"Reserve dispense"}], op.value);
       no=issued.vrf;
       await appendRows("withdrawals",[{date:dt.value,vrf:String(no),vehicle:vs.getCode(),project:ps.getCode(),
         fuel:"Diesel",cont:parseFloat(cn.value)||0,liters:L,cost:fifoTotal||null,rate:fifoRate||null,
