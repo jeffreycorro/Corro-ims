@@ -71,11 +71,14 @@ function projectNames(projects) {
 }
 
 function safeSegment(value) {
-  return String(value || "item")
+  let segment = String(value || "item")
     .replace(/[^A-Za-z0-9._-]+/g, "-")
     .replace(/-+/g, "-")
-    .replace(/^[-.]+|[-.]+$/g, "")
-    .slice(0, 80) || "item";
+    .replace(/^[-.]+|[-.]+$/g, "");
+  /* Callers append .pdf. A title that already ends in .pdf must not become
+     X-APPROVED.pdf.pdf. */
+  segment = segment.replace(/(?:\.pdf)+$/i, "").replace(/^[-.]+|[-.]+$/g, "");
+  return segment.slice(0, 80) || "item";
 }
 
 function ensurePdfLib() {
@@ -161,7 +164,7 @@ async function signatureDataUrl(sig, fetchUploadBytes) {
 }
 
 function responseBody(extra) {
-  return {
+  const body = {
     item: extra.item,
     newStatus: extra.newStatus,
     approvedAt: extra.approvedAt || "",
@@ -171,6 +174,24 @@ function responseBody(extra) {
     steps: extra.steps || [],
     already: !!extra.already,
   };
+  if (extra.rendered) body.rendered = true;
+  ["net", "cash", "bdo", "other"].forEach(function (key) {
+    if (extra[key] != null && extra[key] !== "") body[key] = extra[key];
+  });
+  return body;
+}
+
+function moneyTotals(linesOrRec) {
+  const hrDisburse = require("../../public/hr-disburse");
+  if (linesOrRec && !Array.isArray(linesOrRec) && linesOrRec.net != null && (linesOrRec.cash != null || linesOrRec.bdo != null)) {
+    return {
+      net: Number(linesOrRec.net) || 0,
+      cash: Number(linesOrRec.cash) || 0,
+      bdo: Number(linesOrRec.bdo) || 0,
+      other: Number(linesOrRec.other) || 0,
+    };
+  }
+  return hrDisburse.totals(linesOrRec || []);
 }
 
 function rfdMigrationHint() {
@@ -399,10 +420,16 @@ async function approvePayrun(body, deps, dryRun) {
       next.rfdId = rfdPlan.rfd.id;
       next.rfdNo = rfdPlan.rfd.no || "";
     }
-    const html = deps.printHtml
-      ? deps.printHtml(store, period, lines, next, today)
-      : payroll.printHtmlFor(store, period.kind, { from: period.from, to: period.to }, lines, next, today);
-    const bytes = await deps.renderPrintPdf(html);
+  }
+  const html = deps.printHtml
+    ? deps.printHtml(store, period, lines, next, today)
+    : payroll.printHtmlFor(store, period.kind, { from: period.from, to: period.to }, lines, next, today);
+  const bytes = await deps.renderPrintPdf(html);
+  if (!bytes || !Buffer.from(bytes).length) {
+    throw fail(500, "The payroll PDF could not be rendered.", "pdf_failed");
+  }
+  const sums = moneyTotals(lines);
+  if (!dryRun) {
     const objectPath = "bot-approve/payruns/" + safeSegment(id) + ".pdf";
     pdfUrl = await storePdf(deps, objectPath, bytes);
     next.approvedPdfPath = objectPath;
@@ -434,10 +461,15 @@ async function approvePayrun(body, deps, dryRun) {
     kind: "payrun",
     newStatus: "approved",
     approvedAt: next.approvedAt || now,
-    approvedPdfUrl: pdfUrl,
+    approvedPdfUrl: dryRun ? null : pdfUrl,
     dryRun: dryRun,
     steps: result.steps,
     already: false,
+    rendered: true,
+    net: sums.net,
+    cash: sums.cash,
+    bdo: sums.bdo,
+    other: sums.other,
   });
 }
 
@@ -750,8 +782,11 @@ async function approveRfd(body, deps, dryRun) {
       on: deps.today || formatManilaDate(),
     });
     if (!preview.ok) throw fail(409, preview.error || "The request was not approved.", "not_approved");
-    const bytes = await hrDisburse.pdfBytes(preview.record, sig);
-    if (!bytes || !bytes.length) throw fail(409, "The disbursement form could not be built.", "not_approved");
+    const html = hrDisburse.printHtml(preview.record, { signature: sig });
+    const render = deps.renderPrintPdf || require("./print-pdf").renderPrintPdf;
+    const bytes = await render(html);
+    if (!bytes || !Buffer.from(bytes).length) throw fail(409, "The disbursement form could not be built.", "not_approved");
+    const sums = moneyTotals(preview.record);
     return responseBody({
       item: rec.no || found.id,
       kind: "rfd",
@@ -761,6 +796,11 @@ async function approveRfd(body, deps, dryRun) {
       dryRun: true,
       steps: ["approve"],
       already: false,
+      rendered: true,
+      net: sums.net,
+      cash: sums.cash,
+      bdo: sums.bdo,
+      other: sums.other,
     });
   }
   let stampError = "";
@@ -783,8 +823,22 @@ async function approveRfd(body, deps, dryRun) {
     throw fail(409, stampError || "The request was not approved.", "not_approved");
   }
   saved.approvedBy = APPROVER;
+  const render = deps.renderPrintPdf || require("./print-pdf").renderPrintPdf;
   let pdfUrl = saved.approvedPdfLink || saved.signedLink || null;
-  if (pdfUrl && String(pdfUrl).indexOf("data:") === 0) {
+  let unicodeBytes = null;
+  try {
+    unicodeBytes = await render(hrDisburse.printHtml(saved, { signature: saved.signatureStamp || sig }));
+  } catch (err) {
+    await deps.setDoc("rfds", found.id, previous);
+    throw fail(500, "The disbursement PDF could not be rendered.", "pdf_failed");
+  }
+  if (unicodeBytes && Buffer.from(unicodeBytes).length) {
+    const objectPath = "bot-approve/rfds/" + safeSegment(saved.no || found.id) + ".pdf";
+    pdfUrl = await storePdf(deps, objectPath, unicodeBytes);
+    saved.approvedPdfPath = objectPath;
+    saved.approvedPdfLink = pdfUrl;
+    saved.signedLink = pdfUrl;
+  } else if (pdfUrl && String(pdfUrl).indexOf("data:") === 0) {
     const comma = String(pdfUrl).indexOf(",");
     const bytes = Buffer.from(String(pdfUrl).slice(comma + 1).replace(/\s/g, ""), "base64");
     const objectPath = "bot-approve/rfds/" + safeSegment(saved.no || found.id) + ".pdf";
@@ -807,6 +861,7 @@ async function approveRfd(body, deps, dryRun) {
     await deps.setDoc("rfds", found.id, previous);
     throw err;
   }
+  const filed = moneyTotals(saved);
   return responseBody({
     item: rec.no || found.id,
     kind: "rfd",
@@ -816,6 +871,11 @@ async function approveRfd(body, deps, dryRun) {
     dryRun: false,
     steps: ["approve"],
     already: false,
+    rendered: true,
+    net: filed.net,
+    cash: filed.cash,
+    bdo: filed.bdo,
+    other: filed.other,
   });
 }
 
@@ -923,4 +983,5 @@ module.exports = {
   manilaStamp: manilaStamp,
   perform: perform,
   sha256: sha256,
+  safeSegment: safeSegment,
 };
