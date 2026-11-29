@@ -2269,7 +2269,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-11-29b";
+const BUILD = "2026-11-29c";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -10888,7 +10888,7 @@ function otPendingText(hours){
 }
 function otEntryBox(empId, date, site, value, sty, attr){
   const shown=value!=null && String(value).trim()!=="" ? value : "";
-  const title="Daily Manpower OT. A number above 0 is what payroll pays. Blank or 0 uses the time out. Old OT requests are not used.";
+  const title="Daily Manpower OT. The number in this box is what payroll pays, including 0. A blank box is 0. Time out is not overtime. Old OT requests are not used.";
   let h='<input '+attr+' type="number" step="0.5" min="0" value="'+esc(shown)+'" placeholder="0" '
     +'title="'+esc(title)+'" style="'+sty+';text-align:right">';
   h+='<div style="margin-top:3px"><button type="button" class="btn sm" data-otfile="'+esc(empId)+'" data-otdate="'+esc(date)+'" data-otsite="'+esc(site)+'">File the plan</button></div>';
@@ -10902,8 +10902,8 @@ function otClockFlagHtml(empId, date, row){
     const tip="Typed "+parts.manual+" h. Clock "+parts.clock+" h past "+(parts.scheduleEnd||"the schedule end")+". Payroll pays the typed number.";
     return '<div style="margin-top:3px"><span class="pill warn" title="'+esc(tip)+'">Differs from clock '+esc(String(parts.clock))+' h</span></div>';
   }
-  if(!(Number(parts.manual)>0) && Number(parts.clock)>0){
-    return '<div style="margin-top:3px"><span class="pill ok" title="No OT hours typed above 0. Payroll uses the time out.">Clock OT '+esc(String(parts.clock))+' h</span></div>';
+  if(parts.source!=="manual" && Number(parts.clock)>0){
+    return '<div style="margin-top:3px"><span class="pill mut" title="Time out is past the schedule end. Payroll does not pay that as overtime. Type the hours in OT hrs.">Clock not paid '+esc(String(parts.clock))+' h</span></div>';
   }
   return "";
 }
@@ -12256,7 +12256,7 @@ function viewDaily(){
 
   h+='<div class="note" style="margin:14px 0"><b>OT hours save on their own</b> a moment after you type them — a slow page does not mean the number was lost. '
    + 'Time in, time out, and the OT box stay open. Nothing here locks those boxes. Old OT requests are not required. '
-   + 'Payroll pays a number above 0 typed in <b>OT hrs</b>. A blank or 0 uses the time out past the schedule end. A badge is only a flag. '
+   + 'Payroll pays the number in <b>OT hrs</b>, including 0. A blank box is 0. Time out past the schedule end is not overtime. A badge is only a flag. '
    + '<button class="btn sm" type="button" data-goto="otplan">Afternoon OT Plan</button> '
    + '<button class="btn sm" type="button" data-goto="otrep">Morning OT Report</button> '
    + 'Everyone starts as <b>Present</b> — mark <b>Has not yet arrived</b> for anyone still on the way, then change the other exceptions. '
@@ -23075,10 +23075,12 @@ function dailyRowForEmp(rec, empId){
   return hit;
 }
 /* What payroll reads off one Daily Manpower row.
-   A typed OT above 0 wins, and an OT request never supplies the number.
-   A blank or 0 falls through to the clock (time out past schedule end).
-   A blank cell with no clock hours still pays a figure that only survives
-   in change history. An explicit 0 does not. */
+   The OT cell is the morning-report number, including an explicit 0.
+   A blank cell is 0. Time out past schedule end is not overtime, including
+   on an Undertime row. clockOtHours is still returned as clock so a typed
+   number can be compared with the clock; it is not paid.
+   A blank cell can still pay a figure that only survives in change history.
+   That figure was typed on the report. An explicit 0 does not. */
 function payrollOtParts(rec, empId, row){
   const date=String((rec&&rec.date)||"").slice(0,10);
   const raw=row && row.ot!=null && String(row.ot).trim()!=="" ? row.ot
@@ -23088,14 +23090,13 @@ function payrollOtParts(rec, empId, row){
   let manual=null;
   if(raw!=null){
     const n=Number(raw);
-    if(Number.isFinite(n) && n>0) manual=n;
+    if(Number.isFinite(n) && n>=0) manual=n;
   }
   const emp=(typeof S!=="undefined" && S.employees && S.employees[empId]) || null;
   const scheduleEnd=typeof scheduleEndFor==="function" ? scheduleEndFor(emp, date) : "17:00";
   const clock=typeof clockOtHours==="function" ? (Number(clockOtHours(row&&row.in, row&&row.out, scheduleEnd))||0) : 0;
   let hours=0, source="none";
   if(manual!=null){ hours=manual; source="manual"; }
-  else if(clock>0){ hours=clock; source="clock"; }
   else if(raw==null && typeof recoverableDailyOt==="function" && rec){
     const no=emp && typeof normNo==="function" ? normNo(emp.empNo) : "";
     const hits=recoverableDailyOt(rec)||[];
@@ -23105,9 +23106,9 @@ function payrollOtParts(rec, empId, row){
   return {hours:hours, source:source, clock:clock, manual:manual==null?0:manual,
     scheduleEnd:scheduleEnd, cellSet:raw!=null};
 }
-/* A number already on the cell wins when it is above 0. Otherwise the clock.
-   A blank cell still pays the hours PR #69 wrote into change history when
-   the clock has nothing. payrollOtParts is the reader when it is loaded. */
+/* The OT cell, including 0, is what payroll pays. A blank cell pays a
+   number that only survives in change history. The clock is not a source.
+   payrollOtParts is the reader when it is loaded. */
 function payrollOtHours(rec, empId, row){
   if(typeof payrollOtParts==="function") return Number(payrollOtParts(rec, empId, row).hours)||0;
   const raw=row && row.ot!=null && String(row.ot).trim()!=="" ? row.ot
@@ -24311,7 +24312,7 @@ function viewPayrollRun(){
    + '<div class="note" style="margin-bottom:12px">'+esc(payKind(kind).note)
    + ' <b>Days, overtime and the holiday premium are read off the daily manpower reports and cannot be typed here</b> — '
    + 'if one of them is wrong, the day itself is wrong, so fix it on the Daily Manpower screen and come back. '
-   + 'OT pay uses the Daily Manpower OT number when it is above 0. A blank or 0 uses the time out past schedule end. An old OT request does not set the hours and does not lock the time or OT boxes. '
+   + 'OT pay uses the Daily Manpower OT number, including 0. A blank OT cell is 0. Time out past the schedule end is not overtime. An old OT request does not set the hours and does not lock the time or OT boxes. '
    + 'While the OT form pay gate is waived, those hours are paid without a Morning Report. '
    + 'A run is not locked when it is printed, so this wait applies to periods ending on or after October 1, 2026. Earlier periods still pay every saved hour. '
    + '<button class="btn sm" type="button" data-goto="otplan">Afternoon OT Plan</button> '

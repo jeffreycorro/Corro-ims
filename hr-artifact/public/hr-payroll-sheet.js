@@ -478,21 +478,37 @@
       });
     }
 
-    if (!saved.uniformTouched) {
-      var uni = recurTake(emp, "uniform");
-      if (uni.amount) L.uniform = uni.amount;
-      L.uniformRecur = uni;
+    /* A 201 loan or uniform applies only when this line does not already
+       carry HR's figure. Touched wins. So does a stored number that is not
+       the 201 amount, including an explicit 0. A line with no figure stored
+       still takes the 201 deduction. */
+    function storedDeduction(key) {
+      if (!saved || !Object.prototype.hasOwnProperty.call(saved, key)) return null;
+      var raw = saved[key];
+      if (raw == null || raw === "") return null;
+      var n = Number(raw);
+      return isFinite(n) ? n : null;
     }
-    if (!saved.sssLoanTouched) {
-      var sl = recurTake(emp, "sssLoan");
-      if (sl.amount) L.sssLoan = sl.amount;
-      L.sssLoanRecur = sl;
+    function keepHrDeduction(key, recurAmount) {
+      if (saved && saved[key + "Touched"]) return true;
+      var n = storedDeduction(key);
+      if (n == null) return false;
+      return Math.abs(n - (Number(recurAmount) || 0)) > 0.005;
     }
-    if (!saved.hdmfLoanTouched) {
-      var hl = recurTake(emp, "hdmfLoan");
-      if (hl.amount) L.hdmfLoan = hl.amount;
-      L.hdmfLoanRecur = hl;
+    function applyRecur(key) {
+      var take = recurTake(emp, key);
+      if (keepHrDeduction(key, take.amount)) {
+        var held = storedDeduction(key);
+        if (held != null) L[key] = held;
+        L[key + "Touched"] = true;
+      } else if (take.amount) {
+        L[key] = take.amount;
+      }
+      L[key + "Recur"] = take;
     }
+    applyRecur("uniform");
+    applyRecur("sssLoan");
+    applyRecur("hdmfLoan");
 
     var src = [];
     var exceptions = [];
