@@ -146,12 +146,12 @@ describe("request for disbursement", function () {
 });
 
 describe("disbursement wiring", function () {
-  it("is build 2026-11-29b and the shim loads the companion", function () {
+  it("is build 2026-11-29c and the shim loads the companion", function () {
     const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
     const shim = fs.readFileSync(path.join(__dirname, "../public/claude-shim.js"), "utf8");
     const approver = fs.readFileSync(path.join(__dirname, "../public/hr-approver.js"), "utf8");
     const migration = fs.readFileSync(path.join(__dirname, "../supabase/migrations/20261129000001_hr_rfds.sql"), "utf8");
-    assert.match(html, /const BUILD = "2026-11-29b"/);
+    assert.match(html, /const BUILD = "2026-11-29c"/);
     assert.match(html, /payPersistRfd/);
     assert.match(html, /function printRfd/);
     assert.match(shim, /hr-disburse\.js/);

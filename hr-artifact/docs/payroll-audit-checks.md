@@ -34,13 +34,14 @@ Planned hours never count as reported OT. Only Morning Report rows that are not 
 
 ## Clock overtime
 
-Payroll hours for a day:
+Payroll hours for a day come from the Daily Manpower OT cell. Time out is not a source of overtime.
 
-- Typed `daily.rows[emp].ot` above 0 wins.
-- Otherwise the hours are time out past schedule end. Monday–Friday end at 5:00 PM. Saturday ends at 12:00 noon. Sunday has no clock OT unless the 201 file has `scheduleEnd` (or `schedOut`).
+- A number in `daily.rows[emp].ot`, including 0, is the hours. `otHours` and `overtime` are the same cell when `ot` is blank.
+- A blank cell is 0, unless change history still holds a number that was typed on that report.
+- `clockOtHours` still measures time out past schedule end (Monday–Friday 5:00 PM, Saturday 12:00 noon, Sunday only when the 201 file has `scheduleEnd` or `schedOut`). That figure is the comparison on the review list. It is not paid, including on an Undertime row.
 - `otHoursFromClock` measures the span, so a time out earlier than the start (18:00–03:00) stays on the start date and is rounded to a hundredth of an hour.
-- The unpaid meal is 12:00–13:00 and is removed only when that hour sits inside the overtime window.
-- Under 0.5 hour is not overtime.
+- The unpaid meal is 12:00–13:00 and is removed only when that hour sits inside the clock comparison.
+- Under 0.5 hour is not counted in that clock comparison.
 
 An old OT request is not an input to the hours. `otFormGateWaived` still decides whether those hours are paid when the gate is turned off. When the gate is on, a Morning Report that confirms the hours is what unlocks pay. The default remains waived, so Daily Manpower OT is paid and the new checks only flag.
 

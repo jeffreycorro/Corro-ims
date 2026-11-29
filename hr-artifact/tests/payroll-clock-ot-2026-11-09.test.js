@@ -93,7 +93,7 @@ function day(ctx, date, rows) {
 
 describe("2026-11-09a clock OT and payroll review", () => {
   it("is build 2026-11-09a and documents how to add a check", () => {
-    assert.match(html, /const BUILD = "2026-11-29b"/);
+    assert.match(html, /const BUILD = "2026-11-29c"/);
     assert.match(html, /function payAuditChecks\(/);
     assert.match(html, /function clockOtHours\(/);
     assert.match(doc, /payAuditChecks/);
@@ -133,9 +133,9 @@ describe("2026-11-09a clock OT and payroll review", () => {
       e1: { s: "Present", in: "18:00", out: "03:00", ot: "", site: "Yard" },
     });
     const night = ctx.payrollOtParts(ctx.S.daily.d20261105, "e1", ctx.S.daily.d20261105.rows.e1);
-    assert.equal(night.hours, 9);
-    assert.equal(night.source, "clock");
     assert.equal(night.clock, 9);
+    assert.equal(night.hours, 0);
+    assert.equal(night.source, "none");
     const beforeDaily = JSON.stringify(ctx.S.daily);
     const flagged = ctx.payAuditRun({ from: "2026-11-05", to: "2026-11-11", periodEnd: "2026-11-11" });
     assert.equal(JSON.stringify(ctx.S.daily), beforeDaily);
@@ -221,7 +221,9 @@ describe("2026-11-09a clock OT and payroll review", () => {
     assert.equal(ctx.S.otreqs.filed.status, "Filed");
     assert.equal(ctx.S.otreqs.nope.status, "Rejected");
     assert.equal(ctx.S.daily.d20261105.rows.e1.ot, "");
-    assert.equal(ctx.payrollOtHours(ctx.S.daily.d20261105, "e1", ctx.S.daily.d20261105.rows.e1), 2);
+    assert.equal(ctx.payrollOtHours(ctx.S.daily.d20261105, "e1", ctx.S.daily.d20261105.rows.e1), 0);
+    assert.equal(ctx.payrollOtParts(ctx.S.daily.d20261105, "e2", ctx.S.daily.d20261105.rows.e2).hours, 0);
+    assert.equal(ctx.payrollOtParts(ctx.S.daily.d20261105, "e2", ctx.S.daily.d20261105.rows.e2).source, "manual");
   });
 
   it("keeps a Reviewed note across recompute and does not change pay fields that were touched", () => {
