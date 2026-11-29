@@ -162,8 +162,12 @@ describe("HR bot approval", function () {
     assert.equal(body.newStatus, "approved");
     assert.equal(body.approvedAt, "2026-11-28 09:15");
     assert.match(body.approvedPdfUrl, /^https:\/\/files\.example\.test\/bot-approve\/payruns\//);
-    assert.equal(writes.length, 1);
     assert.equal(writes[0].collection, "payruns");
+    const rfdWrite = writes.find(function (w) { return w.collection === "rfds"; });
+    assert.ok(rfdWrite, "approving a payrun files one request for disbursement");
+    assert.equal(rfdWrite.id, "weekly|2026-11-19");
+    assert.equal(rfdWrite.data.status, "For approval");
+    assert.match(rfdWrite.data.no, /^RFD2026-\d{3}$/);
     assert.equal(writes[0].data.status, "approved");
     assert.equal(writes[0].data.approvedBy, "Jeffrey James M. Corro");
     assert.equal(writes[0].data.submittedBy, "Jeffrey James M. Corro");
@@ -332,15 +336,18 @@ describe("HR bot approval", function () {
 });
 
 describe("payrun path under Node", function () {
-  it("dry-runs weekly|2026-11-19 with the real payroll engine, including nameLastFirst", async function () {
-    const { loadEngine } = require("../netlify/lib/payroll-engine");
+  it("dry-runs a full weekly payrun in Node with every referenced helper loaded", async function () {
+    const { loadEngine, printHtmlFor } = require("../netlify/lib/payroll-engine");
     const engine = loadEngine();
-    assert.equal(typeof engine.nameLastFirst, "function");
+    assert.deepEqual(engine._unresolved, []);
+    assert.ok(engine._bindings.includes("nameLastFirst"));
+    assert.ok(engine._bindings.includes("LRF_FULL"));
+    assert.ok(engine._bindings.includes("cmpEmpAlpha"));
     const day = {
       id: "d20261119",
       date: "2026-11-19",
       rows: {
-        e1: { s: "Present", day: 1, ot: 0, site: "TAWASON", in: "08:00", out: "17:00" },
+        e1: { s: "Present", day: 1, ot: 1, site: "TAWASON", in: "08:10", out: "18:00", r: "Approved Leave (LRF2026 - 0207)" },
         e2: { s: "Present", day: 1, ot: 0, site: "TAWASON", in: "08:00", out: "17:00" },
       },
     };
@@ -398,7 +405,9 @@ describe("payrun path under Node", function () {
         },
         otplans: {},
         otreps: {},
-        leaves: {},
+        leaves: {
+          l1: { id: "l1", empId: "e1", no: "LRF2026-0207", status: "Approved", type: "SIL", from: "2026-11-19", to: "2026-11-19", pay: 1 },
+        },
         ui: {},
       },
     });
@@ -414,6 +423,132 @@ describe("payrun path under Node", function () {
     const parsed = engine.nameLastFirst("Santos, Ben");
     assert.equal(parsed.last, "Santos");
     assert.equal(parsed.first, "Ben");
+    const printed = printHtmlFor(engine.S, "weekly", { from: "2026-11-19", to: "2026-11-25" }, engine.payRunLines(
+      "weekly",
+      { from: "2026-11-19", to: "2026-11-25" },
+      engine.payDates("2026-11-19", "2026-11-25"),
+      engine.S.payruns["weekly|2026-11-19"]
+    ).filter(engine.payHasTime), {
+      id: "weekly|2026-11-19",
+      kind: "weekly",
+      from: "2026-11-19",
+      to: "2026-11-25",
+      status: "approved",
+      approvedAt: "2026-11-28 09:15",
+      approvedBy: "Jeffrey James M. Corro",
+    }, "2026-11-28");
+    assert.match(printed, /APPROVED BY JEFFREY JAMES CORRO/);
+    assert.match(printed, /data-pay-methods="1"/);
+  });
+
+  it("dry-runs a semi-monthly payrun with payment methods and does not write", async function () {
+    const { loadEngine, printHtmlFor } = require("../netlify/lib/payroll-engine");
+    const engine = loadEngine();
+    assert.deepEqual(engine._unresolved, []);
+    const day = {
+      id: "d20261113",
+      date: "2026-11-13",
+      rows: {
+        e1: { s: "Present", day: 1, ot: 0, site: "OFFICE", in: "08:00", out: "17:00" },
+        e2: { s: "Present", day: 1, ot: 0, site: "OFFICE", in: "08:00", out: "17:00" },
+      },
+    };
+    const store = {
+      employees: {
+        e1: {
+          id: "e1", empNo: "21", name: "Sample, Ada", position: "Staff", project: "OFFICE",
+          payType: "Semi-monthly", rateType: "daily", dailyRate: 500, status: "Regular", dateHired: "2020-01-01", bankAcct: "000-111",
+        },
+        e2: {
+          id: "e2", empNo: "22", name: "Sample, Ben", position: "Staff", project: "OFFICE",
+          payType: "Semi-monthly", rateType: "daily", dailyRate: 10000, status: "Regular", dateHired: "2020-01-01",
+          payout: "BDO (ATM)",
+        },
+      },
+      daily: { d20261113: day },
+      settings: {
+        signatory: "Jeffrey James M. Corro",
+        signatoryTitle: "CEO / President",
+        payrollBy: "Catherine A. Largo",
+        otPolicy: 1,
+        otFormGateWaived: true,
+        ded: { sss: 0, phic: 0, hdmf: 0 },
+        hrSigs: {
+          signatory: { data: PNG, title: "jeffrey.png" },
+          evaluated: { data: PNG, title: "catherine.png" },
+        },
+      },
+      advances: {},
+      projects: {},
+      payruns: {
+        "semi|2026-11-13": {
+          id: "semi|2026-11-13",
+          kind: "semi",
+          from: "2026-11-13",
+          to: "2026-11-27",
+          status: "draft",
+          lines: {
+            e2: { payTouched: true, payMethod: "bdo", payCash: 8000 },
+          },
+        },
+      },
+      rfds: {},
+      otplans: {},
+      otreps: {},
+      leaves: {},
+      ui: {},
+    };
+    const { handler, writes, uploads } = harness({
+      engine: null,
+      lines: null,
+      printBlocked: null,
+      printHtml: null,
+      store: store,
+      renderPrintPdf: async function (html) {
+        assert.match(html, /data-pay-methods="1"/);
+        assert.match(html, /APPROVED BY JEFFREY JAMES CORRO/);
+        return Buffer.from("%PDF-1.4 node-semi");
+      },
+    });
+    const res = await handler(post({ kind: "payrun", id: "semi|2026-11-13", dryRun: true }, SECRET));
+    assert.equal(res.statusCode, 200, res.body);
+    const body = JSON.parse(res.body);
+    assert.equal(body.kind, "payrun");
+    assert.equal(body.item, "semi|2026-11-13");
+    assert.equal(body.newStatus, "approved");
+    assert.equal(body.approvedPdfUrl, null);
+    assert.equal(body.dryRun, true);
+    assert.deepEqual(body.steps, ["submit", "acknowledge", "approve"]);
+    assert.equal(writes.length, 0);
+    assert.equal(uploads.length, 0);
+    const lines = engine.payRunLines(
+      "semi",
+      { from: "2026-11-13", to: "2026-11-27" },
+      engine.payDates("2026-11-13", "2026-11-27"),
+      store.payruns["semi|2026-11-13"]
+    ).filter(engine.payHasTime);
+    const ada = lines.find(function (L) { return L.empId === "e1"; });
+    const ben = lines.find(function (L) { return L.empId === "e2"; });
+    assert.ok(ada && ben);
+    assert.equal(ada.payMethod, "bdo");
+    assert.equal(ada.payCashAmt, 0);
+    assert.ok(ada.payBdoAmt > 0);
+    assert.equal(ben.payMethod, "bdo");
+    assert.equal(ben.payCashAmt, 8000);
+    assert.ok(ben.payBdoAmt > 0);
+    const printed = printHtmlFor(store, "semi", { from: "2026-11-13", to: "2026-11-27" }, lines, {
+      id: "semi|2026-11-13",
+      kind: "semi",
+      from: "2026-11-13",
+      to: "2026-11-27",
+      status: "approved",
+      approvedAt: "2026-11-28 09:15",
+      approvedBy: "Jeffrey James M. Corro",
+    }, "2026-11-28");
+    assert.match(printed, /Semi-monthly Payroll Report/);
+    assert.match(printed, /data-pay-methods="1"/);
+    assert.match(printed, /Cash/);
+    assert.match(printed, /BDO \(ATM\)/);
   });
 });
 
@@ -483,11 +618,81 @@ describe("payroll engine print", function () {
   });
 });
 
+describe("request for disbursement approval", function () {
+  const rfd = {
+    id: "semi|2026-11-13",
+    payrunId: "semi|2026-11-13",
+    no: "RFD2026-004",
+    kind: "rfd",
+    status: "For approval",
+    payKind: "semi",
+    from: "2026-11-13",
+    to: "2026-11-27",
+    gross: 12000,
+    ded: 0,
+    net: 12000,
+    cash: 8000,
+    bdo: 4000,
+    other: 0,
+    byBank: {},
+    payees: [{ empId: "e2", empNo: "22", name: "Sample, Ben", method: "bdo", methodLabel: "BDO (ATM)", cash: 8000, bdo: 4000, other: 0, net: 12000, gross: 12000, ded: 0 }],
+  };
+
+  it("dry-runs kind rfd without writing", async function () {
+    const { handler, writes, uploads } = harness({
+      store: {
+        rfds: { "semi|2026-11-13": rfd },
+        settings: { hrSigs: { signatory: { data: PNG, title: "jeffrey.png" } } },
+        employees: {},
+        leaves: {},
+        advances: {},
+      },
+    });
+    const res = await handler(post({ kind: "rfd", id: "semi|2026-11-13", dryRun: true }, SECRET));
+    assert.equal(res.statusCode, 200, res.body);
+    const body = JSON.parse(res.body);
+    assert.equal(body.kind, "rfd");
+    assert.equal(body.item, "RFD2026-004");
+    assert.equal(body.newStatus, "Approved");
+    assert.equal(body.approvedPdfUrl, null);
+    assert.equal(body.dryRun, true);
+    assert.deepEqual(body.steps, ["approve"]);
+    assert.equal(writes.length, 0);
+    assert.equal(uploads.length, 0);
+    assert.equal(rfd.status, "For approval");
+  });
+
+  it("approves kind rfd and stores the PDF", async function () {
+    const { handler, writes, uploads } = harness({
+      store: {
+        rfds: { "semi|2026-11-13": Object.assign({}, rfd) },
+        settings: { hrSigs: { signatory: { data: PNG, title: "jeffrey.png" } } },
+        employees: {},
+        leaves: {},
+        advances: {},
+      },
+    });
+    const res = await handler(post({ kind: "rfd", id: "RFD2026-004" }, SECRET));
+    assert.equal(res.statusCode, 200, res.body);
+    const body = JSON.parse(res.body);
+    assert.equal(body.kind, "rfd");
+    assert.equal(body.newStatus, "Approved");
+    assert.match(body.approvedPdfUrl, /^https:\/\/files\.example\.test\/bot-approve\/rfds\//);
+    assert.equal(body.dryRun, false);
+    assert.ok(uploads.length >= 1);
+    const saved = writes.filter(function (w) { return w.collection === "rfds"; }).pop();
+    assert.ok(saved);
+    assert.equal(saved.data.status, "Approved");
+    assert.equal(saved.data.pdfIncludesSignature, true);
+    assert.equal(saved.data.approvedBy, "Jeffrey James M. Corro");
+  });
+});
+
 describe("build stamp", function () {
-  it("is build 2026-11-28b", function () {
+  it("is build 2026-11-29a", function () {
     const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
     const approver = fs.readFileSync(path.join(__dirname, "../public/hr-approver.js"), "utf8");
-    assert.match(html, /const BUILD = "2026-11-28b"/);
+    assert.match(html, /const BUILD = "2026-11-29a"/);
     assert.match(html, /hrBotApprove\.submitStep/);
     assert.match(html, /hrBotApprove\.approveStep/);
     assert.match(html, /hrBotApprove\.acknowledgeStep/);

@@ -1,6 +1,6 @@
 # HR bot approval
 
-A trusted bot can approve a payrun or a leave on behalf of Jeffrey James M. Corro without a browser sign-in. The endpoint calls the same steps the screens use.
+A trusted bot can approve a payrun, a leave, or a request for disbursement on behalf of Jeffrey James M. Corro without a browser sign-in. The endpoint calls the same steps the screens use.
 
 Live site: [https://corcondev-hr.netlify.app](https://corcondev-hr.netlify.app)
 
@@ -51,10 +51,22 @@ Anything without that header, or with the wrong secret, is **401**. A portal ses
 ```
 
 ```json
+{ "kind": "payrun", "id": "semi|2026-11-13", "dryRun": true }
+```
+
+```json
 { "kind": "leave", "id": "LRF2026-0207", "dryRun": true }
 ```
 
-`kind` is `payrun` or `leave`. A payrun id is `weekly|YYYY-MM-DD` or `semi|YYYY-MM-DD` (the saved run id). A leave id is the LRF number or the document id.
+```json
+{ "kind": "rfd", "id": "semi|2026-11-13", "dryRun": true }
+```
+
+```json
+{ "kind": "rfd", "id": "RFD2026-001", "dryRun": false }
+```
+
+`kind` is `payrun`, `leave`, or `rfd`. A payrun id is `weekly|YYYY-MM-DD` or `semi|YYYY-MM-DD` (the saved run id). Both weekly and semi-monthly use that same payrun call. A leave id is the LRF number or the document id. An RFD id is the payrun id (one request per run) or the control number (`RFD2026-001`).
 
 `dryRun: true` does not write the payrun, the leave, or the PDF. For a leave it still fetches the signed scan and Jeffrey's e-signature and stamps them in memory, so a missing file fails the dry run. The call is still audited. `approvedPdfUrl` is null on a dry run. A real leave approve returns the stored PDF URL.
 
@@ -81,6 +93,20 @@ A run with nobody on the clock is refused, same as Submit.
 - the stamped PDF is stored (Google Drive when that upload works, otherwise the same private bucket) and `Open the approved form` uses that link. The response `approvedPdfUrl` is that link
 
 A leave that is not `For approval` is refused. One that is already approved is returned as it is.
+
+## What an RFD call does
+
+`hrApprover.approveItem` for kind `rfd`, the same Approver-tab Approve used for a leave that has no uploaded scan:
+
+- the request must already be `For approval`. Submitting the payrun files it as a draft and keeps the figures in step if the run goes back to draft. Finalizing the payrun (on screen, or this endpoint with kind `payrun`) sets that same request to `For approval`. Approving the payrun does not approve the disbursement.
+- status becomes `Approved`
+- `approvedBy` is Jeffrey James M. Corro
+- Jeffrey's e-signature is drawn on the Request for Disbursement PDF (control number, period, gross, deductions, net, Cash, BDO, other banks, and each payee)
+- that PDF is stored in the private `hr-uploads` bucket. `approvedPdfUrl` is a signed link that lasts 7 days
+
+A request that is still `Draft` is refused. One that is already approved is returned as it is, with a fresh link. `dryRun: true` builds the PDF in memory and does not write it.
+
+Filing the request needs `rfds` in `hr_allowed_collections`. Run `supabase/migrations/20261129000001_hr_rfds.sql` in the SQL editor. A deploy does not run it. Until that insert exists, a real payrun approve that tries to file the request is rejected and the payrun is not saved.
 
 ## Response
 
@@ -131,4 +157,25 @@ curl -sS -X POST 'https://corcondev-hr.netlify.app/.netlify/functions/hr-approve
   -H 'Content-Type: application/json' \
   -H "Authorization: Bearer ${HR_BOT_SECRET}" \
   -d '{"kind":"leave","id":"LRF2026-0204"}'
+```
+
+```bash
+curl -sS -X POST 'https://corcondev-hr.netlify.app/.netlify/functions/hr-approve' \
+  -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer ${HR_BOT_SECRET}" \
+  -d '{"kind":"payrun","id":"semi|2026-11-13","dryRun":true}'
+```
+
+```bash
+curl -sS -X POST 'https://corcondev-hr.netlify.app/.netlify/functions/hr-approve' \
+  -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer ${HR_BOT_SECRET}" \
+  -d '{"kind":"rfd","id":"semi|2026-11-13","dryRun":true}'
+```
+
+```bash
+curl -sS -X POST 'https://corcondev-hr.netlify.app/.netlify/functions/hr-approve' \
+  -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer ${HR_BOT_SECRET}" \
+  -d '{"kind":"rfd","id":"RFD2026-001"}'
 ```

@@ -173,6 +173,38 @@ function responseBody(extra) {
   };
 }
 
+function rfdMigrationHint() {
+  return "Apply hr-artifact/supabase/migrations/20261129000001_hr_rfds.sql in the Supabase SQL editor so a request for disbursement can be saved. This deploy does not apply that migration.";
+}
+
+async function fileDisbursement(store, deps, run, lines, now) {
+  const hrDisburse = require("../../public/hr-disburse");
+  store.rfds = store.rfds || null;
+  if (!store.rfds) {
+    try {
+      store.rfds = await loadMap(deps, "rfds");
+    } catch (err) {
+      const missing = /not allowed|does not exist|hr_allowed|PGRST|schema cache|collection/i.test(String(err && err.message));
+      if (missing) throw fail(503, rfdMigrationHint(), "not_provisioned");
+      throw err;
+    }
+  }
+  store.series = store.series || {};
+  if (!store.series.RFD) {
+    try {
+      const seriesRow = await deps.getDoc("series", "RFD");
+      store.series.RFD = (seriesRow && seriesRow.data) || {};
+    } catch (err) {
+      store.series.RFD = {};
+    }
+  }
+  const plan = hrDisburse.sync(store, run, lines, { mode: "finalize", now: now });
+  if (!plan.ok) throw fail(409, plan.error || "The request for disbursement was not filed.", "not_approved");
+  if (plan.rfd) store.rfds[plan.rfd.id] = plan.rfd;
+  if (plan.series) store.series.RFD = plan.series;
+  return plan;
+}
+
 function migrationHint() {
   return "Apply hr-artifact/supabase/migrations/20261128000001_hr_bot_approve.sql in the Supabase SQL editor, then insert only the SHA-256 hash of the bearer secret. This deploy does not apply that migration.";
 }
@@ -360,7 +392,13 @@ async function approvePayrun(body, deps, dryRun) {
   if (!result.ok) throw fail(409, result.error || "The payrun was not approved.", "not_approved");
   let pdfUrl = null;
   const next = result.run;
+  let rfdPlan = null;
   if (!dryRun) {
+    rfdPlan = await fileDisbursement(store, deps, next, lines, now);
+    if (rfdPlan && rfdPlan.rfd) {
+      next.rfdId = rfdPlan.rfd.id;
+      next.rfdNo = rfdPlan.rfd.no || "";
+    }
     const html = deps.printHtml
       ? deps.printHtml(store, period, lines, next, today)
       : payroll.printHtmlFor(store, period.kind, { from: period.from, to: period.to }, lines, next, today);
@@ -373,6 +411,10 @@ async function approvePayrun(body, deps, dryRun) {
     const previous = saved ? JSON.parse(JSON.stringify(saved)) : null;
     await deps.setDoc("payruns", id, next);
     try {
+      if (rfdPlan && rfdPlan.rfd && !rfdPlan.frozen) {
+        await deps.setDoc("rfds", rfdPlan.rfd.id, rfdPlan.rfd);
+      }
+      if (rfdPlan && rfdPlan.series) await deps.setDoc("series", "RFD", rfdPlan.series);
       await writeAudit(deps, {
         itemId: id,
         kind: "payrun",
@@ -619,6 +661,164 @@ async function approveLeave(body, deps, dryRun) {
   });
 }
 
+async function findRfd(deps, id) {
+  const hrDisburse = require("../../public/hr-disburse");
+  const key = String(id || "").trim();
+  if (!key) return null;
+  if (deps.store && deps.store.rfds && deps.store.rfds[key]) {
+    const rec = deps.store.rfds[key];
+    return { id: rec.id || key, data: Object.assign({ id: rec.id || key }, rec) };
+  }
+  const direct = await deps.getDoc("rfds", key);
+  if (direct && direct.data) return { id: direct.id, data: Object.assign({ id: direct.id }, direct.data) };
+  if (deps.store && deps.store.rfds) {
+    const hits = Object.keys(deps.store.rfds)
+      .map(function (k) { return deps.store.rfds[k]; })
+      .filter(function (row) { return row && hrDisburse.sameNo(row.no, key); });
+    if (hits.length > 1) throw fail(409, "More than one request uses that number.", "ambiguous");
+    if (hits.length === 1) return { id: hits[0].id, data: Object.assign({ id: hits[0].id }, hits[0]) };
+  }
+  let rows = [];
+  try {
+    rows = await deps.rest({
+      method: "GET",
+      path: "/rest/v1/docs",
+      query: "collection=eq.rfds&data->>no=eq." + encodeURIComponent(key) + "&select=id,data",
+    });
+  } catch (err) {
+    rows = [];
+  }
+  if (!Array.isArray(rows) || !rows.length) return null;
+  if (rows.length > 1) throw fail(409, "More than one request uses that number.", "ambiguous");
+  const row = rows[0];
+  return { id: row.id, data: Object.assign({ id: row.id }, row.data || {}) };
+}
+
+async function approveRfd(body, deps, dryRun) {
+  const hrDisburse = require("../../public/hr-disburse");
+  const id = String(body.id || "").trim();
+  if (!id || id.length > 80) throw fail(400, "An RFD id, payrun id, or control number is required.", "bad_request");
+  const found = deps.rfd || await findRfd(deps, id);
+  if (!found) throw fail(404, "That request for disbursement was not found.", "not_found");
+  const rec = found.data;
+  const waiting = rec.status === hrApprover.FOR_APPROVAL && !rec.pdfIncludesSignature;
+  if (!waiting && rec.status === "Approved" && rec.pdfIncludesSignature) {
+    let url = rec.approvedPdfLink || rec.signedLink || null;
+    if (!dryRun && rec.approvedPdfPath) {
+      const signed = await deps.signDownload(rec.approvedPdfPath, PDF_TTL);
+      url = signed.signedUrl;
+    }
+    return responseBody({
+      item: rec.no || found.id,
+      kind: "rfd",
+      newStatus: "Approved",
+      approvedAt: rec.approvedAt || "",
+      approvedPdfUrl: dryRun ? null : url,
+      dryRun: dryRun,
+      steps: [],
+      already: true,
+    });
+  }
+  if (!waiting) {
+    throw fail(409, "That request is " + (rec.status || "not waiting") + ", not For approval.", "not_waiting");
+  }
+  const store = deps.store || { rfds: {}, settings: {}, employees: {}, leaves: {}, advances: {}, ui: {} };
+  store.rfds = Object.assign({}, store.rfds);
+  store.rfds[found.id] = rec;
+  store.settings = store.settings || {};
+  store.employees = store.employees || {};
+  let sig = hrApprover.signatureSrc(store);
+  if (!sig) {
+    throw fail(409, "Attach Jeffrey's e-signature in Settings → HR e-signatures (filename jeffrey, corro, ceo, or signatory) before approving.", "missing_signature");
+  }
+  ensurePdfLib();
+  const fetchUploadBytes = makeFetchUploadBytes(deps);
+  try {
+    sig = await signatureDataUrl(sig, fetchUploadBytes);
+  } catch (err) {
+    throw fail(409, (err && err.message) || "Jeffrey's e-signature could not be read.", "missing_signature");
+  }
+  store.settings.hrSigs = Object.assign({}, store.settings.hrSigs);
+  const prevSig = store.settings.hrSigs.signatory || {};
+  store.settings.hrSigs.signatory = Object.assign({}, prevSig, { data: sig });
+  if (dryRun) {
+    const preview = hrApprover.approveRecord(rec, {
+      kind: "rfd",
+      signature: sig,
+      by: APPROVER,
+      at: deps.nowIso || formatManilaIso(),
+      on: deps.today || formatManilaDate(),
+    });
+    if (!preview.ok) throw fail(409, preview.error || "The request was not approved.", "not_approved");
+    const bytes = await hrDisburse.pdfBytes(preview.record, sig);
+    if (!bytes || !bytes.length) throw fail(409, "The disbursement form could not be built.", "not_approved");
+    return responseBody({
+      item: rec.no || found.id,
+      kind: "rfd",
+      newStatus: "Approved",
+      approvedAt: preview.record.approvedAt,
+      approvedPdfUrl: null,
+      dryRun: true,
+      steps: ["approve"],
+      already: false,
+    });
+  }
+  let stampError = "";
+  const host = {
+    S: store,
+    TODAY: deps.today || formatManilaDate(),
+    toast: function (msg, kind) {
+      if (kind === "err" && msg) stampError = String(msg);
+    },
+    put: async function (coll, docId, next) {
+      await deps.setDoc(coll, docId, next);
+      store[coll] = store[coll] || {};
+      store[coll][docId] = next;
+    },
+  };
+  const previous = JSON.parse(JSON.stringify(rec));
+  await hrApprover.approveItem(host, "rfd", found.id);
+  const saved = store.rfds[found.id];
+  if (!saved || saved.status !== "Approved" || !saved.pdfIncludesSignature) {
+    throw fail(409, stampError || "The request was not approved.", "not_approved");
+  }
+  saved.approvedBy = APPROVER;
+  let pdfUrl = saved.approvedPdfLink || saved.signedLink || null;
+  if (pdfUrl && String(pdfUrl).indexOf("data:") === 0) {
+    const comma = String(pdfUrl).indexOf(",");
+    const bytes = Buffer.from(String(pdfUrl).slice(comma + 1).replace(/\s/g, ""), "base64");
+    const objectPath = "bot-approve/rfds/" + safeSegment(saved.no || found.id) + ".pdf";
+    pdfUrl = await storePdf(deps, objectPath, bytes);
+    saved.approvedPdfPath = objectPath;
+    saved.approvedPdfLink = pdfUrl;
+    saved.signedLink = pdfUrl;
+  }
+  await deps.setDoc("rfds", found.id, saved);
+  try {
+    await writeAudit(deps, {
+      itemId: rec.no || found.id,
+      kind: "rfd",
+      dryRun: false,
+      ok: true,
+      newStatus: "Approved",
+      detail: { id: found.id, payrunId: rec.payrunId || found.id, steps: ["approve"] },
+    });
+  } catch (err) {
+    await deps.setDoc("rfds", found.id, previous);
+    throw err;
+  }
+  return responseBody({
+    item: rec.no || found.id,
+    kind: "rfd",
+    newStatus: "Approved",
+    approvedAt: saved.approvedAt || "",
+    approvedPdfUrl: pdfUrl,
+    dryRun: false,
+    steps: ["approve"],
+    already: false,
+  });
+}
+
 function parseBody(event) {
   if (!event || event.body == null || event.body === "") return {};
   try {
@@ -639,13 +839,15 @@ async function perform(event, deps) {
   const body = parseBody(event);
   const kind = String(body.kind || "").trim().toLowerCase();
   const dryRun = body.dryRun === true || body.dryRun === "true" || body.dryRun === 1;
-  if (kind !== "payrun" && kind !== "leave") {
-    throw fail(400, "kind must be payrun or leave.", "bad_request");
+  if (kind !== "payrun" && kind !== "leave" && kind !== "rfd") {
+    throw fail(400, "kind must be payrun, leave, or rfd.", "bad_request");
   }
   try {
     const result = kind === "payrun"
       ? await approvePayrun(body, deps, dryRun)
-      : await approveLeave(body, deps, dryRun);
+      : kind === "rfd"
+        ? await approveRfd(body, deps, dryRun)
+        : await approveLeave(body, deps, dryRun);
     if (dryRun) {
       await writeAudit(deps, {
         itemId: result.item,

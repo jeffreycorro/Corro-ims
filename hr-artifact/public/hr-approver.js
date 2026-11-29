@@ -914,6 +914,20 @@
         when: a.evaluatedAt || a.date || "",
       });
     });
+    values(S.rfds).forEach(function (r) {
+      if (!r || r.status !== FOR_APPROVAL || r.pdfIncludesSignature) return;
+      var sum = [r.payKind === "semi" ? "Semi-monthly" : "Weekly", r.from || "", r.to || ""].filter(Boolean).join(" · ");
+      rows.push({
+        kind: "rfd",
+        id: r.id,
+        no: r.no || "",
+        employee: "Payroll",
+        detail: [sum, r.net != null && r.net !== "" ? String(r.net) : ""].filter(Boolean).join(" · "),
+        evaluator: r.submittedBy || "HR",
+        pdf: r.approvedPdfLink || "",
+        when: r.updatedAt || r.createdAt || r.from || "",
+      });
+    });
     values(S.docreg).forEach(function (d) {
       if (!waitingContract(d)) return;
       rows.push({
@@ -937,6 +951,7 @@
     if (k === "leave") return "Leave";
     if (k === "ca") return "Cash advance";
     if (k === "contract") return "Contract";
+    if (k === "rfd") return "Disbursement";
     return k || "";
   }
 
@@ -963,7 +978,7 @@
       return filter === "all" || r.kind === filter;
     });
     var sig = signatureSrc(S);
-    var counts = { leave: 0, ca: 0, contract: 0 };
+    var counts = { leave: 0, ca: 0, contract: 0, rfd: 0 };
     rows.forEach(function (r) {
       counts[r.kind] = (counts[r.kind] || 0) + 1;
     });
@@ -977,6 +992,7 @@
       ["leave", "Leave"],
       ["contract", "Contracts"],
       ["ca", "Cash advances"],
+      ["rfd", "Disbursement"],
     ].forEach(function (pair) {
       h +=
         '<button type="button" class="' +
@@ -993,6 +1009,7 @@
     h += tile(host, counts.leave, "Leave", "after the evaluator", counts.leave ? "warn" : "ok");
     h += tile(host, counts.contract, "Contracts", "issued, waiting for the president", counts.contract ? "warn" : "ok");
     h += tile(host, counts.ca, "Cash advances", "after the evaluator", counts.ca ? "warn" : "ok");
+    h += tile(host, counts.rfd, "Disbursement", "one request per payrun", counts.rfd ? "warn" : "ok");
     h += "</div>";
     h +=
       '<div class="note">The evaluator signs first (Leave and Cash Advance: ' +
@@ -1113,7 +1130,7 @@
   }
 
   function lookup(S, kind, id) {
-    var coll = kind === "leave" ? "leaves" : kind === "ca" ? "advances" : "docreg";
+    var coll = kind === "leave" ? "leaves" : kind === "ca" ? "advances" : kind === "rfd" ? "rfds" : "docreg";
     return { coll: coll, rec: S && S[coll] ? S[coll][id] : null };
   }
 
@@ -1176,6 +1193,12 @@
       });
       return;
     }
+    if (kind === "rfd" && typeof host.printRfd === "function") {
+      withStamp(host, "rfd", found.rec, function () {
+        host.printRfd(found.rec);
+      });
+      return;
+    }
     if (typeof host.reopenDoc === "function") host.reopenDoc(id);
   }
 
@@ -1224,7 +1247,7 @@
       toast(host, result.error, "err");
       return;
     }
-    var src = employeeUploadUrl(found.rec, kind);
+    var src = kind === "rfd" ? "" : employeeUploadUrl(found.rec, kind);
     if (src) {
       toast(host, "Stamping the signed upload…", "");
       try {
@@ -1242,6 +1265,35 @@
         toast(
           host,
           (err && err.message) || "Could not stamp the uploaded form. It is still waiting for approval.",
+          "err"
+        );
+        return;
+      }
+    }
+    if (kind === "rfd") {
+      var disb =
+        (typeof globalThis !== "undefined" && globalThis.hrDisburse) ||
+        (host && host.hrDisburse) ||
+        null;
+      if (!disb || typeof disb.pdfBytes !== "function") {
+        toast(host, "The disbursement form is not loaded.", "err");
+        return;
+      }
+      try {
+        var lib = await loadPdfLib();
+        var bytes = await disb.pdfBytes(result.record, sig, lib);
+        var stored = await persistStamped(
+          host,
+          result.record,
+          (result.record.no || "RFD") + " APPROVED.pdf",
+          bytes
+        );
+        if (!stored || !stored.url) throw new Error("The disbursement form was not stored.");
+        result.record = applyOfficialFile(result.record, stored, "", "rfd");
+      } catch (err) {
+        toast(
+          host,
+          (err && err.message) || "Could not store the disbursement form. It is still waiting for approval.",
           "err"
         );
         return;

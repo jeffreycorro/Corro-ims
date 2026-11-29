@@ -72,6 +72,7 @@ describe("collections", () => {
       "otplans",
       "otreps",
       "discipline",
+      "rfds",
       "meta",
     ];
     assert.deepEqual([...ALLOWED_COLLECTIONS], expected);
