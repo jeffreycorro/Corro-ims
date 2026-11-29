@@ -1,4 +1,4 @@
-<!doctype html><html><head><script src="/claude-shim.js"></script><link rel="manifest" href="/manifest.json"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/favicon.svg"><link rel="stylesheet" href="/pwa.css"><script src="/pwa.js"></script><script src="/vrf-report.js"></script><script src="/fuel-audit.js"></script><script src="/stock-fifo.js"></script><script src="/voucher-no.js"></script><script src="/vrf-save-guard.js"></script><script src="/vrf-cancel.js"></script><script src="/vrf-liquidation.js"></script><script src="/requesters.js"></script><script src="/photo-batch.js"></script><script src="/approvers.js"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><title>Corcondev Motorpool</title>
+<!doctype html><html><head><script src="/claude-shim.js"></script><link rel="manifest" href="/manifest.json"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/favicon.svg"><link rel="stylesheet" href="/pwa.css"><script src="/pwa.js"></script><script src="/vrf-report.js"></script><script src="/fuel-audit.js"></script><script src="/stock-fifo.js"></script><script src="/voucher-no.js"></script><script src="/vrf-save-guard.js"></script><script src="/vrf-cancel.js"></script><script src="/vrf-liquidation.js"></script><script src="/requesters.js"></script><script src="/photo-batch.js"></script><script src="/approvers.js"></script><script src="/site-vrf.js"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><title>Corcondev Motorpool</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600&family=Archivo+Narrow:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
@@ -12533,6 +12533,7 @@ function openReserve(no,asApprover){
       toast(madeVrf
         ? "Approved at "+peso(amt)+". VRF "+madeVrf+" is live — do the work, then liquidate it."
         : "RSV-"+r.no+" approved at "+peso(amt)+".");
+      if(r.site && window.SiteVrf) SiteVrf.settle(r.site,"Approved",madeVrf||r.vrfNo||"");   /* the site's PSRF lines (site-vrf.js) */
       m.remove();
       /* The log refresh and the liquidate sheet are not part of the save.
          Let the Approving… row clear before the page rebuilds. */
@@ -12546,6 +12547,7 @@ function openReserve(no,asApprover){
       r.status="Rejected"; r.approvedBy=aw.value.trim(); r.approvedAt=iso();
       r.decisionNote=an.value.trim();
       await saveReserves(r.no); toast("RSV-"+r.no+" rejected.");
+      if(r.site && window.SiteVrf) SiteVrf.settle(r.site,"Rejected","");
       m.remove(); render();
     });
     arow.appendChild(okb); arow.appendChild(nob);
@@ -18288,6 +18290,13 @@ function vrfView(){
   }
   var d=S.draft;
   var g=el("div","grid"); g.style.gap="var(--space-4)";
+  /* site requests from the PSRF (site-vrf.js, 2026-11-28): Make VRF fills this form; Jeffrey's approval settles the site */
+  if(d.site){
+    var sb=el("div","banner info");
+    sb.innerHTML="<b>From the site's PSRF "+esc(d.site.psrf)+"</b> ("+esc(d.site.project)+") — paid by "+esc(d.site.route&&d.site.route.payBy||"")+
+      (d.site.route&&d.site.route.supplier?(" to "+esc(d.site.route.supplier)):"")+". Add the price, check it, then send it. Jeffrey's approval updates the site's request.";
+    g.appendChild(sb);
+  } else if(window.SiteVrf) g.appendChild(SiteVrf.card());
   var path=el("div","banner info");
   path.innerHTML="<div><b>Raise the VRF here.</b> Fuel does not need a gauge reading, a gauge photo, or a fuel check. "+
     "<b>Send for approval</b> assigns the number. A purchase total under ₱1,000 is approved at once and does not wait in the queue. "+
@@ -19182,6 +19191,8 @@ async function sendForApproval(d,btn,opts){
     if(fuelPrevNote) hold.fuelPrevNote=fuelPrevNote;
     /* Source never blocks this send. A blank source is left off the record. */
     copyVrfSourceFields(hold, {source:d.source, sourceNo:d.sourceNo});
+    var siteLink=d.site||null;
+    if(siteLink) hold.site=siteLink;   /* the site's PSRF lines this VRF answers (site-vrf.js) */
     var saved=await issueReserveConfirmed(hold);
     persisted=true;
     hold=saved;
@@ -19194,6 +19205,10 @@ async function sendForApproval(d,btn,opts){
       btn.textContent="Approving…";
       var posted=await postAndSaveReserve(hold);
       if(posted) liveNo=String(posted);
+    }
+    if(siteLink && window.SiteVrf){
+      if(auto) SiteVrf.settle(siteLink,"Approved",liveNo);
+      else SiteVrf.held(siteLink, vno||("RSV-"+(saved&&saved.no)));
     }
     var staged=d.photos?d.photos.slice():[];
     S.draft=null;
