@@ -11,6 +11,8 @@ exports.config = {
     "public/hr-decision-info.js",
     "public/hr-disburse.js",
     "public/separated-roster.json",
+    "netlify/lib/fonts/DejaVuSans-subset.ttf",
+    "netlify/lib/fonts/DejaVuSans-Bold-subset.ttf",
   ],
 };
 

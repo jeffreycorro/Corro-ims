@@ -68,7 +68,7 @@ Anything without that header, or with the wrong secret, is **401**. A portal ses
 
 `kind` is `payrun`, `leave`, or `rfd`. A payrun id is `weekly|YYYY-MM-DD` or `semi|YYYY-MM-DD` (the saved run id). Both weekly and semi-monthly use that same payrun call. A leave id is the LRF number or the document id. An RFD id is the payrun id (one request per run) or the control number (`RFD2026-001`).
 
-`dryRun: true` does not write the payrun, the leave, or the PDF. For a leave it still fetches the signed scan and Jeffrey's e-signature and stamps them in memory, so a missing file fails the dry run. The call is still audited. `approvedPdfUrl` is null on a dry run. A real leave approve returns the stored PDF URL.
+`dryRun: true` does not write the payrun, the leave, the request, or the PDF, and it does not change status. A payrun dry run and an RFD dry run still render the PDF in memory, so a character the PDF engine cannot draw fails the dry run. The response adds `rendered: true` and, for a payrun or a request, `net`, `cash`, `bdo`, and `other`. `approvedPdfUrl` stays null. For a leave it still fetches the signed scan and Jeffrey's e-signature and stamps them in memory, so a missing file fails the dry run. The call is still audited. A real leave approve returns the stored PDF URL.
 
 ## What a payrun call does
 
