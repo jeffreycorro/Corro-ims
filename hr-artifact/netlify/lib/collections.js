@@ -31,6 +31,7 @@ const ALLOWED_COLLECTIONS = Object.freeze([
   "otplans",
   "otreps",
   "discipline",
+  "rfds",
   "meta",
 ]);
 

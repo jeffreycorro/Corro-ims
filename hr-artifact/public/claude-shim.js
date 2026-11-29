@@ -1040,6 +1040,7 @@
     loadCompanion("/hr-leave-numbers.js", "data-hr-leave-numbers");
     loadCompanion("/hr-forms-fix.js", "data-hr-forms-fix");
     loadCompanion("/hr-approver.js", "data-hr-approver");
+    loadCompanion("/hr-disburse.js", "data-hr-disburse");
     loadCompanion("/hr-email-applicants.js", "data-hr-email-applicants");
     loadCompanion("/hr-form-drive-import.js", "data-hr-form-drive-import");
     loadCompanion("/hr-onboarding-links.js", "data-hr-onboarding-links");

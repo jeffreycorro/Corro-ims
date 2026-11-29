@@ -9,6 +9,7 @@ exports.config = {
     "public/hr-project-pay.js",
     "public/hr-ot-forms.js",
     "public/hr-decision-info.js",
+    "public/hr-disburse.js",
     "public/separated-roster.json",
   ],
 };

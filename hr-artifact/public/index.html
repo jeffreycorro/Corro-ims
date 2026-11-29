@@ -1004,6 +1004,7 @@ const S = {
   memos:{}, resources:{}, onboarding:{}, series:{}, docreg:{}, applicants:{}, exams:{}, roles:{},
   advances:{}, leaves:{}, projects:{}, incidents:{}, genfiles:{}, decisions:{}, daily:{},
   payruns:{},                       // a saved payroll run, keyed kind|from
+  rfds:{},                          // one request for disbursement per payrun id
   otreqs:{},                        // old overtime requests, kept for history only
   otplans:{},                       // afternoon overtime plans
   otreps:{},                        // morning overtime reports
@@ -1191,7 +1192,7 @@ const clone = typeof structuredClone==="function"
 const COLLS = ["employees","nte","writeups","tasks","templates","periods",
                "memos","resources","onboarding","series","docreg","applicants","exams","roles",
                "advances","leaves","projects","incidents","genfiles","decisions","daily",
-               "payruns","otreqs","otplans","otreps","discipline","reminders","filed","compliance","forms"];
+               "payruns","rfds","otreqs","otplans","otreps","discipline","reminders","filed","compliance","forms"];
 
 /* lsSave stringifies every collection, so calling it once per write turned a
    300-record seed into 300 full serialisations of a growing megabyte. */
@@ -1392,6 +1393,13 @@ async function put(coll,id,obj,opts){
       else delete S[coll][id];
       lsSaveSoon();
       if(!(opts && opts.quiet)) toast(e.message || "That reminder number is already in use.","err");
+      return false;
+    }
+    if(e && e.code==="duplicate_rfd_number"){
+      if(hadRow) S[coll][id]=prevRow;
+      else delete S[coll][id];
+      lsSaveSoon();
+      if(!(opts && opts.quiet)) toast(e.message || "That disbursement number is already in use.","err");
       return false;
     }
     if(!(opts && opts.quiet) && coll!=="daily"){
@@ -2261,7 +2269,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-11-28c";
+const BUILD = "2026-11-29a";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -2779,7 +2787,7 @@ function blankStatusIsIntentional(e){
 }
 function empEnteredFieldNames(){
   return ["name","nickname","empNo","birthdate","sex","civil","address","mobile","email",
-    "emergName","emergRel","emergNo","sssNo","tinNo","philhealthNo","pagibigNo","bankAcct",
+    "emergName","emergRel","emergNo","sssNo","tinNo","philhealthNo","pagibigNo","bankAcct","payout","payoutBank",
     "dept","position","project","supervisor","supervisorId","dateHired","rehireDate","contractStart","contractEnd",
     "regularizedOn","dailyRate","rateType","allowance","projectLocation","priorContractNo",
     "photoLink","folderLink","folderId","notes"];
@@ -13499,7 +13507,9 @@ function empInfo(e,cs){
   h+='<div class="sect-h" style="margin:6px 0 0"><h2 style="font-size:13px">Government numbers</h2><span class="rule"></span></div><div class="grid2">'
    + fld("SSS no.","sssNo",e.sssNo,"mono")+fld("TIN","tinNo",e.tinNo,"mono")
    + fld("PhilHealth no.","philhealthNo",e.philhealthNo,"mono")+fld("Pag-IBIG MID","pagibigNo",e.pagibigNo,"mono")
-   + fld("Bank / ATM account","bankAcct",e.bankAcct,"mono")+'</div>';
+   + fld("Bank / ATM account","bankAcct",e.bankAcct,"mono")
+   + fld("Payout","payout",e.payout||"","select",["","Cash","BDO (ATM)","Other bank"])
+   + fld("Other bank name","payoutBank",e.payoutBank||"")+'</div>';
 
   h+='<div class="sect-h" style="margin:6px 0 0"><h2 style="font-size:13px">Employment</h2><span class="rule"></span></div><div class="grid2">'
    + fld("Department","dept",e.dept,"select",DEPTS)
@@ -23405,7 +23415,11 @@ function payLine(e, kind, dates, saved, per){
       runId:kind+"|"+((per&&per.from)||"")
     });
   }
-  return payTotals(L);
+  const priced=payTotals(L);
+  if(typeof hrDisburse!=="undefined" && hrDisburse && typeof hrDisburse.applyLine==="function"){
+    hrDisburse.applyLine(priced, e, sv);
+  }
+  return priced;
 }
 /* The statutory slice for the length of the period. The settings figures are
    per semi-monthly period; a week is half of one. */
@@ -23720,7 +23734,11 @@ function payUnmatchedLines(kind, dates){
       unmatched:true,
       payWarn:b.why
     };
-    return payTotals(L);
+    const priced=payTotals(L);
+    if(typeof hrDisburse!=="undefined" && hrDisburse && typeof hrDisburse.applyLine==="function"){
+      hrDisburse.applyLine(priced, null, null);
+    }
+    return priced;
   });
 }
 /* On the manpower report, but date hired is after the period, so the run
@@ -24215,6 +24233,40 @@ function openPayBreakdown(empId, side){
   if(close){ close.onclick=closeModal; close.focus(); }
 }
 
+async function payPersistRfd(run, lines, mode){
+  if(!run || typeof hrDisburse==="undefined" || !hrDisburse || typeof hrDisburse.sync!=="function") return null;
+  const plan=hrDisburse.sync(S, run, lines, { mode:mode, now:new Date().toISOString() });
+  if(!plan || !plan.ok || !plan.rfd) return null;
+  if(plan.frozen) return plan.rfd;
+  S.rfds=S.rfds||{};
+  S.rfds[plan.rfd.id]=plan.rfd;
+  if(plan.series){
+    S.series=S.series||{};
+    S.series.RFD=plan.series;
+  }
+  run.rfdNo=plan.rfd.no||"";
+  run.rfdId=plan.rfd.id;
+  const ok=await put("rfds", plan.rfd.id, plan.rfd);
+  if(plan.series) await put("series", "RFD", plan.series);
+  if(ok===false) toast("The request for disbursement stayed on this device. Apply the rfds migration if shared storage rejected it.","err");
+  return plan.rfd;
+}
+function printRfd(rec){
+  if(typeof hrDisburse==="undefined" || !hrDisburse || typeof hrDisburse.printHtml!=="function"){
+    toast("The disbursement form is not loaded.","err"); return;
+  }
+  const stamp=(typeof window!=="undefined" && window.__hrStamp) || null;
+  const sig=(rec && rec.pdfIncludesSignature && (rec.signatureStamp || (stamp && stamp.src))) || (stamp && stamp.src) || "";
+  const body=hrDisburse.printHtml(rec, { signature:sig });
+  const no=(rec && rec.no) || "Request for disbursement";
+  openModal({ title:no, wide:true, body:body,
+    foot:'<button class="btn" id="rfd-back">Back</button>'
+      + '<button class="btn" id="rfd-pdf"><svg><use href="#i-dl"/></svg> Save as PDF</button>'
+      + '<button class="btn pri" id="rfd-print">Print</button>'});
+  $("#rfd-back").onclick=closeModal;
+  $("#rfd-print").onclick=()=>printDoc(no, body);
+  $("#rfd-pdf").onclick=()=>savePDF(no, body);
+}
 function viewPayrollRun(){
   /* A week nobody has filed yet opens as a page of zeros and reads as a broken
      payroll. If the standard window has no reports and the period was not
@@ -24328,6 +24380,15 @@ function viewPayrollRun(){
    + tile(peso(T.net),"Net pay","after deductions",T.net?"ok":"mut")
    + '</div>';
   h+=payDeductionHtml(T, kind, siteWant);
+  if(typeof hrDisburse!=="undefined" && hrDisburse && typeof hrDisburse.screenHtml==="function"){
+    const payLocked=!!(saved && typeof payRunAllowsEdit==="function" && !payRunAllowsEdit(saved));
+    const rfd=(S.rfds||{})[payRunKey(kind, per.from, per.to)];
+    h+=hrDisburse.screenHtml(worked, { locked:payLocked });
+    if(rfd && rfd.no){
+      h+='<div class="note" id="pay-rfd-note" style="margin:-4px 0 12px">Request for disbursement <b>'+esc(rfd.no)+'</b>'
+        + ' · '+esc(rfd.status||"Draft")+'</div>';
+    }
+  }
 
   h+='<div class="row" style="margin:14px 0 8px">'
    + '<button class="btn pri" id="pay-print">Preview &amp; print the payroll</button>'
@@ -24335,6 +24396,7 @@ function viewPayrollRun(){
    + '<button class="btn" id="pay-xlsx"><svg><use href="#i-dl"/></svg> Excel</button>'
    + '<button class="btn" id="pay-slips">Payslips for everyone</button>'
    + '<button class="btn" id="pay-save">Save this run</button>'
+   + '<button class="btn" id="pay-rfd">Request for disbursement</button>'
    + '<button class="btn" id="pay-submit">Submit for approval</button>'
    + '<button class="btn" id="pay-finalize">Approve</button>'
    + '<button class="btn" id="pay-return">Return to draft</button>'
@@ -27231,12 +27293,41 @@ function wire(){
         else delete run.lines[id].late;
       }
     });
+    $$("[data-paym]").forEach(el=>{
+      const parts=String(el.dataset.paym||"").split("|");
+      const id=parts[0], f=parts[1];
+      if(!id || !f) return;
+      run.lines[id]=run.lines[id]||{};
+      if(f==="method") run.lines[id].payMethod=el.value||"";
+      else if(f==="bank") run.lines[id].payBank=el.value||"";
+      else if(f==="cash"){
+        const raw=String(el.value==null?"":el.value).trim();
+        run.lines[id].payCash=raw==="" ? null : (parseFloat(raw)||0);
+      }
+      run.lines[id].payTouched=true;
+    });
     S.payruns=S.payruns||{}; S.payruns[key]=run;
-    if(commit){ run.savedOn=TODAY; await put("payruns",key,run); toast("Run saved.","ok"); }
+    if(commit){
+      run.savedOn=TODAY;
+      const built=payBuild();
+      await payPersistRfd(run, built.lines, "save");
+      await put("payruns",key,run);
+      toast("Run saved.","ok");
+    }
     render();
   };
   $$("[data-payf]").forEach(el=>el.onchange=()=>payEdit(false));
+  $$("[data-paym]").forEach(el=>el.onchange=()=>payEdit(false));
   const psv=$("#pay-save",v); if(psv) psv.onclick=()=>payEdit(true);
+  const payRfdBtn=$("#pay-rfd",v); if(payRfdBtn) payRfdBtn.onclick=()=>{
+    const b=payBuild();
+    const key=payRunKey(b.kind, b.per.from, b.per.to);
+    const saved=payRunGet(b.kind, b.per.from, b.per.to) || {id:key, kind:b.kind, from:b.per.from, to:b.per.to, lines:{}};
+    const filed=(S.rfds||{})[key];
+    const rec=filed || (typeof hrDisburse!=="undefined" && hrDisburse && hrDisburse.preview ? hrDisburse.preview(saved, b.lines) : null);
+    if(!rec){ toast("The disbursement form is not loaded.","err"); return; }
+    printRfd(rec);
+  };
   const payRec=$("#pay-recompute",v); if(payRec) payRec.onclick=()=>{
     const kind=S.ui.payKind||"weekly";
     const per=payCur().per;
@@ -27349,6 +27440,8 @@ function wire(){
     });
   };
   const paySubBtn=$("#pay-submit",v); if(paySubBtn) paySubBtn.onclick=async()=>{
+    const openRun=payRunGet(S.ui.payKind||"weekly", payCur().per.from, payCur().per.to);
+    if(!openRun || typeof payRunAllowsEdit!=="function" || payRunAllowsEdit(openRun)) await payEdit(false);
     const b=payBuild();
     if(!b.lines.length){ toast("Nobody has a day recorded in this period.","err"); return; }
     const key=payRunKey(b.kind, b.per.from, b.per.to);
@@ -27360,8 +27453,9 @@ function wire(){
     if(!result.ok){ toast(result.error,"err"); return; }
     S.payruns=S.payruns||{};
     S.payruns[key]=result.run;
+    await payPersistRfd(result.run, b.lines, "submit");
     await put("payruns", key, result.run);
-    toast("Submitted for approval.","ok");
+    toast("Submitted for approval. The request for disbursement is filed and stays in step until this run is approved.","ok");
     render();
   };
   const payFinBtn=$("#pay-finalize",v); if(payFinBtn) payFinBtn.onclick=async()=>{
@@ -27386,6 +27480,7 @@ function wire(){
     if(!result.ok){ toast(result.error,"err"); return; }
     S.payruns=S.payruns||{};
     S.payruns[key]=result.run;
+    await payPersistRfd(result.run, b.lines, "finalize");
     await put("payruns", key, result.run);
     toast("Run approved.","ok");
     render();
@@ -27403,6 +27498,7 @@ function wire(){
     if(!result.ok){ toast(result.error,"err"); return; }
     S.payruns=S.payruns||{};
     S.payruns[key]=result.run;
+    await payPersistRfd(result.run, b.lines, "return");
     await put("payruns", key, result.run);
     toast("Returned to draft.","ok");
     render();
@@ -27429,6 +27525,7 @@ function wire(){
     const saved=payRunGet(cur.kind, cur.per.from, cur.per.to);
     if(typeof payRunAllowsEdit==="function" && saved && !payRunAllowsEdit(saved)){
       $$("[data-payf]", v).forEach(el=>{ el.readOnly=true; });
+      $$("[data-paym]", v).forEach(el=>{ el.disabled=true; });
       ["pay-save","pay-recompute"].forEach(id=>{ const el=$("#"+id, v); if(el) el.disabled=true; });
     }
   })();

@@ -395,6 +395,7 @@ function blankStore() {
     leaves: {},
     projects: {},
     payruns: {},
+    rfds: {},
     otplans: {},
     otreps: {},
     otreqs: {},
@@ -436,6 +437,7 @@ function loadEngine() {
   function run(file) {
     vm.runInNewContext(fs.readFileSync(publicFile(file), "utf8"), ctx, { filename: file });
   }
+  run("hr-disburse.js");
   run("hr-payroll-sheet.js");
   run("hr-decision-info.js");
   run("hr-project-pay.js");
@@ -460,6 +462,7 @@ function useStore(engine, store, today) {
   engine.S.advances = engine.S.advances || {};
   engine.S.projects = engine.S.projects || {};
   engine.S.payruns = engine.S.payruns || {};
+  engine.S.rfds = engine.S.rfds || {};
   engine.S.otplans = engine.S.otplans || {};
   engine.S.otreps = engine.S.otreps || {};
   engine.TODAY = today || engine.TODAY || "";

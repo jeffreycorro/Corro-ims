@@ -1925,6 +1925,9 @@
       + ".pay-rpt-paid{font-size:9px;color:#6b7280;margin-top:8px}"
       + ".pay-rpt-foot{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:8px;padding-top:4px;border-top:1px solid #d5dbe3;font-size:9px;color:#6b7280}"
       + ".pay-rpt-foot-ok{color:#1e6b4f;font-weight:800}"
+      + ".pay-rpt-methods{margin-top:10px}"
+      + ".pay-rpt-methods h3{margin:0 0 4px;font-size:12px;color:#1f3a5f}"
+      + ".pay-rpt-methods table{max-width:320px}"
       + "</style>";
   }
 
@@ -2082,6 +2085,48 @@
       + "</tr>";
   }
 
+  function payPartsOf(L) {
+    if (L && (L.payCashAmt != null || L.payBdoAmt != null || L.payOtherAmt != null)) {
+      return {
+        cash: Number(L.payCashAmt) || 0,
+        bdo: Number(L.payBdoAmt) || 0,
+        other: Number(L.payOtherAmt) || 0,
+        bank: String(L.payBank || "").trim()
+      };
+    }
+    var net = Number(L && L.net) || 0;
+    if (String(L && L.bankAcct || "").trim()) return { cash: 0, bdo: net, other: 0, bank: "" };
+    return { cash: net, bdo: 0, other: 0, bank: "" };
+  }
+
+  function paymentReportHtml(lines) {
+    var cash = 0;
+    var bdo = 0;
+    var other = 0;
+    var banks = {};
+    (lines || []).forEach(function (L) {
+      var p = payPartsOf(L);
+      cash += moneyCents(p.cash);
+      bdo += moneyCents(p.bdo);
+      other += moneyCents(p.other);
+      if (moneyCents(p.other)) {
+        var bank = p.bank || "Other bank";
+        banks[bank] = (banks[bank] || 0) + moneyCents(p.other);
+      }
+    });
+    function row(label, c) {
+      return "<tr><td>" + esc(label) + "</td><td class=\"pay-rpt-net\">" + esc(pesoCell(c / 100)) + "</td></tr>";
+    }
+    var h = '<section class="pay-rpt-methods" data-pay-methods="1"><h3>Payment method</h3>'
+      + '<table class="pay-rpt-table"><tbody>';
+    h += row("Cash", cash);
+    h += row("BDO (ATM)", bdo);
+    h += row("Other banks", other);
+    Object.keys(banks).sort().forEach(function (bank) { h += row(bank, banks[bank]); });
+    h += "</tbody></table></section>";
+    return h;
+  }
+
   function decisionsHtml(run, lines, status) {
     var items = decisionItems(run, lines);
     if (!items.length) return "";
@@ -2157,6 +2202,7 @@
       if (last) h += totalRow(lines);
       h += "</tbody></table>";
       if (last) {
+        h += paymentReportHtml(lines);
         h += decisionsHtml(run, lines, status);
         h += signOffHtml(run, approved, when);
       }

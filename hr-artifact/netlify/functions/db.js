@@ -17,6 +17,17 @@ const leaveNumbers = require("../../public/hr-leave-numbers");
 const caNumbers = require("../../public/hr-ca-numbers");
 const memoNumbers = require("../../public/hr-memo-numbers");
 const reminderNumbers = require("../../public/hr-reminder-numbers");
+const hrDisburse = require("../../public/hr-disburse");
+
+function hrDisburseRows(rows) {
+  const out = {};
+  (rows || []).forEach(function (row) {
+    if (!row || !row.id) return;
+    const data = row.data && typeof row.data === "object" ? row.data : {};
+    out[row.id] = Object.assign({ id: data.id || row.id }, data);
+  });
+  return out;
+}
 
 function storeFromRows(rows) {
   return leaveNumbers.rowsToStore(rows);
@@ -296,6 +307,19 @@ exports.handler = async (event) => {
           error: reminderConflict.message,
           code: reminderNumbers.DUP_CODE,
         });
+      }
+      if (collection === "rfds") {
+        const existing = await listCollection("rfds");
+        const conflict = hrDisburse.conflictForWrite(id, payload, {
+          rfds: hrDisburseRows(existing),
+        });
+        if (conflict) {
+          return json(409, { error: conflict.message, code: conflict.code });
+        }
+      }
+      if (collection === "series" && id === "RFD") {
+        const existing = await getDoc("series", "RFD");
+        payload = hrDisburse.guardSeriesWrite(existing && existing.data, payload);
       }
       if (collection === "daily") {
         const existing = await getDoc(collection, id);
