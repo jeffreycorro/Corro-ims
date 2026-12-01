@@ -123,9 +123,9 @@ describe("201 recurring deductions stay off a line HR already edited", function 
     assert.equal(line.sssLoanTouched, true);
   });
 
-  it("is build 2026-11-29c", function () {
+  it("is build 2026-12-01b", function () {
     const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
-    assert.match(html, /const BUILD = "2026-11-29c"/);
+    assert.match(html, /const BUILD = "2026-12-01b"/);
     assert.match(html, /Time out past the schedule end is not overtime/);
   });
 });

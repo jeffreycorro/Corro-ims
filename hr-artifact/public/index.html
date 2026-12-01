@@ -2269,7 +2269,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-11-29c";
+const BUILD = "2026-12-01b";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -15327,14 +15327,14 @@ async function memoDraw(m){
         + '<div class="f"><label>Addressed to</label><select id="m-aud">'+["All","Department","Project","Individual","Custom"].map(a=>'<option'+(m.audience===a?" selected":"")+'>'+a+'</option>').join("")+'</select></div>'
         + '<div class="f"><label>'+(m.audience==="All"?"(all employees)":"Which")+'</label>'+(m.audience==="All"?'<input value="All Employees" disabled>':detail)+'</div>'
         + '</div>'
-        + (sample?'<div class="card" style="background:var(--surface2)"><div class="card-b stack">'
+        + '<div class="card hr-memo-ai" style="background:var(--surface2)"><div class="card-b stack">'
           + '<div class="f"><label>What should this memo say?</label>'
           + '<textarea id="m-brief" placeholder="e.g. site reporting time moves to 7:00 AM starting Monday because of the road closure on the Canduman route; anyone arriving after 7:15 is marked late" style="min-height:56px">'+esc(m.brief||"")+'</textarea>'
-          + '<span class="hint">Describe it plainly. The draft comes back in the company\'s memo voice — review and edit it before issuing.</span></div>'
+          + '<span class="hint">Describe it plainly. Draft it writes the body from these fields. When the model is available it uses the company memo voice; otherwise it uses the template for this category. Review it before issuing.</span></div>'
           + '<div class="row"><button class="btn pri" id="m-draft">Draft it</button>'
           + '<button class="btn" id="m-tighten"'+(m.body?"":" disabled")+'>Tighten the current draft</button>'
           + '<span class="lbl" id="m-ai-status"></span></div>'
-          + '</div></div>':'<div class="note">AI drafting is not available in this view — write the body directly below.</div>')
+          + '</div></div>'
         + (m.fromDrive
             ? '<div class="note" style="border-left-color:var(--warn)"><b>This memorandum was issued on paper '
               + 'before the portal.</b> The scan is the original — '
@@ -15365,40 +15365,81 @@ async function memoDraw(m){
       m.tags=$("#m-tags").value.split(",").map(s=>s.trim()).filter(Boolean);
     };
     $("#m-aud").onchange=()=>{ grab(); m.audienceDetail=""; draw(); };
-    if(sample){
-      const run = async (mode)=>{
-        grab();
-        if(mode==="draft" && !m.brief.trim()){ toast("Say what the memo should cover first.","err"); return; }
-        const st=$("#m-ai-status"), ta=$("#m-body");
-        $("#m-draft").disabled=true; const tb=$("#m-tighten"); if(tb) tb.disabled=true;
-        st.textContent="Thinking…";
-        const instruction = mode==="draft"
-          ? "Write the BODY of an internal company memorandum.\n\nCompany: "+(S.settings.company||"a Philippine construction contractor")
-            +"\nSubject: "+(m.subject||"(none given)")
-            +"\nCategory: "+m.cat
-            +"\nAddressed to: "+audienceText(m)
-            +"\nEffective: "+(m.effectivity||m.date)
-            +"\n\nWhat it must communicate:\n"+m.brief
-            +"\n\nRules: Philippine construction-industry workplace register, formal but plain. Return ONLY the body paragraphs — no letterhead, no 'MEMORANDUM' heading, no TO/FROM/DATE/SUBJECT block, no signature block, no closing line such as 'For strict compliance' (the template adds those). Use short numbered clauses when the memo sets rules or steps. State the effective date inside the text where it matters. Be specific about what people must do. Do not invent policy details, names, amounts or dates that were not given. No markdown formatting, no asterisks, no headings — plain text only."
-          : "Tighten and clarify the following internal memorandum body from a Philippine construction company. Keep every substantive requirement, date and figure exactly as written — do not add, remove or soften any obligation. Improve only clarity, order and concision. Return ONLY the revised body as plain text, no markdown, no letterhead, no signature block.\n\n---\n"+m.body;
-        try{
-          const res = await sample(instruction,{ modelTier:"default", onText:({text})=>{ ta.value=text; st.textContent="Drafting…"; } });
-          m.body = (res && res.text ? res.text : ta.value).trim();
+    const memoTemplateBody=()=>{
+      const api=window.hrMemoBody;
+      if(!api || typeof api.compose!=="function") return "";
+      const out=api.compose({
+        cat:m.cat, subject:m.subject, audience:m.audience, audienceDetail:m.audienceDetail,
+        audienceText:audienceText(m), date:m.date, effectivity:m.effectivity, brief:m.brief,
+        company:(S.settings&&S.settings.company)||""
+      });
+      return out && String(out.text||"").trim();
+    };
+    const run = async (mode)=>{
+      grab();
+      if(mode==="draft" && !m.brief.trim() && !m.subject.trim()){
+        toast("Give the memo a subject or say what it should cover.","err"); return;
+      }
+      const st=$("#m-ai-status"), ta=$("#m-body");
+      const tb=$("#m-tighten");
+      $("#m-draft").disabled=true; if(tb) tb.disabled=true;
+      const useTemplate=()=>{
+        const text=memoTemplateBody();
+        if(!text) return false;
+        m.body=text; ta.value=text;
+        st.textContent="Drafted from the "+(m.cat||"memorandum")+" template. Review it before issuing.";
+        return true;
+      };
+      if(mode==="draft" && !sample){
+        st.textContent="Drafting…";
+        if(!useTemplate()) st.textContent="The draft could not be generated.";
+        const db=$("#m-draft"); if(db) db.disabled=false; if(tb) tb.disabled=!ta.value;
+        return;
+      }
+      if(mode==="tighten" && !sample){
+        const api=window.hrMemoBody;
+        const text=api && typeof api.tighten==="function" ? api.tighten(m.body) : String(m.body||"").trim();
+        if(text){ m.body=text; ta.value=text; st.textContent="Tightened the draft already in the body. Review it before issuing."; }
+        else if(!useTemplate()) st.textContent="There is no draft to tighten yet.";
+        const db=$("#m-draft"); if(db) db.disabled=false; if(tb) tb.disabled=!ta.value;
+        return;
+      }
+      st.textContent="Thinking…";
+      const instruction = mode==="draft"
+        ? "Write the BODY of an internal company memorandum.\n\nCompany: "+(S.settings.company||"a Philippine construction contractor")
+          +"\nSubject: "+(m.subject||"(none given)")
+          +"\nCategory: "+m.cat
+          +"\nAddressed to: "+audienceText(m)
+          +"\nEffective: "+(m.effectivity||m.date)
+          +"\n\nWhat it must communicate:\n"+m.brief
+          +"\n\nRules: Philippine construction-industry workplace register, formal but plain. Return ONLY the body paragraphs — no letterhead, no 'MEMORANDUM' heading, no TO/FROM/DATE/SUBJECT block, no signature block, no closing line such as 'For strict compliance' (the template adds those). Use short numbered clauses when the memo sets rules or steps. State the effective date inside the text where it matters. Be specific about what people must do. Do not invent policy details, names, amounts or dates that were not given. No markdown formatting, no asterisks, no headings — plain text only."
+        : "Tighten and clarify the following internal memorandum body from a Philippine construction company. Keep every substantive requirement, date and figure exactly as written — do not add, remove or soften any obligation. Improve only clarity, order and concision. Return ONLY the revised body as plain text, no markdown, no letterhead, no signature block.\n\n---\n"+m.body;
+      try{
+        const res = await sample(instruction,{ modelTier:"default", onText:({text})=>{ ta.value=text; st.textContent="Drafting…"; } });
+        m.body = (res && res.text ? res.text : ta.value).trim();
+        if(mode==="draft" && !m.body){
+          if(!useTemplate()) st.textContent="The draft could not be generated.";
+        }else{
           ta.value=m.body;
           st.textContent = res && res.truncated ? "Draft cut short — review the ending." : "Draft ready — review before issuing.";
-          if(tb) tb.disabled=false;
-        }catch(e){
-          const c=e&&e.code;
-          if(c==="not_granted") st.textContent="AI drafting is not permitted in this view.";
+        }
+      }catch(e){
+        const c=e&&e.code;
+        if(c==="cancelled") st.textContent="";
+        else if(mode==="draft" && useTemplate()){ /* category template stands in for the model */ }
+        else if(mode==="tighten"){
+          const api=window.hrMemoBody;
+          const text=api && typeof api.tighten==="function" ? api.tighten(m.body|| (e&&e.text) || "") : "";
+          if(text){ m.body=text; ta.value=text; st.textContent="Tightened the draft already in the body. Review it before issuing."; }
           else if(c==="rate_limited") st.textContent="Rate limited — wait a moment and try again.";
-          else if(c==="cancelled") st.textContent="";
-          else st.textContent="The draft could not be generated. Write the body directly.";
-          if(e&&e.text){ ta.value=e.text; m.body=e.text; }
-        }finally{ const db=$("#m-draft"); if(db) db.disabled=false; if(tb) tb.disabled=!ta.value; }
-      };
-      $("#m-draft").onclick=()=>run("draft");
-      const tb=$("#m-tighten"); if(tb) tb.onclick=()=>run("tighten");
-    }
+          else st.textContent="The draft could not be generated.";
+        }else if(c==="rate_limited") st.textContent="Rate limited — wait a moment and try again.";
+        else st.textContent="The draft could not be generated.";
+        if(e&&e.text && !String(m.body||"").trim()){ ta.value=e.text; m.body=e.text; }
+      }finally{ const db=$("#m-draft"); if(db) db.disabled=false; if(tb) tb.disabled=!ta.value; }
+    };
+    $("#m-draft").onclick=()=>run("draft");
+    const tb=$("#m-tighten"); if(tb) tb.onclick=()=>run("tighten");
     $("#m-preview").onclick=()=>{ grab(); previewMemo(m); };
     $("#m-save").onclick=async()=>{
       const saveBtn=$("#m-save");

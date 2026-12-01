@@ -4,18 +4,38 @@ const { codedError } = require("./coded-error");
 
 const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
 const ANTHROPIC_VERSION = "2023-06-01";
-const DEFAULT_MODEL = "claude-sonnet-4-5";
+/* Claude Sonnet 4.5 (claude-sonnet-4-5 and claude-sonnet-4-5-20250929) retired
+   on the Claude API on 30 November 2026. Requests to it return 404, which the
+   memo editor showed as "write the body directly". */
+const DEFAULT_MODEL = "claude-sonnet-5-5";
+const RETIRED_MODELS = {
+  "claude-sonnet-4-5": true,
+  "claude-sonnet-4-5-20250929": true,
+  "claude-sonnet-4-20250514": true,
+};
 const MAX_TOOL_ROUNDS_HINT = 8;
 
 function anthropicKey() {
   return String(process.env.ANTHROPIC_API_KEY || "").trim();
 }
 
+function usableModel(value, fallback) {
+  const name = String(value || "").trim();
+  if (!name || RETIRED_MODELS[name]) return fallback;
+  return name;
+}
+
 function modelForTier(tier) {
-  const def = String(process.env.ANTHROPIC_MODEL || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
-  const complex =
-    String(process.env.ANTHROPIC_MODEL_COMPLEX || "").trim() || def;
+  const def = usableModel(process.env.ANTHROPIC_MODEL, DEFAULT_MODEL);
+  const complex = usableModel(process.env.ANTHROPIC_MODEL_COMPLEX, def);
   return String(tier || "").toLowerCase() === "complex" ? complex : def;
+}
+
+function retiredModelError(status, json) {
+  if (status !== 404) return false;
+  const type = json && json.error && json.error.type;
+  const msg = String((json && (json.error?.message || json.message || json.error)) || "");
+  return type === "not_found_error" || /model/i.test(msg);
 }
 
 function maxTokensForTier(tier) {
@@ -244,20 +264,6 @@ async function callAnthropic({ messages, tools, modelTier, mode, signal }) {
     throw codedError("not_granted", "AI drafting is not configured on this site.");
   }
 
-  const body = {
-    model: modelForTier(modelTier),
-    max_tokens: maxTokensForTier(modelTier),
-    messages,
-  };
-  const anthropicTools = toAnthropicTools(tools);
-  if (anthropicTools && anthropicTools.length) {
-    body.tools = anthropicTools;
-  }
-  if (mode === "json") {
-    body.system =
-      "Respond with a single JSON object only. No markdown fences, no commentary, no extra keys beyond what was requested.";
-  }
-
   const headers = {
     "content-type": "application/json",
     "x-api-key": key,
@@ -267,23 +273,48 @@ async function callAnthropic({ messages, tools, modelTier, mode, signal }) {
     headers["anthropic-beta"] = "pdfs-2024-09-25";
   }
 
+  const anthropicTools = toAnthropicTools(tools);
+  let model = modelForTier(modelTier);
   let res;
-  try {
-    res = await fetch(ANTHROPIC_URL, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(body),
-      signal,
-    });
-  } catch (err) {
-    if (err && (err.name === "AbortError" || err.code === "ABORT_ERR")) {
-      throw codedError("cancelled", "cancelled");
-    }
-    throw codedError("upstream_error", "The model did not answer.");
-  }
+  let json = {};
 
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const body = {
+      model,
+      max_tokens: maxTokensForTier(modelTier),
+      messages,
+    };
+    /* Sonnet 5.5 thinks unless told not to, and thinking shares max_tokens
+       with the memo text. between_tools is the setting that returns the body. */
+    if (model === DEFAULT_MODEL) {
+      body.thinking = { type: "between_tools" };
+    }
+    if (anthropicTools && anthropicTools.length) body.tools = anthropicTools;
+    if (mode === "json") {
+      body.system =
+        "Respond with a single JSON object only. No markdown fences, no commentary, no extra keys beyond what was requested.";
+    }
+
+    try {
+      res = await fetch(ANTHROPIC_URL, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+        signal,
+      });
+    } catch (err) {
+      if (err && (err.name === "AbortError" || err.code === "ABORT_ERR")) {
+        throw codedError("cancelled", "cancelled");
+      }
+      throw codedError("upstream_error", "The model did not answer.");
+    }
+
+    json = await res.json().catch(() => ({}));
+    if (res.ok) break;
+    if (attempt === 0 && model !== DEFAULT_MODEL && retiredModelError(res.status, json)) {
+      model = DEFAULT_MODEL;
+      continue;
+    }
     throw mapAnthropicError(res.status, json);
   }
 
@@ -298,13 +329,14 @@ async function callAnthropic({ messages, tools, modelTier, mode, signal }) {
     toolCalls,
     assistantContent: content,
     stopReason: json.stop_reason || null,
-    model: json.model || body.model,
+    model: json.model || model,
   };
 }
 
 module.exports = {
   ANTHROPIC_URL,
   DEFAULT_MODEL,
+  RETIRED_MODELS,
   callAnthropic,
   coalesceMessages,
   extractText,
