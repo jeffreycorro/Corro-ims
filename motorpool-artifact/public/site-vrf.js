@@ -4,7 +4,9 @@
  * Approvals as any VRF; that approval settles the site's PSRF lines in the web app with the route motorpool chose:
  * P.O. form to the station, Fuel Withdrawal Slip (FUEL RESERVE lines — the approved VRF itself takes the litres off
  * the drums), or the GCash / Petty Cash desk.
- * Talks to /.netlify/functions/site-vrf. Needs the page's el(), toast(), go(), blankVrfDraft(), S. */
+ * Talks to /.netlify/functions/site-vrf. The page calls SiteVrf.init() with el, toast, go,
+ * blankVrfDraft, esc and getS before the first paint — those helpers live inside the
+ * page function and are not visible from this file. */
 (function () {
   "use strict";
   var API = "/.netlify/functions/site-vrf";
@@ -16,6 +18,41 @@
     ["Cash", "Cash — either desk"]
   ];
   var SUPPLIERS = null;
+  /* Page helpers. init() fills these before New VRF paints. Calling one that
+     was not handed over throws the same kind of ReferenceError a bare name
+     would, instead of reading a global that is not there. */
+  var deps = { el: null, toast: null, go: null, blankVrfDraft: null, esc: null, getS: null };
+  function init(next) {
+    next = next || {};
+    ["el", "toast", "go", "blankVrfDraft", "esc", "getS"].forEach(function (key) {
+      if (typeof next[key] === "function") deps[key] = next[key];
+    });
+  }
+  function missing(name) { throw new ReferenceError(name + " is not defined"); }
+  function el(t, c, txt) {
+    if (typeof deps.el !== "function") missing("el");
+    return deps.el(t, c, txt);
+  }
+  function toast(msg) {
+    if (typeof deps.toast !== "function") missing("toast");
+    return deps.toast(msg);
+  }
+  function go(v) {
+    if (typeof deps.go !== "function") missing("go");
+    return deps.go(v);
+  }
+  function blankVrfDraft() {
+    if (typeof deps.blankVrfDraft !== "function") missing("blankVrfDraft");
+    return deps.blankVrfDraft();
+  }
+  function esc(s) {
+    if (typeof deps.esc !== "function") missing("esc");
+    return deps.esc(s);
+  }
+  function pageState() {
+    if (typeof deps.getS !== "function") missing("S");
+    return deps.getS();
+  }
 
   function req(method, q, body) {
     return fetch(API + (q || ""), { method: method, credentials: "include",
@@ -35,7 +72,7 @@
 
   /* the New VRF form, filled in from the site's lines */
   function make(p, lines, route) {
-    if (typeof blankVrfDraft !== "function") { toast("Reload the page — the VRF form did not load."); return; }
+    if (typeof deps.blankVrfDraft !== "function") { toast("Reload the page — the VRF form did not load."); return; }
     var d = blankVrfDraft(), txt = lines.map(function (l) { return l.item + " " + (l.note || ""); }).join(" ");
     d.veh = unitOf(txt); d.driver = driverOf(txt); d.odo = odoOf(txt);
     d.purpose = "Site request PSRF " + p.psrf + " (" + p.project + ")" + (p.reqby ? (" — " + p.reqby) : "");
@@ -51,9 +88,9 @@
     /* travels with the request; Approve / Reject settle the site's lines (siteVrfSettle) */
     d.site = { psrf: p.psrf, project: p.project, rows: lines.map(function (l) { return Number(l.row); }),
                qtys: lines.map(function (l) { return String(Number(l.apprQty || l.qty) || ""); }), route: route };
-    S.draft = d;
+    pageState().draft = d;
     toast("PSRF " + p.psrf + " is on the form — add the price, check it, then send it for approval.");
-    if (typeof go === "function") go("vrf");
+    if (typeof deps.go === "function") go("vrf");
   }
 
   function card() {
@@ -152,5 +189,5 @@
       .catch(function (e) { toast("Approved here, but the site's PSRF " + site.psrf + " was not updated in the web app: " + e.message); });
   }
 
-  window.SiteVrf = { card: card, held: held, settle: settle };
+  window.SiteVrf = { init: init, card: card, held: held, settle: settle };
 })();
