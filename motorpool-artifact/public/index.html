@@ -450,7 +450,7 @@ var CONTAINER_L = 20, REORDER_L = 200, CRITICAL_L = 80;
    This label is inside the page function. The shim reads window.BUILD when it
    sends a save. Without that copy every save goes out with an empty build and
    the server answers "Reload the page". */
-var BUILD = "2026-11-27 a";
+var BUILD = "2026-12-01 a";
 try { window.BUILD = BUILD; } catch (e) {}
 var DAY = 86400000, MO = 30.44;
 
@@ -18296,7 +18296,11 @@ function vrfView(){
     sb.innerHTML="<b>From the site's PSRF "+esc(d.site.psrf)+"</b> ("+esc(d.site.project)+") — paid by "+esc(d.site.route&&d.site.route.payBy||"")+
       (d.site.route&&d.site.route.supplier?(" to "+esc(d.site.route.supplier)):"")+". Add the price, check it, then send it. Jeffrey's approval updates the site's request.";
     g.appendChild(sb);
-  } else if(window.SiteVrf) g.appendChild(SiteVrf.card());
+  } else if(window.SiteVrf){
+    /* The site-requests card is extra. A failure in it must not wipe the form. */
+    try{ g.appendChild(SiteVrf.card()); }
+    catch(e){ try{ console.error(e); }catch(logErr){} }
+  }
   var path=el("div","banner info");
   path.innerHTML="<div><b>Raise the VRF here.</b> Fuel does not need a gauge reading, a gauge photo, or a fuel check. "+
     "<b>Send for approval</b> assigns the number. A purchase total under ₱1,000 is approved at once and does not wait in the queue. "+
@@ -21698,6 +21702,13 @@ function printSigSample(kind){
   };
   return printVrf(entry,[]);
 }
+/* site-vrf.js sits outside this function, so it cannot see el, toast, go,
+   blankVrfDraft, esc or S. Hand them over before the first paint. */
+try{
+  if(window.SiteVrf&&typeof SiteVrf.init==="function"){
+    SiteVrf.init({el:el,toast:toast,go:go,blankVrfDraft:blankVrfDraft,esc:esc,getS:function(){return S;}});
+  }
+}catch(e){ try{ console.error(e); }catch(logErr){} }
 render();
 var bootP=boot();
 try{

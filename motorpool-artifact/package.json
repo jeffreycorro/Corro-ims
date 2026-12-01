@@ -12,5 +12,8 @@
   },
   "dependencies": {
     "jpeg-js": "^0.4.4"
+  },
+  "devDependencies": {
+    "jsdom": "^31.0.1"
   }
 }

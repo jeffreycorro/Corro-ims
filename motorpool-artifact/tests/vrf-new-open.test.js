@@ -1,0 +1,282 @@
+"use strict";
+
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { JSDOM, VirtualConsole } = require("jsdom");
+
+const PUBLIC = path.join(__dirname, "../public");
+const PAGE = path.join(PUBLIC, "index.html");
+
+/* Companions the shim injects after it loads. Inlined here so the headless
+   page has the same scripts as the published site, without a network fetch. */
+const COMPANIONS = [
+  "/motorpool-host.js",
+  "/motorpool-tts.js",
+  "/motorpool-ask-voice.js",
+  "/motorpool-ask-attach.js",
+  "/motorpool-ask-leave.js",
+];
+
+const STUB = {
+  vehicles: {
+    rows: [{ code: "DT-09", desc: "Dump truck", plate: "TEST 100", status: "Active", site: "Yard" }],
+  },
+  projects: { rows: [{ code: "Yard", name: "Yard", status: "Active" }] },
+  parts: { rows: [{ cat: "Belt", sub: "Drive", lifeMo: 12 }] },
+  worktypes: { rows: [{ code: "REP", name: "Repair", family: "Repair" }], ambiguous: [] },
+  suppliers: { rows: [{ name: "Test Station" }] },
+  app: { nextVrf: 7000, nextReserve: 1, varianceTol: 0.1 },
+};
+
+const QUEUE = {
+  psrfs: [
+    {
+      psrf: "9001",
+      project: "Yard",
+      reqby: "Yard Staff",
+      date: "2026-12-01",
+      lines: [
+        {
+          row: 12,
+          item: "Diesel",
+          note: "DT-09 ODO: 2200 Driver: Yard Staff",
+          qty: 40,
+          unit: "L",
+          apprQty: 40,
+        },
+      ],
+    },
+  ],
+  routes: {},
+};
+
+function inlineScript(src) {
+  const file = path.join(PUBLIC, src);
+  const code = fs.readFileSync(file, "utf8").replace(/<\/script/gi, "<\\/script");
+  return "<script>\n" + code + "\n</script>";
+}
+
+function pageHtml() {
+  let html = fs.readFileSync(PAGE, "utf8");
+  html = html.replace(/<script src="(\/[^"]+\.js)"><\/script>/g, (_, src) => {
+    let out = inlineScript(src);
+    if (src === "/claude-shim.js") out += COMPANIONS.map(inlineScript).join("");
+    return out;
+  });
+  return html;
+}
+
+function jsonResponse(status, body) {
+  const text = JSON.stringify(body);
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: () => "application/json" },
+    text: async () => text,
+    json: async () => JSON.parse(text),
+    blob: async () => new Blob([text], { type: "application/json" }),
+  };
+}
+
+function isNoise(text) {
+  const s = String(text || "");
+  /* jsdom has no layout engine. CSS it cannot parse is not a page error. */
+  if (/Could not parse CSS stylesheet/i.test(s)) return true;
+  if (/Not implemented: Window's scrollTo/i.test(s)) return true;
+  if (/Not implemented:.*getContext/i.test(s)) return true;
+  return false;
+}
+
+function openPage() {
+  const errors = [];
+  const virtualConsole = new VirtualConsole();
+  virtualConsole.on("jsdomError", (err) => {
+    const text = err && err.message ? err.message : String(err);
+    if (!isNoise(text)) errors.push(text);
+  });
+  virtualConsole.on("error", (...args) => {
+    const text = args.map((x) => (x && x.stack) || String(x)).join(" ");
+    if (!isNoise(text)) errors.push(text);
+  });
+
+  const html = pageHtml();
+  const dom = new JSDOM(html, {
+    url: "http://127.0.0.1/",
+    runScripts: "dangerously",
+    pretendToBeVisual: true,
+    virtualConsole,
+    beforeParse(window) {
+      window.scrollTo = function () {};
+      window.scroll = function () {};
+      window.addEventListener("error", (event) => {
+        const err = event.error || event.message;
+        const text = err && err.stack ? err.stack : String(err);
+        if (!isNoise(text)) errors.push(text);
+      });
+      window.addEventListener("unhandledrejection", (event) => {
+        const err = event.reason;
+        const text = err && err.stack ? err.stack : String(err);
+        if (!isNoise(text)) errors.push(text);
+      });
+      const orig = window.console.error.bind(window.console);
+      window.console.error = function () {
+        const text = Array.from(arguments)
+          .map((x) => (x && x.stack) || String(x))
+          .join(" ");
+        if (!isNoise(text)) errors.push(text);
+        return orig.apply(window.console, arguments);
+      };
+      window.fetch = async (url, opts) => {
+        const target = String(url);
+        const method = (opts && opts.method) || "GET";
+        if (target.includes("/functions/auth")) return jsonResponse(404, { error: "missing" });
+        if (target.includes("/functions/site-vrf")) {
+          if (String(method).toUpperCase() === "POST") {
+            return jsonResponse(200, { ok: true, data: { decision: "Approved", count: 1 } });
+          }
+          return jsonResponse(200, { ok: true, data: QUEUE });
+        }
+        if (target.includes("/signatures/")) return jsonResponse(404, { error: "missing" });
+        if (target.includes("/functions/")) return jsonResponse(404, { error: "missing" });
+        return jsonResponse(404, { error: "missing " + target });
+      };
+      const store = window.localStorage;
+      store.setItem("mp_master/vehicles", JSON.stringify(STUB.vehicles));
+      store.setItem("mp_master/projects", JSON.stringify(STUB.projects));
+      store.setItem("mp_master/parts", JSON.stringify(STUB.parts));
+      store.setItem("mp_master/worktypes", JSON.stringify(STUB.worktypes));
+      store.setItem("mp_master/suppliers", JSON.stringify(STUB.suppliers));
+      store.setItem("mp_config/app", JSON.stringify(STUB.app));
+    },
+  });
+  return { dom, errors, window: dom.window };
+}
+
+function viewText(window) {
+  const view = window.document.getElementById("view");
+  return String((view && view.textContent) || "").replace(/\s+/g, " ").trim();
+}
+
+async function waitFor(fn, label, errors, window) {
+  const start = Date.now();
+  let last = "";
+  while (Date.now() - start < 10000) {
+    if (errors && errors.length) break;
+    try {
+      if (fn()) return;
+    } catch (err) {
+      last = err && err.message ? err.message : String(err);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  const shown = window ? viewText(window) : "";
+  const detail = errors && errors.length ? "\n" + errors.join("\n") : "";
+  throw new Error(
+    label +
+      (shown ? " #view=" + JSON.stringify(shown.slice(0, 240)) : " #view empty") +
+      (last ? " (" + last + ")" : "") +
+      detail
+  );
+}
+
+function buttonByText(window, root, text) {
+  const scope = root || window.document;
+  const buttons = scope.querySelectorAll("button");
+  for (let i = 0; i < buttons.length; i += 1) {
+    if (String(buttons[i].textContent || "").includes(text)) return buttons[i];
+  }
+  return null;
+}
+
+describe("New VRF opens", () => {
+  it("loads the page, opens New VRF, and keeps the form on screen", async (t) => {
+    const opened = openPage();
+    t.after(() => opened.window.close());
+    const { window, errors } = opened;
+    const document = window.document;
+
+    await waitFor(() => {
+      const note = document.getElementById("syncNote");
+      return note && /shared storage unavailable|Shared workbook/.test(note.textContent || "");
+    }, "the workbook never finished opening", errors, window);
+    assert.deepEqual(errors, [], "page errors while opening:\n" + errors.join("\n"));
+
+    const nav = buttonByText(window, document.getElementById("navYard"), "New VRF");
+    assert.ok(nav, "New VRF is not in the yard nav");
+    nav.click();
+
+    await waitFor(() => /Vehicle Request Form/.test(viewText(window)), "New VRF did not paint the form", errors, window);
+    await waitFor(() => {
+      const make = buttonByText(window, document.getElementById("view"), "Make VRF");
+      return Boolean(make);
+    }, "the site-requests card did not finish loading", errors, window);
+
+    const text = viewText(window);
+    assert.ok(text.length > 0, "New VRF left #view empty");
+    assert.match(text, /Vehicle Request Form/);
+    assert.match(text, /The request/);
+    assert.match(text, /Send for approval/);
+    assert.match(text, /Site requests/);
+    assert.match(text, /PSRF 9001/);
+    assert.equal(document.getElementById("view").childElementCount > 0, true);
+    assert.deepEqual(errors, [], "page errors on New VRF:\n" + errors.join("\n"));
+
+    const view = document.getElementById("view");
+    const pay = Array.from(view.querySelectorAll("select")).find((sel) =>
+      Array.from(sel.options).some((opt) => opt.value === "Fuel reserve")
+    );
+    assert.ok(pay, "site request has no route picker");
+    pay.value = "Fuel reserve";
+    pay.dispatchEvent(new window.Event("change", { bubbles: true }));
+    buttonByText(window, view, "Make VRF").click();
+
+    await waitFor(() => /From the site's PSRF 9001/.test(viewText(window)), "Make VRF did not fill the form", errors, window);
+    const filled = viewText(window);
+    assert.match(filled, /Vehicle Request Form/);
+    assert.match(filled, /Send for approval/);
+    assert.match(filled, /paid by Fuel reserve/);
+    assert.match(filled, /DT-09/);
+    assert.ok(filled.length > 0, "Make VRF left #view empty");
+    assert.deepEqual(errors, [], "page errors after Make VRF:\n" + errors.join("\n"));
+
+    await window.SiteVrf.held({ psrf: "9001", rows: [12] }, "7001");
+    await window.SiteVrf.settle(
+      { psrf: "9001", rows: [12], qtys: ["40"], route: { payBy: "Fuel reserve" } },
+      "Approved",
+      "7001"
+    );
+    await waitFor(() => /PSRF 9001 approved/.test(document.body.textContent || ""), "settle did not report the site update", errors, window);
+    assert.deepEqual(errors, [], "page errors from held/settle:\n" + errors.join("\n"));
+    assert.equal(window.BUILD, "2026-12-01 a");
+  });
+
+  it("still shows the VRF form when the site card throws", async (t) => {
+    const opened = openPage();
+    t.after(() => opened.window.close());
+    const { window, errors } = opened;
+    const document = window.document;
+    await waitFor(() => {
+      const note = document.getElementById("syncNote");
+      return note && /shared storage unavailable|Shared workbook/.test(note.textContent || "");
+    }, "the workbook never finished opening", errors, window);
+    assert.deepEqual(errors, [], "page errors while opening:\n" + errors.join("\n"));
+
+    window.SiteVrf.card = function () {
+      throw new Error("site card broke");
+    };
+    const nav = buttonByText(window, document.getElementById("navYard"), "New VRF");
+    nav.click();
+
+    const text = viewText(window);
+    assert.ok(text.length > 0, "a broken site card left #view empty");
+    assert.match(text, /Vehicle Request Form/);
+    assert.match(text, /The request/);
+    assert.match(text, /Send for approval/);
+    assert.doesNotMatch(text, /Site requests/);
+    const logged = errors.join("\n");
+    assert.match(logged, /site card broke/);
+    assert.equal(errors.filter((item) => !/site card broke/.test(item)).length, 0);
+  });
+});
