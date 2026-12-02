@@ -2269,7 +2269,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-12-01b";
+const BUILD = "2026-12-01c";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -24221,21 +24221,57 @@ function payAuditHtml(kind, per){
   return h;
 }
 
-/* Read-only breakdown of one payroll line. The amounts stay whatever the
-   run already shows. Opening this does not reprice, save, or finalize. */
+/* Read-only breakdown of one payroll line. The Days dialog and the
+   earnings button rebuild this person's line from the current 201 and the
+   daily reports. The table cache is only a fallback. Opening this does not
+   save, finalize, or change an approved-run snapshot. */
 let PAY_BREAK_INDEX = null;
 function payBreakRemember(list){
   const map={};
   (list||[]).forEach(L=>{ if(L && L.empId) map[L.empId]=L; });
   PAY_BREAK_INDEX=map;
 }
+/* The line the payroll table would paint for this person right now.
+   A 201 rate filled in after the hire, or a records reload, has to show
+   here even when the table has not been drawn again. */
+function payBreakFreshLine(empId){
+  if(!empId || typeof payCur!=="function" || typeof payDates!=="function") return null;
+  const cur=payCur();
+  if(!cur || !cur.per || !cur.per.from || !cur.per.to) return null;
+  const saved=typeof payRunGet==="function" ? payRunGet(cur.kind, cur.per.from, cur.per.to) : null;
+  const dates=payDates(cur.per.from, cur.per.to);
+  const e=(typeof S!=="undefined" && S && S.employees) ? S.employees[empId] : null;
+  if(e && typeof payLine==="function")
+    return payLine(e, cur.kind, dates, (saved&&saved.lines&&saved.lines[e.id||empId])||null, cur.per);
+  if(typeof payRunLines!=="function") return null;
+  const lines=payRunLines(cur.kind, cur.per, dates, saved)||[];
+  for(let i=0;i<lines.length;i++) if(lines[i] && lines[i].empId===empId) return lines[i];
+  return null;
+}
+function payDaysNoRate(empId){
+  const line=payBreakFreshLine(empId);
+  if(line) return !(Number(line.daily)>0);
+  const e=(typeof S!=="undefined" && S && S.employees) ? S.employees[empId] : null;
+  const raw=e ? e.dailyRate : "";
+  if(raw==null || String(raw).trim()==="") return true;
+  return !(Number(raw)>0);
+}
+function payNoRateHtml(){
+  return '<div class="note" id="pay-days-norate" style="border-left-color:var(--warn)">'
+    + '<span class="pill warn" title="No daily rate on the 201 file, so gross stays 0 until a rate is set.">no rate</span> '
+    + 'No daily rate on the 201 file, so gross stays 0 until a rate is set.</div>';
+}
 function payBreakPack(empId){
-  if(!PAY_BREAK_INDEX && typeof payCur==="function" && typeof payRunLines==="function"){
+  const fresh=payBreakFreshLine(empId);
+  if(fresh){
+    if(!PAY_BREAK_INDEX) PAY_BREAK_INDEX={};
+    PAY_BREAK_INDEX[empId]=fresh;
+  }else if(!PAY_BREAK_INDEX && typeof payCur==="function" && typeof payRunLines==="function"){
     const cur=payCur();
     const saved=payRunGet(cur.kind, cur.per.from, cur.per.to);
     payBreakRemember(payRunLines(cur.kind, cur.per, payDates(cur.per.from, cur.per.to), saved));
   }
-  const line=PAY_BREAK_INDEX && PAY_BREAK_INDEX[empId];
+  const line=fresh || (PAY_BREAK_INDEX && PAY_BREAK_INDEX[empId]);
   if(!line || typeof hrPaySheet==="undefined" || !hrPaySheet || typeof hrPaySheet.payBreakdown!=="function") return null;
   const cur=payCur();
   const savedRun=payRunGet(cur.kind, cur.per.from, cur.per.to);
@@ -26341,8 +26377,9 @@ function payPersonDays(empId){
       + '<td>'+(elig ? holSelect("data-pd", "hol", holCode(r)) : '<span class="lbl">—</span>')+'</td>'
       + '<td><input data-pd="r" value="'+esc(r.r||"")+'" style="'+sty+'"></td></tr>';
   }).join("");
+  const noRate=payDaysNoRate(empId);
   openModal({ title:flipName(e.name)+" — "+payLabel(per.from, per.to), wide:true,
-    body:'<div class="stack">'+payBreakPanels(empId,{dedOpen:true,earnOpen:false})
+    body:'<div class="stack">'+(noRate?payNoRateHtml():"")+payBreakPanels(empId,{dedOpen:true,earnOpen:false})
       + '<div class="note">Present/Late needs <b>Time In</b>. Undertime needs <b>Time Out</b>. '
       + 'Late starts after <b>8:15</b>, counted from 8:00 at <b>₱1</b> per minute, or after <b>1:15</b> counted from 1:00. '
       + 'Undertime on a full day before 5:00 is ₱1 per minute up to 60, then the hourly rate times the nearest hour. An excused reason is 0. '
