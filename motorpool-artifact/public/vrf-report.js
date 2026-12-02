@@ -904,6 +904,7 @@ function buildMonthlyVrfReport(input) {
       odo: odo,
       duplicateOf: String((reserve && reserve.duplicateOf) || "").trim(),
       voucherNo: voucherNoOf(reserve, slot.lines),
+      wsNo: reportWsNo(reserve, slot.lines, status),
       linkedReserveNo: slot.linkedReserveNo || (reserve && reserve.no != null ? String(reserve.no) : ""),
       fromLedger: slot.lines.length > 0,
       bought: anyLineBought(slot.lines),
@@ -1039,7 +1040,29 @@ function buildMonthlyVrfReport(input) {
     return String(a.project).localeCompare(String(b.project));
   });
 
-  function publicRow(row) {
+  function slipLib() {
+  if (typeof WsNumber !== "undefined" && WsNumber && WsNumber.slipInfo) return WsNumber;
+  if (typeof require === "function") {
+    try { return require("./ws-number.js"); } catch (e) { return null; }
+  }
+  return null;
+}
+function reportWsNo(reserve, lines, status) {
+  var lib = slipLib();
+  var subject = {
+    status: status || (reserve && reserve.status) || "",
+    wsNo: reserve && reserve.wsNo,
+    rows: lines || [],
+    work: (reserve && reserve.work) || "",
+    supplier: (reserve && reserve.supplier) || "",
+    kind: (reserve && reserve.kind) || "",
+    approvedAt: (reserve && reserve.approvedAt) || ""
+  };
+  if (!lib) return subject.wsNo ? String(subject.wsNo) : "";
+  var info = lib.slipInfo(subject, reserve || null);
+  return info && info.text ? info.text : "";
+}
+function publicRow(row) {
     return {
       vrf: row.vrf,
       reserve: row.reserve,
@@ -1057,6 +1080,7 @@ function buildMonthlyVrfReport(input) {
       odo: row.odo,
       duplicateOf: row.duplicateOf,
       voucherNo: row.voucherNo || "",
+      wsNo: row.wsNo || "",
     };
   }
 

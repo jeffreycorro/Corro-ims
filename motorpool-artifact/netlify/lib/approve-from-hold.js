@@ -21,6 +21,7 @@ const { manilaDate, manilaYear, formatManilaIso } = require("./manila");
 const { mergeIssuedNumbers, mergeLedgerRows, mergeReserveRows } = require("./doc-merge");
 const { normProjectLabel } = require("./project-name");
 const { resolveApprover } = require("./approvers");
+const { attachApprovalSlip } = require("./ws-number");
 
 function approveError(statusCode, code, error) {
   const err = new Error(error);
@@ -1111,6 +1112,7 @@ async function approvePendingVrf(store, body, options) {
     if (slice) {
       const hold = resolveHold(slice, key);
       const result = applyApproveFromHold(slice, hold, opts);
+      await attachApprovalSlip(result, store);
       const out = await persistRecordApprove(store, result);
       /* a site request made into this VRF (site-vrf.js): the caller settles the site's PSRF lines */
       if (hold && hold.site && out && typeof out === "object" && !out.already) out.site = hold.site;
@@ -1120,6 +1122,7 @@ async function approvePendingVrf(store, body, options) {
   const snapshot = await loadSnapshot(store, key);
   const hold = resolveHold(snapshot, key);
   const result = applyApproveFromHold(snapshot, hold, opts);
+  await attachApprovalSlip(result, store);
   await persistApprove(store, snapshot, result);
   if (hold && hold.site && result.payload && !result.payload.already) result.payload.site = hold.site;
   return result.payload;
@@ -1167,6 +1170,9 @@ function createSupabaseStore(api) {
     },
     async sealIssued(entry) {
       return docs.putIssuedOnce(entry);
+    },
+    async allocWsRpc(count) {
+      return docs.allocWsNo(count);
     },
   };
 }

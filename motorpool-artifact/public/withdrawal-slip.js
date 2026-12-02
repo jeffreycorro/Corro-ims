@@ -46,8 +46,11 @@
     ".vco{font-family:'Archivo Narrow',system-ui,sans-serif;font-weight:700;font-size:16px;line-height:1.2}",
     ".vaddr{font-size:10px;color:#444;margin-top:2px}",
     ".vtitle{font-family:'Archivo Narrow',system-ui,sans-serif;font-weight:700;font-size:16px;letter-spacing:.08em;text-transform:uppercase;text-align:right;line-height:1.15}",
-    ".vno{font-family:'IBM Plex Mono',monospace;font-size:22px;font-weight:600;text-align:right;margin-top:4px}",
-    ".vno small{display:block;font-family:'Archivo',sans-serif;font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:#555;font-weight:400}",
+    ".vno{font-family:'IBM Plex Mono',monospace;font-size:28px;font-weight:700;text-align:right;margin-top:6px;letter-spacing:.02em}",
+    ".vno small{display:block;font-family:'Archivo',sans-serif;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#333;font-weight:600}",
+    ".vvrf{font-family:'IBM Plex Mono',monospace;font-size:12px;text-align:right;margin-top:2px;color:#333}",
+    ".vvoid{position:absolute;left:0;right:0;top:28%;text-align:center;font-family:'Archivo Narrow',sans-serif;font-size:88px;font-weight:700;letter-spacing:.18em;color:rgba(160,0,0,.22);transform:rotate(-18deg);pointer-events:none;z-index:3}",
+    ".vvoidtag{display:inline-block;margin-top:4px;border:2px solid #a00;color:#a00;font-family:'Archivo Narrow',sans-serif;font-weight:700;letter-spacing:.16em;font-size:14px;padding:1px 8px}",
     ".vmeta{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 14px;margin:12px 0 10px}",
     ".vmeta .k{font-size:8.5px;letter-spacing:.11em;text-transform:uppercase;color:#666}",
     ".vmeta .v{font-size:11.5px;font-weight:600;border-bottom:1px solid #bbb;padding-bottom:2px;min-height:16px}",
@@ -106,10 +109,13 @@
   function normStatus(s) {
     return String(s || "").trim().toLowerCase();
   }
+  function voidStatus(st) {
+    st = normStatus(st);
+    return st === "cancelled" || st === "canceled" || st === "not bought" || st === "void" || st === "voided";
+  }
   function blockedStatus(st) {
     st = normStatus(st);
-    return st === "cancelled" || st === "canceled" || st === "not bought" || st === "rejected" ||
-      st === "disapproved" || st === "duplicate" || st === "archived" || st === "void" || st === "voided";
+    return voidStatus(st) || st === "rejected" || st === "disapproved" || st === "duplicate" || st === "archived";
   }
   function approvedStatus(st) {
     st = normStatus(st);
@@ -158,6 +164,9 @@
     var vrf = String(entry.vrf || entry.vrfNo || "").trim();
     if (!vrf || /not yet posted/i.test(vrf) || entry.unnumbered) return { ok: false, message: BLOCKED };
     var st = normStatus(entry.status);
+    /* A cancelled, Not bought, or voided reserve keeps its slip and may
+       print a VOID copy. Rejected and never-approved drafts still cannot. */
+    if (voidStatus(st)) return { ok: true, voided: true, message: "" };
     if (blockedStatus(st)) return { ok: false, message: BLOCKED };
     if (approvedStatus(st)) return { ok: true, message: "" };
     if (pendingStatus(st)) {
@@ -288,6 +297,14 @@
     var desc = String(entry.vehicleDesc || entry.unitDesc || entry.desc || "").trim();
     var unit = code && desc ? code + " — " + desc : (code || desc || "—");
     var who = approverOf(entry);
+    var wsNo = "";
+    if (typeof globalThis !== "undefined" && globalThis.WsNumber && globalThis.WsNumber.canonicalWsNo) {
+      wsNo = globalThis.WsNumber.canonicalWsNo(entry.wsNo) || globalThis.WsNumber.readWsNo(entry);
+    } else {
+      var rawWs = String(entry.wsNo || "").trim();
+      if (/^WS-\d+$/i.test(rawWs)) wsNo = rawWs.toUpperCase();
+    }
+    var voided = voidStatus(entry.status) || voidStatus(entry.reserveStatus);
     var photos = [];
     (entry.photos || []).forEach(function (p) {
       if (!p || p.kind === "link") return;
@@ -320,6 +337,9 @@
       gauge: gaugeText(entry),
       approver: who.name,
       approvedSig: who.sig,
+      wsNo: wsNo,
+      wsText: wsNo || "No slip no.",
+      voided: voided,
       photos: photos,
       company: COMPANY,
       address: ADDRESS
@@ -349,11 +369,15 @@
       photoHtml = "<div class=\"vph\"><h4>Photos on file — VRF " + esc(model.vrf) + " (" + photos.length + ")</h4>" +
         "<div class=\"vgrid\">" + figs + "</div></div>";
     }
+    var slipNo = model.wsText || model.wsNo || "No slip no.";
     return "<div class=\"vrfdoc vslip\">" +
+      (model.voided ? "<div class=\"vvoid\">VOID</div>" : "") +
       "<div class=\"vhead\"><div><div class=\"vco\">" + esc(model.company || COMPANY) + "</div>" +
       "<div class=\"vaddr\">" + esc(model.address || ADDRESS) + "</div></div>" +
       "<div><div class=\"vtitle\">Fuel reserve<br>withdrawal slip</div>" +
-      "<div class=\"vno\"><small>VRF No.</small>" + esc(model.vrf || "—") + "</div></div></div>" +
+      (model.voided ? "<div class=\"vvoidtag\">VOID</div>" : "") +
+      "<div class=\"vno\"><small>Withdrawal Slip No.</small>" + esc(slipNo) + "</div>" +
+      "<div class=\"vvrf\">VRF " + esc(model.vrf || "—") + "</div></div></div>" +
       "<div class=\"vmeta\">" +
       field("Date", model.date) +
       field("Unit", model.unit) +
@@ -394,6 +418,7 @@
     CSS: CSS,
     isReserveWithdrawal: isReserveWithdrawal,
     mayPrintSlip: mayPrintSlip,
+    voidStatus: voidStatus,
     canonicalApprover: canonicalApprover,
     slipModel: slipModel,
     slipInner: slipInner,

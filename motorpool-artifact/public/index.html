@@ -1,4 +1,4 @@
-<!doctype html><html><head><script src="/claude-shim.js"></script><link rel="manifest" href="/manifest.json"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/favicon.svg"><link rel="stylesheet" href="/pwa.css"><script src="/pwa.js"></script><script src="/vrf-report.js"></script><script src="/fuel-audit.js"></script><script src="/stock-fifo.js"></script><script src="/voucher-no.js"></script><script src="/vrf-save-guard.js"></script><script src="/vrf-request.js"></script><script src="/vrf-cancel.js"></script><script src="/vrf-liquidation.js"></script><script src="/requesters.js"></script><script src="/photo-batch.js"></script><script src="/approvers.js"></script><script src="/withdrawal-slip.js"></script><script src="/site-vrf.js"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><title>Corcondev Motorpool</title>
+<!doctype html><html><head><script src="/claude-shim.js"></script><link rel="manifest" href="/manifest.json"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/favicon.svg"><link rel="stylesheet" href="/pwa.css"><script src="/pwa.js"></script><script src="/ws-number.js"></script><script src="/vrf-report.js"></script><script src="/fuel-audit.js"></script><script src="/stock-fifo.js"></script><script src="/voucher-no.js"></script><script src="/vrf-save-guard.js"></script><script src="/vrf-request.js"></script><script src="/vrf-cancel.js"></script><script src="/vrf-liquidation.js"></script><script src="/requesters.js"></script><script src="/photo-batch.js"></script><script src="/approvers.js"></script><script src="/withdrawal-slip.js"></script><script src="/site-vrf.js"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><title>Corcondev Motorpool</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600&family=Archivo+Narrow:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
@@ -450,7 +450,7 @@ var CONTAINER_L = 20, REORDER_L = 200, CRITICAL_L = 80;
    This label is inside the page function. The shim reads window.BUILD when it
    sends a save. Without that copy every save goes out with an empty build and
    the server answers "Reload the page". */
-var BUILD = "2026-12-02 b";
+var BUILD = "2026-12-02 c";
 try { window.BUILD = BUILD; } catch (e) {}
 var DAY = 86400000, MO = 30.44;
 
@@ -1895,6 +1895,12 @@ function buildIndex(){
         return saved;
       })(),
       reserveStatus:rsvRow?String(rsvRow.status||""):"",
+      wsNo:(function(){
+        var n="";
+        rows.forEach(function(r){ if(!n&&r&&r.wsNo) n=String(r.wsNo); });
+        if(!n&&rsvRow&&rsvRow.wsNo) n=String(rsvRow.wsNo);
+        return n;
+      })(),
       approvedBy:(rsvRow&&rsvRow.approvedBy)||"",
       approvedAt:(rsvRow&&rsvRow.approvedAt)||"",
       requestedBy:shownRequester(who==="MOTORPOOL DEPT."?"":who),
@@ -2172,6 +2178,7 @@ function addHeldReserveVrfs(){
         odo:meter, liters:l.liters, reserve:String(r.no), notBought:deadHold||!!l.notBought,
         unit:(function(){ var u=String(l.unit==null?"":l.unit).trim(); if(u) return u; return isFuel(l.cat)?"liters":""; })(),
         vstatus:heldVrfStatus(r,"Open"),
+        wsNo:r.wsNo||"",
         src:"reserve-hold"};
     });
     if(!rows.length){
@@ -2183,6 +2190,7 @@ function addHeldReserveVrfs(){
         requestedBy:canon(r.requestedBy||""), requestedByEmpNo:empNoValue(r.requestedByEmpNo), odo:meter, reserve:String(r.no),
         notBought:deadHold,
         vstatus:heldVrfStatus(r,"Open"),
+        wsNo:r.wsNo||"",
         src:"reserve-hold"}];
     }
     var works=[], seen={};
@@ -2215,6 +2223,7 @@ function addHeldReserveVrfs(){
       receipt:r.receipt||r.receiptNo||"",
       odo:meter, preparedSig:r.preparedSig||"", preparedSigName:r.preparedSigName||"",
       approvedBy:r.approvedBy||"", approvedAt:r.approvedAt||"", approvedVia:r.approvedVia||"",
+      wsNo:r.wsNo||"",
       src:"reserve-hold", requestedBy:canon(r.requestedBy||""), requestedByEmpNo:empNoValue(r.requestedByEmpNo), held:true,
       source:canonVrfSource(r.source), sourceNo:vrfSourceNoText(r.sourceNo),
       paperNote:r.renumberNote||"", printedAs:r.printedAs||"", unnumbered:!!unnumbered});
@@ -4636,6 +4645,11 @@ async function commitVrfBundle(spec){
     if(savedNo!==no){
       rows.forEach(function(row){ if(row) row.vrf=savedNo; });
       if(reserve) reserve.vrfNo=savedNo;
+    }
+    var slipAssigned=ack.wsNo||(ack.reserve&&ack.reserve.wsNo)||"";
+    if(slipAssigned){
+      if(reserve) reserve.wsNo=slipAssigned;
+      rows.forEach(function(row){ if(row) row.wsNo=slipAssigned; });
     }
     rememberLedger(month, savedNo, rows, mode);
     if((ack.changes||[]).length){ try{ await reloadReserveYears(); }catch(e){} }
@@ -11937,6 +11951,13 @@ function openReserve(no,asApprover){
   var hd=el("div"); hd.style.cssText="display:flex;justify-content:space-between;gap:var(--space-4);align-items:flex-start";
   var lf=el("div");
   lf.appendChild(el("h3",null, r.vrfNo ? ("VRF "+r.vrfNo) : ("RSV-"+r.no)));
+  var reserveSlip=slipInfoFor(r);
+  if(reserveSlip.text){
+    var reserveSlipEl=el("div","mono", reserveSlip.voided?("VOID · "+reserveSlip.text):reserveSlip.text);
+    reserveSlipEl.style.cssText="font-weight:700;margin-top:4px";
+    reserveSlipEl.setAttribute("data-slip-no","1");
+    lf.appendChild(reserveSlipEl);
+  }
   if(r.vrfNo) lf.appendChild(el("div","hint","Reserve RSV-"+r.no+" — this number is held for the form and used when it is posted."));
   lf.appendChild(el("div","hint",r.date+"  ·  "+r.veh+(v?" · "+v.desc:"")+
     (r.project?"  ·  "+r.project:"")+"  ·  raised by "+(shownRequester(r.requestedBy)||"—")));
@@ -12219,6 +12240,11 @@ function openReserve(no,asApprover){
   b.appendChild(card("Linked VRFs",la.vrfs.length+" attached",
     table([
       {h:"VRF",get:function(x){ return el("span","mono",x.vrf); }},
+      {h:"Slip",get:function(x){
+        var info=slipInfoFor(x);
+        if(!info.text) return "—";
+        return info.voided?("VOID · "+info.text):info.text;
+      }},
       {h:"Date",get:function(x){return x.date;}},
       {h:"Jobs",get:function(x){ return x.scopes.map(function(y){return y.name;}).join(", "); }},
       {h:"Lines",num:true,get:function(x){return nnum(x.rows.length);}},
@@ -13754,6 +13780,11 @@ function vrfLogView(){
         var wrap=el("div");
         var x=el("span","mono",v.vrf); x.style.fontWeight="600";
         wrap.appendChild(x);
+        var slip=slipInfoFor(v);
+        if(slip.text){
+          var slipLine=el("div","hint mono", slip.voided?("VOID · "+slip.text):slip.text);
+          wrap.appendChild(slipLine);
+        }
         if(v.paperNote) wrap.appendChild(el("div","hint",v.paperNote));
         var srcHint=vrfSourceLabel(v);
         if(srcHint) wrap.appendChild(el("div","hint",srcHint));
@@ -13857,6 +13888,17 @@ function vrfLogView(){
     ],vrfLogVisible(list),{empty:"No form matches that.",
       rowClass:function(v){ return v&&v.status==="Duplicate"?"vrf-dup":""; }});
     var visible=vrfLogVisible(list);
+    var expRow=el("div","row"); expRow.style.margin="0 0 var(--space-2)";
+    var exp=el("button","btn sm","Export CSV");
+    exp.addEventListener("click",function(){
+      var api=slipNumberApi();
+      if(!api) return;
+      var blob=new Blob([api.logCsv(vrfLogVisible(list))],{type:"text/csv"});
+      var a=document.createElement("a"); a.href=URL.createObjectURL(blob);
+      a.download="vrf-log-"+iso()+".csv"; document.body.appendChild(a); a.click(); a.remove();
+    });
+    expRow.appendChild(exp);
+    host.appendChild(expRow);
     host.appendChild(card("Forms",
       visible.length<list.length?"showing "+nnum(visible.length)+" of "+nnum(list.length):nnum(list.length)+" form"+(list.length===1?"":"s"),
       tbl));
@@ -15229,6 +15271,19 @@ function withdrawalSlipApi(){
   if(typeof WithdrawalSlip!=="undefined" && WithdrawalSlip) return WithdrawalSlip;
   return null;
 }
+function slipNumberApi(){
+  if(typeof WsNumber!=="undefined" && WsNumber) return WsNumber;
+  return null;
+}
+function slipInfoFor(entry){
+  var api=slipNumberApi();
+  if(!api||!entry) return {reserve:false, text:"", wsNo:"", voided:false, missing:false};
+  var reserve=null;
+  var isReserveDoc=!!(entry.vrfNo&&!entry.vrf&&(entry.no!=null||entry.kind||entry.draftLines));
+  if(isReserveDoc) reserve=entry;
+  else { try{ reserve=reserveForVrf(entry); }catch(e){ reserve=null; } }
+  return api.slipInfo(entry, reserve);
+}
 function withdrawalSlipSubject(entry){
   if(!entry) return null;
   var isReserveDoc=!!(entry.vrfNo&&!entry.vrf&&(entry.no!=null||entry.kind||entry.draftLines));
@@ -15283,6 +15338,14 @@ function withdrawalSlipSubject(entry){
     approvedBy:who,
     approvedName:name,
     approvedSig:sig,
+    wsNo:(function(){
+      var n=entry.wsNo||(reserve&&reserve.wsNo)||"";
+      var i;
+      if(!n){
+        for(i=0;i<rows.length;i++) if(rows[i]&&rows[i].wsNo){ n=rows[i].wsNo; break; }
+      }
+      return n;
+    })(),
     rows:rows,
     works:entry.works||(reserve&&reserve.work?[reserve.work]:[]),
     meter:meter
@@ -15369,7 +15432,7 @@ function showWithdrawalSlipSheet(entry, subject, model){
   var bar=el("div","noprint");
   bar.style.cssText="display:flex;gap:var(--space-2);align-items:center;padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--rule);position:sticky;top:0;background:var(--surface);z-index:6;flex-wrap:wrap";
   bar.appendChild(el("strong",null,"Withdrawal slip · VRF "+(subject&&subject.vrf||"")));
-  bar.appendChild(el("span","chip ok","APPROVED"));
+  bar.appendChild(el("span", model.voided?"chip crit":"chip ok", model.voided?"VOID":"APPROVED"));
   var hint=el("span","hint","Opening the slip…");
   bar.appendChild(hint);
   var sp=el("div"); sp.style.flex="1"; bar.appendChild(sp);
@@ -17403,6 +17466,13 @@ function openVrf(entry,tab){
   var hd=el("div"); hd.style.cssText="display:flex;justify-content:space-between;align-items:flex-start;gap:var(--space-4)";
   var lft=el("div");
   lft.appendChild(el("h3",null,"VRF "+entry.vrf));
+  var openSlip=slipInfoFor(entry);
+  if(openSlip.text){
+    var openSlipEl=el("div","mono", openSlip.voided?("VOID · "+openSlip.text):openSlip.text);
+    openSlipEl.style.cssText="font-weight:700;margin-top:4px";
+    openSlipEl.setAttribute("data-slip-no","1");
+    lft.appendChild(openSlipEl);
+  }
   var v=vehicle(entry.veh);
   lft.appendChild(el("div","hint",entry.date+"  ·  "+(entry.units.join(", ")||"—")+
     (v?" · "+v.desc:"")+"  ·  "+entry.rows.length+" line"+(entry.rows.length>1?"s":"")+
@@ -19875,6 +19945,13 @@ function fuelView(){
     table([
       {h:"Date",get:function(r){return r.date;}},
       {h:"VRF",get:function(r){return r.vrf;}},
+      {h:"Slip",get:function(r){
+        var hit=null;
+        try{ hit=vrfByNo(String(r.vrf||"").replace(/\D/g,"")||r.vrf); }catch(e){ hit=null; }
+        var info=hit?slipInfoFor(hit):{text:""};
+        if(!info.text) return "—";
+        return info.voided?("VOID · "+info.text):info.text;
+      }},
       {h:"Unit",get:function(r){return r.vehicle;}},
       {h:"Project",get:function(r){return r.project||"—";}},
       {h:"Containers",num:true,get:function(r){return r.cont!=null?nnum(r.cont):"—";}},

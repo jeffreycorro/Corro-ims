@@ -19,12 +19,15 @@ const {
   saveLedgerVrf,
   setDoc,
   setDocIfUpdatedAt,
+  allocWsNo,
+  slipPriors,
 } = require("../lib/supabase");
 const { applyClientMerge } = require("../lib/doc-merge");
 const { normalizeIssueSpec, normalizeProjectWrite } = require("../lib/project-name");
 const { gateWrite, mergeAppConfig, screenClientSet } = require("../lib/vrf-issue");
 const { formatManilaIso } = require("../lib/manila");
 const { financeLiquidationForVrf } = require("../lib/finance-link");
+const { assignSlipOnSpec } = require("../lib/ws-number");
 
 function snapshotFromRow(id, row) {
   if (!row) {
@@ -156,20 +159,46 @@ exports.handler = async (event) => {
            allow-list does not name (audit, printedAt, duplicateOf). Those two
            kinds are written one record at a time here, and still work when
            motorpool_approve_vrf is not installed. */
+        const slipIo = {
+          allocWsRpc: allocWsNo,
+          slipPriors: slipPriors,
+          async getRecord(collection, id) {
+            const row = await getDoc(collection, id);
+            if (!row || row.data == null) return { data: null, updated_at: null };
+            return { data: row.data, updated_at: row.updated_at || null };
+          },
+          async cas(collection, id, data, updatedAt) {
+            return setDocIfUpdatedAt(collection, id, data, updatedAt);
+          },
+          async set(collection, id, data) {
+            return setDoc(collection, id, data);
+          },
+        };
+        const wsNo = await assignSlipOnSpec(spec, slipIo);
         if (spec.kind === "ledger") {
           const result = await saveLedgerVrf(spec);
-          return json(200, Object.assign({ ok: true }, result || {}, tz));
+          return json(200, Object.assign({ ok: true, wsNo: wsNo || "" }, result || {}, tz));
         }
         if (spec.kind === "reserve") {
           const result = await putReserveRecord(spec);
           if (!result || result.reserveNo == null || String(result.reserveNo) === "") {
             return json(409, { error: "Reserve number is required", code: "vrf_mismatch" });
           }
-          return json(200, Object.assign({ ok: true }, result, tz));
+          return json(200, Object.assign({ ok: true, wsNo: wsNo || "" }, result, tz));
         }
         try {
           const result = await issueRecord(spec, spec.build || body.build || "");
-          return json(200, Object.assign({ ok: true }, result || {}, tz));
+          /* motorpool_issue_record's allow-list does not copy wsNo onto the
+             reserve. The ledger rows already carry it. Put it on the reserve
+             without touching the other fields. */
+          if (wsNo && spec.reserve && spec.reserve.no != null && String(spec.reserve.no) !== "") {
+            try {
+              await putReserveRecord({ reserve: { no: spec.reserve.no, wsNo: wsNo }, year: spec.year });
+            } catch (stampErr) {
+              /* The number is on the ledger rows and in this response. */
+            }
+          }
+          return json(200, Object.assign({ ok: true, wsNo: wsNo || "" }, result || {}, tz));
         } catch (err) {
           if (isReloadPage(err)) {
             return json(409, { error: "Reload the page", code: "stale_client" });
@@ -196,6 +225,8 @@ exports.handler = async (event) => {
         async acquire(collection, id, holder) {
           return acquireLock(collection, id, holder, 15);
         },
+        allocWsRpc: allocWsNo,
+        slipPriors: slipPriors,
       };
       const result = await applyClientMerge(spec, io);
       return json(200, Object.assign({ ok: true }, result, tz));
