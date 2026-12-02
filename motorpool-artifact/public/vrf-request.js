@@ -12,7 +12,7 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  var BUILD = "2026-12-02 c";
+  var BUILD = "2026-12-02 d";
   var SOURCE_CHOICES = { "motor pool": "Motor Pool", motorpool: "Motor Pool", psrf: "PSRF", lrf: "LRF" };
 
   /* Keys an edit must never apply. The API strips these even if a caller sends them. */

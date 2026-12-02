@@ -68,8 +68,8 @@ function hold(over) {
 }
 
 describe("edit supplier before approval", () => {
-  it("is build 2026-12-02 c", () => {
-    assert.match(html, /var BUILD = "2026-12-02 c"/);
+  it("is build 2026-12-02 d", () => {
+    assert.match(html, /var BUILD = "2026-12-02 d"/);
   });
 
   it("offers Edit supplier on a VRF that is still for approval", () => {

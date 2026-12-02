@@ -15,6 +15,7 @@
  */
 
 const ws = require("../../public/ws-number.js");
+const { stampMovement } = require("./slip-number");
 
 const chains = new WeakMap();
 let solo = Promise.resolve();
@@ -120,6 +121,17 @@ async function assignSlipOnSpec(spec, io) {
   if (kind === "ledger") {
     const wsNo = ws.readWsNo({ rows: priorRows });
     if (wsNo) ws.applyWs(null, spec.rows || [], wsNo);
+    ["iwsNo", "rsNo", "frsNo"].forEach((field) => {
+      const kept = (function () {
+        let n = "";
+        priorRows.forEach((row) => {
+          if (!n && row && row[field]) n = String(row[field]);
+        });
+        return n;
+      })();
+      if (!kept) return;
+      (spec.rows || []).forEach((row) => { if (row) row[field] = kept; });
+    });
     return wsNo || "";
   }
   const plan = ws.planSlip({
@@ -132,6 +144,13 @@ async function assignSlipOnSpec(spec, io) {
   let wsNo = plan.wsNo;
   if (plan.allocate) wsNo = await allocNext(io);
   if (wsNo) ws.applyWs(reserve, spec.rows || [], wsNo);
+  await stampMovement({
+    hold: reserve,
+    rows: spec.rows || [],
+    prior: prior,
+    priorRows: priorRows,
+    assign: true,
+  }, io);
   return wsNo || "";
 }
 
@@ -154,7 +173,28 @@ async function stampHold(hold, rows, opts) {
   let wsNo = plan.wsNo;
   if (plan.allocate) wsNo = await allocNext(opts.io);
   if (wsNo) ws.applyWs(hold, rows || [], wsNo);
+  await stampMovement({
+    hold: hold,
+    rows: rows || [],
+    prior: prior,
+    priorRows: opts.priorRows || [],
+    assign: opts.assign === true,
+  }, opts.io);
   return wsNo || "";
+}
+
+function copyMovement(payload, hold, rows) {
+  if (!payload) return;
+  ["iwsNo", "rsNo", "frsNo"].forEach((field) => {
+    let n = hold && hold[field] ? String(hold[field]) : "";
+    if (!n) {
+      (rows || []).some((row) => {
+        if (row && row[field]) { n = String(row[field]); return true; }
+        return false;
+      });
+    }
+    if (n) payload[field] = n;
+  });
 }
 
 async function attachApprovalSlip(result, store) {
@@ -162,6 +202,7 @@ async function attachApprovalSlip(result, store) {
   const existing = ws.readWsNo(result.hold, { rows: result.rows || [] });
   if (result.noop || result.heal || !result.writeReserve) {
     if (existing && result.payload) result.payload.wsNo = existing;
+    copyMovement(result.payload, result.hold, result.rows);
     return existing || "";
   }
   const wsNo = await stampHold(result.hold, result.rows || [], {
@@ -172,6 +213,7 @@ async function attachApprovalSlip(result, store) {
   });
   const kept = wsNo || existing;
   if (kept && result.payload) result.payload.wsNo = kept;
+  copyMovement(result.payload, result.hold, result.rows);
   return kept || "";
 }
 

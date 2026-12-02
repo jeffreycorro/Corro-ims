@@ -1,4 +1,4 @@
-<!doctype html><html><head><script src="/claude-shim.js"></script><link rel="manifest" href="/manifest.json"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/favicon.svg"><link rel="stylesheet" href="/pwa.css"><script src="/pwa.js"></script><script src="/ws-number.js"></script><script src="/vrf-report.js"></script><script src="/fuel-audit.js"></script><script src="/stock-fifo.js"></script><script src="/voucher-no.js"></script><script src="/vrf-save-guard.js"></script><script src="/vrf-request.js"></script><script src="/vrf-cancel.js"></script><script src="/vrf-liquidation.js"></script><script src="/requesters.js"></script><script src="/photo-batch.js"></script><script src="/approvers.js"></script><script src="/withdrawal-slip.js"></script><script src="/site-vrf.js"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><title>Corcondev Motorpool</title>
+<!doctype html><html><head><script src="/claude-shim.js"></script><link rel="manifest" href="/manifest.json"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/favicon.svg"><link rel="stylesheet" href="/pwa.css"><script src="/pwa.js"></script><script src="/ws-number.js"></script><script src="/vrf-report.js"></script><script src="/fuel-audit.js"></script><script src="/stock-fifo.js"></script><script src="/voucher-no.js"></script><script src="/vrf-save-guard.js"></script><script src="/vrf-request.js"></script><script src="/vrf-cancel.js"></script><script src="/vrf-liquidation.js"></script><script src="/requesters.js"></script><script src="/photo-batch.js"></script><script src="/approvers.js"></script><script src="/slip-number.js"></script><script src="/withdrawal-slip.js"></script><script src="/movement-slip.js"></script><script src="/site-vrf.js"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><title>Corcondev Motorpool</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600&family=Archivo+Narrow:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
@@ -450,7 +450,7 @@ var CONTAINER_L = 20, REORDER_L = 200, CRITICAL_L = 80;
    This label is inside the page function. The shim reads window.BUILD when it
    sends a save. Without that copy every save goes out with an empty build and
    the server answers "Reload the page". */
-var BUILD = "2026-12-02 c";
+var BUILD = "2026-12-02 d";
 try { window.BUILD = BUILD; } catch (e) {}
 var DAY = 86400000, MO = 30.44;
 
@@ -477,7 +477,7 @@ var PROJ_ALIAS = {
 /* ============================ state ============================ */
 var S = {
   vehicles:[], parts:[], suppliers:[], projects:[], drivers:[], worktypes:[], ambig:[], items:[],
-  purchases:[], withdrawals:[], ledger:{}, breakdowns:[], mechanic:[], tasks:[], papers:[],
+  purchases:[], withdrawals:[], receipts:[], ledger:{}, breakdowns:[], mechanic:[], tasks:[], papers:[],
   cfg:{nextVrf:5793, pass:null, varianceTol:0.10, nextReserve:1}, sample:null, chat:[], askFiles:[], askPhase:"", asking:false, voiceOut:true, voiceLang:"en-PH", hearing:false, speaking:false, micBlocked:false, ttsReady:false,
   voiceName:"", voices:[], photoCounts:{}, reserves:[], rsvYears:[], issued:{numbers:{}}, lens:"job", selUnit:"", selCat:"", selWork:"", regWork:"", regUnit:"", regSrc:"", regStatus:"", logQ:"", logSource:"",
   requesters:{names:[], aliases:{}},
@@ -1901,6 +1901,24 @@ function buildIndex(){
         if(!n&&rsvRow&&rsvRow.wsNo) n=String(rsvRow.wsNo);
         return n;
       })(),
+      iwsNo:(function(){
+        var n="";
+        rows.forEach(function(r){ if(!n&&r&&r.iwsNo) n=String(r.iwsNo); });
+        if(!n&&rsvRow&&rsvRow.iwsNo) n=String(rsvRow.iwsNo);
+        return n;
+      })(),
+      rsNo:(function(){
+        var n="";
+        rows.forEach(function(r){ if(!n&&r&&r.rsNo) n=String(r.rsNo); });
+        if(!n&&rsvRow&&rsvRow.rsNo) n=String(rsvRow.rsNo);
+        return n;
+      })(),
+      frsNo:(function(){
+        var n="";
+        rows.forEach(function(r){ if(!n&&r&&r.frsNo) n=String(r.frsNo); });
+        if(!n&&rsvRow&&rsvRow.frsNo) n=String(rsvRow.frsNo);
+        return n;
+      })(),
       approvedBy:(rsvRow&&rsvRow.approvedBy)||"",
       approvedAt:(rsvRow&&rsvRow.approvedAt)||"",
       requestedBy:shownRequester(who==="MOTORPOOL DEPT."?"":who),
@@ -2179,6 +2197,9 @@ function addHeldReserveVrfs(){
         unit:(function(){ var u=String(l.unit==null?"":l.unit).trim(); if(u) return u; return isFuel(l.cat)?"liters":""; })(),
         vstatus:heldVrfStatus(r,"Open"),
         wsNo:r.wsNo||"",
+        iwsNo:r.iwsNo||l.iwsNo||"",
+        rsNo:r.rsNo||l.rsNo||"",
+        frsNo:r.frsNo||l.frsNo||"",
         src:"reserve-hold"};
     });
     if(!rows.length){
@@ -2191,6 +2212,9 @@ function addHeldReserveVrfs(){
         notBought:deadHold,
         vstatus:heldVrfStatus(r,"Open"),
         wsNo:r.wsNo||"",
+        iwsNo:r.iwsNo||"",
+        rsNo:r.rsNo||"",
+        frsNo:r.frsNo||"",
         src:"reserve-hold"}];
     }
     var works=[], seen={};
@@ -2224,6 +2248,9 @@ function addHeldReserveVrfs(){
       odo:meter, preparedSig:r.preparedSig||"", preparedSigName:r.preparedSigName||"",
       approvedBy:r.approvedBy||"", approvedAt:r.approvedAt||"", approvedVia:r.approvedVia||"",
       wsNo:r.wsNo||"",
+      iwsNo:r.iwsNo||"",
+      rsNo:r.rsNo||"",
+      frsNo:r.frsNo||"",
       src:"reserve-hold", requestedBy:canon(r.requestedBy||""), requestedByEmpNo:empNoValue(r.requestedByEmpNo), held:true,
       source:canonVrfSource(r.source), sourceNo:vrfSourceNoText(r.sourceNo),
       paperNote:r.renumberNote||"", printedAs:r.printedAs||"", unnumbered:!!unnumbered});
@@ -3263,7 +3290,7 @@ var PATHS = {
   projects:"master/projects", drivers:"master/drivers", worktypes:"master/worktypes",
   items:"master/items",
   requesters:"config/requesters",
-  purchases:"fuel/purchases", withdrawals:"fuel/withdrawals",
+  purchases:"fuel/purchases", withdrawals:"fuel/withdrawals", receipts:"ops/receipts",
   breakdowns:"ops/breakdowns", mechanic:"ops/mechanic", tasks:"ops/tasks",
   photoIdx:"ops/photoindex", papers:"ops/papers", cfg:"config/app"
 };
@@ -3375,7 +3402,7 @@ async function writeDoc(path,body,opts){
 }
 
 async function loadAll(){
-  var keys=["vehicles","parts","suppliers","projects","drivers","worktypes","items","purchases","withdrawals","breakdowns","mechanic","tasks","papers"];
+  var keys=["vehicles","parts","suppliers","projects","drivers","worktypes","items","purchases","withdrawals","receipts","breakdowns","mechanic","tasks","papers"];
   var got = await Promise.all(keys.map(function(k){ return readDoc(PATHS[k]); }));
   keys.forEach(function(k,i){
     var rows=masterList(got[i], k);
@@ -4647,10 +4674,12 @@ async function commitVrfBundle(spec){
       if(reserve) reserve.vrfNo=savedNo;
     }
     var slipAssigned=ack.wsNo||(ack.reserve&&ack.reserve.wsNo)||"";
-    if(slipAssigned){
-      if(reserve) reserve.wsNo=slipAssigned;
-      rows.forEach(function(row){ if(row) row.wsNo=slipAssigned; });
-    }
+    ["wsNo","iwsNo","rsNo","frsNo"].forEach(function(field){
+      var assigned=field==="wsNo"?slipAssigned:(ack[field]||(ack.reserve&&ack.reserve[field])||"");
+      if(!assigned) return;
+      if(reserve) reserve[field]=assigned;
+      rows.forEach(function(row){ if(row) row[field]=assigned; });
+    });
     rememberLedger(month, savedNo, rows, mode);
     if((ack.changes||[]).length){ try{ await reloadReserveYears(); }catch(e){} }
     _vrfs=null;
@@ -7299,7 +7328,7 @@ function applyDraftStockPrices(d){
       l._fifoShort=q.shortfall||0;
     }else if(role==="store-out"){
       var key=itemKey(l);
-      var q2=api.quoteStore(allLines(), function(row){ return itemKey(row); }, key, qty, issued[key]||0);
+      var q2=api.quoteStore(storeLines(), function(row){ return itemKey(row); }, key, qty, issued[key]||0);
       var b2=api.blended(q2.cost, qty);
       l.price=b2.price?trimPriceNum(b2.price):"";
       l._fifoShort=q2.shortfall||0;
@@ -8826,8 +8855,8 @@ var OVERRIDE_REASONS=["Meter not working / not readable","Unit idled or ran stat
   "Emergency dispatch","Fuel for an attachment or generator","Other — see the note"];
 
 /* ---------- the store ----------
-   Movements are VRFs, not a separate form — that is already the yard's habit.
    IN  = a VRF line coded to unit AV            (a receipt into the store)
+         or a Receive items (IN) row that is not already that VRF
    OUT = a VRF line on the real unit whose      (an issue from the store)
          supplier is MOTORPOOL INVENTORY
    Value is FIFO, the same oldest-first rule as the fuel drums. A draw is
@@ -8848,6 +8877,13 @@ function isStoreReceipt(r){
   var api=stockFifo();
   if(api) return api.lineRole(r)==="store-in";
   return (r.veh||"")==="AV" && !isFuel(r.cat);
+}
+/* VRF lines, plus a Receive items (IN) row that is not already that VRF. */
+function storeLines(){
+  var lines=allLines();
+  var api=stockFifo();
+  if(api&&api.foldReceipts) return api.foldReceipts(lines, S.receipts||[], itemKey);
+  return lines;
 }
 /* The item master is what stops the store drifting. "Brake Fluild" going out
    and "Brake & Clutch Fluid National" coming in are the same tin; without a
@@ -8907,7 +8943,7 @@ function inventory(){
     }
     return m[k];
   }
-  allLines().forEach(function(r){
+  storeLines().forEach(function(r){
     if(!String(r.item||"").trim() && !normCat(r.cat)) return;
     if(isStoreReceipt(r)){
       var e=slot(r);
@@ -8951,7 +8987,7 @@ function storeTotals(){
    apart from what the fleet costs to run. */
 function inventoryInByMonth(){
   var by={};
-  allLines().forEach(function(r){
+  storeLines().forEach(function(r){
     if(!isStoreReceipt(r)) return;   /* fuel into the drums is not the store */
     var mk=monthKey(r.date)||r.month;
     if(!mk) return;
@@ -10282,7 +10318,10 @@ function vrfReportView(){
     {h:"Approved amount", num:true, get:function(r){ return rptApproved(r); }},
     {h:"Actual", num:true, get:function(r){ return rptActual(r); }},
     {h:"Status", get:function(r){ return rptStatus(r); }},
-    {h:"Voucher no.", get:function(r){ return r.voucherNo||""; }}
+    {h:"Voucher no.", get:function(r){ return r.voucherNo||""; }},
+    {h:"Slip", get:function(r){
+      return [r.wsNo, r.iwsNo, r.rsNo, r.frsNo].filter(Boolean).join(" · ");
+    }}
   ], report.vrfs||[], "No VRFs in this month.")));
 
   var ex=report.exceptions||{};
@@ -12014,6 +12053,7 @@ function openReserve(no,asApprover){
       });
       topActs.appendChild(pvHold); topActs.appendChild(prHold);
       appendWithdrawalSlipButton(topActs, function(){ return heldVrfEntry(r)||r; }, false);
+      appendMovementSlipButtons(topActs, function(){ return heldVrfEntry(r)||r; }, false);
       topActs.appendChild(openHold);
     }
     if(supplierEditAllowed(r)){
@@ -13299,13 +13339,400 @@ function openTask(no){
   paintAtt(); syncClose();
 }
 
+function slipSeriesApi(){
+  if(typeof SlipNumber!=="undefined" && SlipNumber) return SlipNumber;
+  return null;
+}
+function movementSlipApi(){
+  if(typeof MovementSlip!=="undefined" && MovementSlip) return MovementSlip;
+  return null;
+}
+function movementSlipTexts(entry){
+  var api=slipSeriesApi();
+  if(!api||!entry) return [];
+  var reserve=null;
+  try{ reserve=reserveForVrf(entry); }catch(e){ reserve=null; }
+  return api.movementInfos(entry, reserve);
+}
+function lineSlipLabel(row){
+  if(!row) return "";
+  var parts=[];
+  ["wsNo","iwsNo","rsNo","frsNo"].forEach(function(field){
+    if(row[field]) parts.push(String(row[field]));
+  });
+  var voided=!!(row.voided||String(row.status||"").toLowerCase()==="void"||String(row.vstatus||"").toLowerCase()==="cancelled"||String(row.vstatus||"").toLowerCase()==="not bought");
+  if(!parts.length) return voided?"VOID":"";
+  return voided?("VOID · "+parts.join(" · ")):parts.join(" · ");
+}
+function showMovementBlocked(message){
+  var ex=document.getElementById("moveSlipBlock"); if(ex) ex.remove();
+  var m=el("div","modal"); m.id="moveSlipBlock";
+  var sheet=el("div","sheet"); sheet.style.maxWidth="480px";
+  var b=el("div"); b.style.padding="var(--space-5) var(--space-6)";
+  b.appendChild(el("h3",null,"Slip"));
+  b.appendChild(el("div","hint", message||"This slip cannot print yet."));
+  var acts=el("div"); acts.style.cssText="display:flex;gap:var(--space-2);justify-content:flex-end;margin-top:var(--space-4)";
+  var cb=el("button","btn pri","Close");
+  cb.addEventListener("click",function(){ m.remove(); });
+  acts.appendChild(cb); b.appendChild(acts);
+  sheet.appendChild(b); m.appendChild(sheet);
+  m.addEventListener("click",function(e){ if(e.target===m) m.remove(); });
+  document.body.appendChild(m);
+}
+function openMovementSlip(series, entry){
+  var api=movementSlipApi();
+  if(!api) return;
+  var subject=entry;
+  if(!entry||entry.source!=="receipt"){
+    subject=withdrawalSlipSubject(entry);
+    if(entry&&entry.rows) subject.rows=entry.rows;
+  }
+  var gate=api.mayPrint(series, subject);
+  if(!gate.ok){ showMovementBlocked(gate.message); return; }
+  ensureSlipCss();
+  var model=api.slipModel(series, subject);
+  if(gate.voided) model.voided=true;
+  var ex=document.getElementById("moveSlipSheet"); if(ex) ex.remove();
+  var m=el("div","modal"); m.id="moveSlipSheet";
+  var sheet=el("div","sheet");
+  sheet.style.cssText="max-width:900px;background:#fff";
+  var bar=el("div","noprint");
+  bar.style.cssText="display:flex;gap:var(--space-2);align-items:center;padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--rule);position:sticky;top:0;background:var(--surface);z-index:6;flex-wrap:wrap";
+  bar.appendChild(el("strong",null, model.docTitle+" · "+model.slipText));
+  bar.appendChild(el("span", model.voided?"chip crit":"chip ok", model.voided?"VOID":"READY"));
+  var sp=el("div"); sp.style.flex="1"; bar.appendChild(sp);
+  var printb=el("button","btn pri","Print");
+  printb.addEventListener("click",function(){ window.print(); });
+  var closeb=el("button","btn","Close");
+  closeb.addEventListener("click",function(){ m.remove(); });
+  bar.appendChild(printb); bar.appendChild(closeb);
+  var host=el("div");
+  host.style.cssText="background:#e9eaeb;padding:var(--space-4)";
+  host.innerHTML=api.slipInner(series, model);
+  sheet.appendChild(bar); sheet.appendChild(host);
+  m.appendChild(sheet);
+  m.addEventListener("click",function(e){ if(e.target===m) m.remove(); });
+  document.body.appendChild(m);
+}
+function appendMovementSlipButtons(parent, entryOrFn, small){
+  var api=movementSlipApi();
+  if(!parent||!api) return;
+  var peek=typeof entryOrFn==="function"?entryOrFn():entryOrFn;
+  var subject=peek&&peek.source==="receipt"?peek:withdrawalSlipSubject(peek);
+  [["IWS","Inventory slip"],["RS","Receiving slip"],["FRS","Fuel receiving slip"]].forEach(function(pair){
+    if(!api.qualifies(pair[0], subject)) return;
+    var b=el("button", small?"btn sm":"btn", pair[1]);
+    b.setAttribute("data-slip-kind", pair[0].toLowerCase());
+    b.title="Print "+pair[1]+". A withdrawal prints after approval. A void keeps its number.";
+    b.addEventListener("click", function(ev){
+      if(ev) ev.stopPropagation();
+      var live=typeof entryOrFn==="function"?entryOrFn():entryOrFn;
+      openMovementSlip(pair[0], live&&live.source==="receipt"?live:withdrawalSlipSubject(live));
+    });
+    parent.appendChild(b);
+  });
+}
+function receiveItemsButton(){
+  var b=el("button","btn pri","Receive items (IN)");
+  b.setAttribute("data-receive-in","1");
+  b.title="Log a delivery into the store. It gets a receiving slip number and adds a FIFO lot.";
+  b.addEventListener("click", function(){ openReceiveItems(); });
+  return b;
+}
+function upsertLocalReceipt(row){
+  var next=(S.receipts||[]).filter(function(x){ return !x||x.id!==row.id; });
+  next.push(row);
+  S.receipts=next;
+  _inv=null; _itemIdx=null;
+}
+async function saveReceiptRow(row){
+  var api=slipSeriesApi();
+  var prepared=api?api.normalizeReceipt(row):{ok:false, error:"The receiving form did not load."};
+  if(!prepared.ok){ toast(prepared.error); return null; }
+  var body=prepared.row;
+  if(!body.id) body.id="rcpt-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+  var refDigits=String(body.reference||"").replace(/\D/g,"");
+  if(refDigits){
+    var already=allLines().some(function(line){
+      if(!line) return false;
+      var st=String(line.vstatus||line.status||"").toLowerCase();
+      if(line.notBought||st==="cancelled"||st==="canceled"||st==="not bought"||st==="void"||st==="voided"||st==="rejected"||st==="duplicate"||st==="archived") return false;
+      if(String(line.vrf||"").replace(/\D/g,"")!==refDigits) return false;
+      if(!isStoreReceipt(line)) return false;
+      return itemKey(line)===itemKey(body);
+    });
+    if(already){
+      toast("That VRF is already in stock for this item. It was not counted again.");
+      return {duplicate:true, vrf:refDigits};
+    }
+  }
+  if(S.db){
+    var ack=await remoteMerge("ops/receipts",{kind:"receipt", action:"save", row:body});
+    if(!ack){
+      toast("Could not save the receipt to the shared workbook.");
+      return null;
+    }
+    if(ack.duplicate){
+      toast("VRF "+(ack.vrf||body.reference)+" is already in stock"+(ack.rsNo?" as "+ack.rsNo:"")+". It was not counted again.");
+      return ack;
+    }
+    if(ack.row) upsertLocalReceipt(ack.row);
+    return ack;
+  }
+  var max=0;
+  (S.receipts||[]).forEach(function(r){
+    var n=api?api.parseSlipSeq("RS", r&&r.rsNo):0;
+    if(n>max) max=n;
+  });
+  body.rsNo=api?api.formatSlipNo("RS", max+1):"";
+  body.status="Received";
+  body.voided=false;
+  upsertLocalReceipt(body);
+  try{ await replaceRows("receipts", S.receipts); }catch(e){}
+  return {ok:true, row:body, rsNo:body.rsNo, id:body.id};
+}
+async function voidReceiptRow(row){
+  if(!row||!row.id) return null;
+  var api=slipSeriesApi();
+  if(S.db){
+    var ack=await remoteMerge("ops/receipts",{kind:"receipt", action:"void", id:row.id, at:new Date().toISOString()});
+    if(ack&&ack.row) upsertLocalReceipt(ack.row);
+    return ack;
+  }
+  var next=api?api.voidReceipt(row, new Date().toISOString()):Object.assign({}, row, {voided:true, status:"Void"});
+  upsertLocalReceipt(next);
+  try{ await replaceRows("receipts", S.receipts); }catch(e){}
+  return {ok:true, row:next, rsNo:next.rsNo};
+}
+function openReceiveItems(){
+  var ex=document.getElementById("recvSheet"); if(ex) ex.remove();
+  var m=el("div","modal"); m.id="recvSheet";
+  var sheet=el("div","sheet"); sheet.style.maxWidth="720px";
+  var b=el("div"); b.style.padding="var(--space-5) var(--space-6)";
+  b.appendChild(el("h3",null,"Receive items (IN)"));
+  b.appendChild(el("div","hint","This adds a FIFO lot and a receiving slip, RS-0001 and up. A purchase already on an approved VRF coded to AV is already in stock — reference that VRF and it will not be counted twice."));
+  function fld(l,n,h){ var x=el("div","field"); x.appendChild(el("label",null,l)); x.appendChild(n); if(h) x.appendChild(el("div","hint",h)); return x; }
+  var dt=el("input"); dt.type="date"; dt.value=iso();
+  var pick=el("select");
+  pick.appendChild(new Option("— pick an item, or add a new one —",""));
+  pick.appendChild(new Option("+ New item…","__new__"));
+  var seen={};
+  (S.items||[]).slice().sort(function(a,c){ return (a.cat+a.name).localeCompare(c.cat+c.name); }).forEach(function(it){
+    var label=it.cat+" — "+it.name+(it.unit?" ("+it.unit+")":"");
+    pick.appendChild(new Option(label, "id:"+it.id));
+    seen[(it.cat+"|"+it.name).toLowerCase()]=1;
+  });
+  inventory().forEach(function(e){
+    var key=(e.cat+"|"+e.item).toLowerCase();
+    if(seen[key]||!e.item) return;
+    seen[key]=1;
+    pick.appendChild(new Option(e.cat+" — "+e.item, "name:"+e.cat+"|"+e.item));
+  });
+  var cat=el("select");
+  cat.appendChild(new Option("— part category —",""));
+  (S.parts||[]).forEach(function(pp){ cat.appendChild(new Option(pp.cat, pp.cat)); });
+  var name=el("input"); name.placeholder="what it is called";
+  var unit=el("input"); unit.value="pc"; unit.placeholder="pc, set, liter…";
+  var qty=el("input"); qty.type="number"; qty.min="0"; qty.step="any"; qty.className="mono";
+  var cost=el("input"); cost.type="number"; cost.min="0"; cost.step="0.01"; cost.className="mono";
+  var sup=el("select");
+  bindSupplierSelect(sup, "bulk", "", null);
+  var ref=el("input"); ref.placeholder="PO, VRF, DR, or invoice no.";
+  var who=el("input"); who.placeholder="name";
+  var notes=el("textarea"); notes.rows=2; notes.placeholder="optional";
+  var link=el("input"); link.placeholder="https://…";
+  var newBox=el("div","f2"); newBox.style.marginTop="var(--space-3)";
+  newBox.appendChild(fld("Part category", cat, "Same categories as the item master."));
+  newBox.appendChild(fld("Name", name));
+  var unitRow=el("div","f3"); unitRow.style.marginTop="var(--space-3)";
+  unitRow.appendChild(fld("Unit", unit));
+  unitRow.appendChild(fld("Qty", qty));
+  unitRow.appendChild(fld("Unit cost", cost));
+  function syncPick(){
+    var v=pick.value;
+    var locked=v&&v!=="__new__";
+    newBox.style.display=v==="__new__"?"":"none";
+    unit.readOnly=!!locked;
+    if(v.indexOf("id:")===0){
+      var it=itemById(v.slice(3));
+      if(it){ cat.value=it.cat||cat.value; name.value=it.name||""; unit.value=it.unit||"pc"; }
+    }else if(v.indexOf("name:")===0){
+      var bits=v.slice(5).split("|");
+      cat.value=bits[0]||"";
+      name.value=bits.slice(1).join("|");
+    }
+  }
+  pick.addEventListener("change", syncPick);
+  syncPick();
+  var r1=el("div","f2"); r1.style.marginTop="var(--space-4)";
+  r1.appendChild(fld("Date", dt));
+  r1.appendChild(fld("Item", pick, "An existing item keeps its category and unit."));
+  b.appendChild(r1);
+  b.appendChild(newBox);
+  b.appendChild(unitRow);
+  var r2=el("div","f2"); r2.style.marginTop="var(--space-3)";
+  r2.appendChild(fld("Supplier", sup));
+  r2.appendChild(fld("Reference", ref, "PO, VRF, DR, or invoice number."));
+  b.appendChild(r2);
+  var r3=el("div","f2"); r3.style.marginTop="var(--space-3)";
+  r3.appendChild(fld("Received by", who));
+  r3.appendChild(fld("Photo or document link", link, "Optional. A link only — the file stays where you put it."));
+  b.appendChild(r3);
+  var nf=fld("Notes", notes); nf.style.marginTop="var(--space-3)"; b.appendChild(nf);
+  var acts=el("div"); acts.style.cssText="display:flex;gap:var(--space-2);justify-content:flex-end;margin-top:var(--space-5)";
+  var cb=el("button","btn","Cancel"); cb.addEventListener("click", function(){ m.remove(); });
+  var sv=el("button","btn pri","Save receipt");
+  sv.addEventListener("click", async function(){
+    sv.disabled=true;
+    var chosenCat=cat.value, chosenName=name.value.trim(), chosenUnit=unit.value.trim()||"pc";
+    if(pick.value.indexOf("id:")===0){
+      var it=itemById(pick.value.slice(3));
+      if(it){ chosenCat=it.cat; chosenName=it.name; chosenUnit=it.unit||"pc"; }
+    }
+    if(pick.value==="__new__"){
+      if(!chosenCat||!chosenName){ sv.disabled=false; toast("A new item needs a category and a name."); return; }
+      var id=(chosenCat+"-"+chosenName).toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,60);
+      var master=(S.items||[]).filter(function(x){ return x.id!==id; }).concat([{
+        id:id, cat:chosenCat, name:chosenName, partNo:"", fits:"", unit:chosenUnit, reorder:0, aliases:[], source:"received"
+      }]);
+      master.sort(function(a,c){ return (a.cat+a.name).localeCompare(c.cat+c.name); });
+      try{ await replaceRows("items", master); _itemIdx=null; }
+      catch(e){ sv.disabled=false; toast("Could not save the item: "+(e&&e.message||"")); return; }
+    }
+    var ack=await saveReceiptRow({
+      date:dt.value, cat:chosenCat, item:chosenName, unit:chosenUnit,
+      qty:qty.value, price:cost.value, supplier:sup.value, reference:ref.value.trim(),
+      receivedBy:who.value.trim(), notes:notes.value.trim(), docLink:link.value.trim()
+    });
+    sv.disabled=false;
+    if(!ack) return;
+    if(ack.duplicate){ m.remove(); render(); return; }
+    m.remove();
+    toast("Received "+chosenName+" as "+(ack.rsNo||"a receipt")+".");
+    render();
+    if(ack.row) openMovementSlip("RS", ack.row);
+  });
+  acts.appendChild(cb); acts.appendChild(sv); b.appendChild(acts);
+  sheet.appendChild(b); m.appendChild(sheet);
+  m.addEventListener("click", function(e){ if(e.target===m) m.remove(); });
+  document.body.appendChild(m);
+}
+function openStockCard(entry){
+  if(!entry) return;
+  var ex=document.getElementById("stockCard"); if(ex) ex.remove();
+  var m=el("div","modal"); m.id="stockCard";
+  var sheet=el("div","sheet"); sheet.style.maxWidth="860px";
+  var b=el("div"); b.style.padding="var(--space-5) var(--space-6)";
+  b.appendChild(el("h3",null, (entry.item||"Item")+" · stock card"));
+  b.appendChild(el("div","hint", (entry.cat||"")+(entry.onHand!=null?" · "+nnum(entry.onHand,2)+" on hand":"")+(entry.avgCost!=null?" · FIFO "+peso(entry.avgCost):"")));
+  var moves=[];
+  (entry.receipts||[]).forEach(function(r){
+    moves.push({date:r.date, item:r.item, cat:r.cat, direction:"IN", qty:r.qty, unit:r.unit, price:r.price, total:r.total, slip:lineSlipLabel(r), voided:false, reference:r.vrf||r.reference||"", supplier:r.supplier||"", row:r});
+  });
+  (entry.issues||[]).forEach(function(r){
+    moves.push({date:r.date, item:r.item, cat:r.cat, direction:"OUT", qty:r.qty, unit:r.unit, price:r.price, total:r.total, slip:lineSlipLabel(r), voided:false, reference:r.vrf||"", supplier:r.supplier||"", row:r});
+  });
+  (S.receipts||[]).forEach(function(r){
+    if(!r||!r.voided) return;
+    if(itemKey(r)!==entry.key) return;
+    moves.push({date:r.date, item:r.item, cat:r.cat, direction:"IN", qty:r.qty, unit:r.unit, price:r.price, total:r.total, slip:lineSlipLabel(r), voided:true, reference:r.reference||"", supplier:r.supplier||"", row:r});
+  });
+  moves.sort(function(a,c){ return String(a.date||"").localeCompare(String(c.date||"")); });
+  var tools=el("div","row"); tools.style.margin="var(--space-3) 0";
+  var exp=el("button","btn sm","Export CSV");
+  exp.addEventListener("click", function(){
+    var api=slipSeriesApi();
+    if(!api) return;
+    var blob=new Blob([api.stockCsv(moves)],{type:"text/csv"});
+    var a=document.createElement("a"); a.href=URL.createObjectURL(blob);
+    a.download="stock-card-"+(entry.item||"item").replace(/\s+/g,"-")+".csv";
+    document.body.appendChild(a); a.click(); a.remove();
+  });
+  tools.appendChild(exp);
+  b.appendChild(tools);
+  b.appendChild(table([
+    {h:"Date", get:function(r){ return r.date||"—"; }},
+    {h:"", get:function(r){ return r.direction; }},
+    {h:"Qty", num:true, get:function(r){ return nnum(r.qty,2); }},
+    {h:"Unit cost", num:true, get:function(r){ return r.price!=null?peso(r.price):"—"; }},
+    {h:"Slip", get:function(r){ return r.slip?el("span","mono", r.slip):"—"; }},
+    {h:"Reference", get:function(r){ return r.reference||"—"; }},
+    {h:"", get:function(r){
+      var box=el("div"); box.style.cssText="display:flex;gap:4px;flex-wrap:wrap";
+      if(r.row&&r.row.source==="receipt"&&r.row.rsNo){
+        var pb=el("button","btn sm","Receiving slip");
+        pb.addEventListener("click", function(ev){ ev.stopPropagation(); openMovementSlip("RS", r.row); });
+        box.appendChild(pb);
+        if(!r.row.voided){
+          var vb=el("button","btn sm","Void");
+          vb.addEventListener("click", async function(ev){
+            ev.stopPropagation();
+            vb.disabled=true;
+            await voidReceiptRow(r.row);
+            toast((r.row.rsNo||"Receipt")+" voided. The quantity is out of stock. The number stays.");
+            m.remove(); render();
+          });
+          box.appendChild(vb);
+        }
+      }else if(r.row&&r.row.vrf){
+        appendMovementSlipButtons(box, function(){
+          try{ return vrfByNo(String(r.row.vrf).replace(/\D/g,"")||r.row.vrf)||r.row; }catch(e){ return r.row; }
+        }, true);
+      }
+      return box;
+    }}
+  ], moves, {empty:"No movements for this item."}));
+  var close=el("button","btn","Close"); close.style.marginTop="var(--space-4)";
+  close.addEventListener("click", function(){ m.remove(); });
+  b.appendChild(close);
+  sheet.appendChild(b); m.appendChild(sheet);
+  m.addEventListener("click", function(e){ if(e.target===m) m.remove(); });
+  document.body.appendChild(m);
+}
+function recentReceiptsCard(){
+  var rows=(S.receipts||[]).slice().sort(function(a,c){ return String(c.date||"").localeCompare(String(a.date||"")); });
+  return card("Receiving slips", rows.length+" saved here",
+    table([
+      {h:"Slip", get:function(r){
+        var t=lineSlipLabel(r)||"—";
+        return el("span","mono", t);
+      }},
+      {h:"Date", get:function(r){ return r.date||"—"; }},
+      {h:"Item", get:function(r){ return (r.cat?r.cat+" — ":"")+(r.item||"—"); }},
+      {h:"Qty", num:true, get:function(r){ return nnum(r.qty,2)+" "+(r.unit||""); }},
+      {h:"Supplier", get:function(r){ return r.supplier||"—"; }},
+      {h:"Reference", get:function(r){ return r.reference||"—"; }},
+      {h:"", get:function(r){
+        var box=el("div"); box.style.cssText="display:flex;gap:4px";
+        var pb=el("button","btn sm","Print");
+        pb.addEventListener("click", function(){ openMovementSlip("RS", r); });
+        box.appendChild(pb);
+        if(!r.voided){
+          var vb=el("button","btn sm","Void");
+          vb.addEventListener("click", async function(){
+            vb.disabled=true;
+            await voidReceiptRow(r);
+            toast((r.rsNo||"Receipt")+" voided.");
+            render();
+          });
+          box.appendChild(vb);
+        }
+        return box;
+      }}
+    ], rows, {empty:"No receiving slips yet. Use Receive items (IN) for a delivery that is not already a VRF."}));
+}
+
 /* ---- the store, yard side: what is on the shelf, no pesos ---- */
 function storeView(){
   var inv=inventory();
   var live=inv.filter(function(e){ return e.inQty>0||e.outQty>0; });
   var w=el("div");
-  w.appendChild(pageHead("Store","What is on the shelf",
-    "Built from the VRFs themselves — a line coded to AV is a receipt into the store, and a line whose supplier is MOTORPOOL INVENTORY is an issue out of it. Nothing extra to fill in."));
+  var head=pageHead("Store","What is on the shelf",
+    "A VRF line coded to AV is a receipt into the store. A line whose supplier is MOTORPOOL INVENTORY is an issue out of it. Receive items (IN) is for a delivery that is not already on a VRF. Each movement has a slip number.");
+  var headRow=el("div","row"); headRow.style.marginTop="var(--space-3)";
+  headRow.appendChild(receiveItemsButton());
+  head.appendChild(headRow);
+  w.appendChild(head);
   var g=el("div","grid"); g.style.gap="var(--space-5)";
   var short=live.filter(function(e){ return e.onHand<=0; });
   g.appendChild(stats([
@@ -13342,15 +13769,21 @@ function storeView(){
           return sp; }},
         {h:"Last in",get:function(e){return e.lastInISO||"—";}},
         {h:"Last out",get:function(e){return e.lastOutISO||"—";}},
+        {h:"Slip",get:function(e){
+          var last=(e.receipts&&e.receipts[e.receipts.length-1])||(e.issues&&e.issues[e.issues.length-1]);
+          var t=lineSlipLabel(last);
+          return t?el("span","mono", t):"—";
+        }},
         {h:"",get:function(e){
           if(e.neverReceived) return el("span","chip crit","never received");
           if(e.negative) return el("span","chip crit","negative");
           if(e.onHand<=0) return el("span","chip warn","none left");
           if(e.belowReorder) return el("span","chip warn","at reorder level");
           return el("span","chip ok","in stock"); }}
-      ],list,{empty:"Nothing matches."})));
+      ],list,{empty:"Nothing matches.", onRow:function(e){ openStockCard(e); }})));
   }
   q.addEventListener("input",draw); draw();
+  g.appendChild(recentReceiptsCard());
   w.appendChild(g);
   return w;
 }
@@ -13474,8 +13907,34 @@ function invView(){
   var inv=inventory(), tot=storeTotals();
   var months=inventoryInByMonth();
   var w=el("div");
-  w.appendChild(pageHead("Office · Inventory","The store, valued",
-    "Stock is valued at FIFO cost, oldest receipt first. Money spent buying into the store is its own ledger — it is not what the fleet cost to run, because the cost lands when the part is issued to a unit."));
+  var invHead=pageHead("Office · Inventory","The store, valued",
+    "Stock is valued at FIFO cost, oldest receipt first. Money spent buying into the store is its own ledger — it is not what the fleet cost to run, because the cost lands when the part is issued to a unit. Receive items (IN) records a delivery that is not already a VRF.");
+  var invTools=el("div","row"); invTools.style.marginTop="var(--space-3)";
+  invTools.appendChild(receiveItemsButton());
+  var invExp=el("button","btn","Export stock CSV");
+  invExp.addEventListener("click", function(){
+    var api=slipSeriesApi();
+    if(!api) return;
+    var rows=[];
+    inventory().forEach(function(e){
+      (e.receipts||[]).forEach(function(r){
+        rows.push({date:r.date, item:e.item, cat:e.cat, direction:"IN", qty:r.qty, unit:r.unit, price:r.price, total:r.total, slip:lineSlipLabel(r), reference:r.vrf||r.reference||"", supplier:r.supplier||""});
+      });
+      (e.issues||[]).forEach(function(r){
+        rows.push({date:r.date, item:e.item, cat:e.cat, direction:"OUT", qty:r.qty, unit:r.unit, price:r.price, total:r.total, slip:lineSlipLabel(r), reference:r.vrf||"", supplier:r.supplier||""});
+      });
+    });
+    (S.receipts||[]).forEach(function(r){
+      if(!r||!r.voided) return;
+      rows.push({date:r.date, item:r.item, cat:r.cat, direction:"IN", qty:r.qty, unit:r.unit, price:r.price, total:r.total, slip:lineSlipLabel(r), voided:true, reference:r.reference||"", supplier:r.supplier||""});
+    });
+    var blob=new Blob([api.stockCsv(rows)],{type:"text/csv"});
+    var a=document.createElement("a"); a.href=URL.createObjectURL(blob);
+    a.download="inventory-stock-"+iso()+".csv"; document.body.appendChild(a); a.click(); a.remove();
+  });
+  invTools.appendChild(invExp);
+  invHead.appendChild(invTools);
+  w.appendChild(invHead);
   var g=el("div","grid"); g.style.gap="var(--space-5)";
   g.appendChild(stats([
     ["Bought into stock", peso(tot.inValue), "all time"],
@@ -13553,8 +14012,14 @@ function invView(){
       {h:"Value on hand",num:true,get:function(e){
         return e.onHand>0?peso(e.onHandValue):"—"; }},
       {h:"Bought in",num:true,get:function(e){return peso(e.inValue);}},
-      {h:"Last in",get:function(e){return e.lastInISO||"—";}}
-    ],inv,{empty:"No stock movements found."})));
+      {h:"Last in",get:function(e){return e.lastInISO||"—";}},
+      {h:"Slip",get:function(e){
+        var last=(e.receipts&&e.receipts[e.receipts.length-1])||null;
+        var t=lineSlipLabel(last);
+        return t?el("span","mono", t):"—";
+      }}
+    ],inv,{empty:"No stock movements found.", onRow:function(e){ openStockCard(e); }})));
+  g.appendChild(recentReceiptsCard());
   w.appendChild(g);
   return w;
 }
@@ -13785,6 +14250,11 @@ function vrfLogView(){
           var slipLine=el("div","hint mono", slip.voided?("VOID · "+slip.text):slip.text);
           wrap.appendChild(slipLine);
         }
+        movementSlipTexts(v).forEach(function(info){
+          var mv=el("div","hint mono", info.voided?("VOID · "+info.text):info.text);
+          mv.setAttribute("data-movement-slip","1");
+          wrap.appendChild(mv);
+        });
         if(v.paperNote) wrap.appendChild(el("div","hint",v.paperNote));
         var srcHint=vrfSourceLabel(v);
         if(srcHint) wrap.appendChild(el("div","hint",srcHint));
@@ -13845,6 +14315,7 @@ function vrfLogView(){
         row.appendChild(pvb);
         row.appendChild(pb);
         appendWithdrawalSlipButton(row, v, true);
+        appendMovementSlipButtons(row, v, true);
         var link=vrfDrive(v);
         var db=el("a","btn sm",link?"Drive ↗":"Find in Drive ↗");
         db.href=link||driveSearchUrl(v.vrf);
@@ -13891,9 +14362,10 @@ function vrfLogView(){
     var expRow=el("div","row"); expRow.style.margin="0 0 var(--space-2)";
     var exp=el("button","btn sm","Export CSV");
     exp.addEventListener("click",function(){
-      var api=slipNumberApi();
+      var api=slipSeriesApi()||slipNumberApi();
       if(!api) return;
-      var blob=new Blob([api.logCsv(vrfLogVisible(list))],{type:"text/csv"});
+      var csvText=api.movementLogCsv?api.movementLogCsv(vrfLogVisible(list)):api.logCsv(vrfLogVisible(list));
+      var blob=new Blob([csvText],{type:"text/csv"});
       var a=document.createElement("a"); a.href=URL.createObjectURL(blob);
       a.download="vrf-log-"+iso()+".csv"; document.body.appendChild(a); a.click(); a.remove();
     });
@@ -15346,6 +15818,26 @@ function withdrawalSlipSubject(entry){
       }
       return n;
     })(),
+    iwsNo:(function(){
+      var n=entry.iwsNo||(reserve&&reserve.iwsNo)||"";
+      var i;
+      if(!n){ for(i=0;i<rows.length;i++) if(rows[i]&&rows[i].iwsNo){ n=rows[i].iwsNo; break; } }
+      return n;
+    })(),
+    rsNo:(function(){
+      var n=entry.rsNo||(reserve&&reserve.rsNo)||"";
+      var i;
+      if(!n){ for(i=0;i<rows.length;i++) if(rows[i]&&rows[i].rsNo){ n=rows[i].rsNo; break; } }
+      return n;
+    })(),
+    frsNo:(function(){
+      var n=entry.frsNo||(reserve&&reserve.frsNo)||"";
+      var i;
+      if(!n){ for(i=0;i<rows.length;i++) if(rows[i]&&rows[i].frsNo){ n=rows[i].frsNo; break; } }
+      return n;
+    })(),
+    receivedBy:entry.receivedBy||entry.requestedBy||(reserve&&reserve.requestedBy)||"",
+    reference:entry.reference||entry.vrf||entry.vrfNo||(reserve&&reserve.vrfNo)||"",
     rows:rows,
     works:entry.works||(reserve&&reserve.work?[reserve.work]:[]),
     meter:meter
@@ -17627,6 +18119,7 @@ function openVrf(entry,tab){
   });
   tabs.appendChild(prv);
   appendWithdrawalSlipButton(tabs, entry, false);
+  appendMovementSlipButtons(tabs, entry, false);
   if(String(entry.status||"")==="Requested"||String(entry.status||"")==="Draft"){
     var voidV=el("button","btn","Void");
     voidV.addEventListener("click",function(){
@@ -19963,6 +20456,22 @@ function fuelView(){
     table([
       {h:"Date",get:function(r){return r.date;}},
       {h:"VRF",get:function(r){return r.vrf;}},
+      {h:"Slip",get:function(r){
+        var hit=null;
+        try{ hit=vrfByNo(String(r.vrf||"").replace(/\D/g,"")||r.vrf); }catch(e){ hit=null; }
+        if(!hit) return r.frsNo?el("span","mono", r.frsNo):"—";
+        var bits=movementSlipTexts(hit).filter(function(info){ return info.series==="FRS"; });
+        if(!bits.length && hit.frsNo) bits=[{text:hit.frsNo, voided:false}];
+        if(!bits.length) return "—";
+        var box=el("div");
+        bits.forEach(function(info){
+          box.appendChild(el("div","mono", info.voided?("VOID · "+info.text):info.text));
+        });
+        var pb=el("button","btn sm","Fuel receiving slip");
+        pb.addEventListener("click", function(ev){ ev.stopPropagation(); openMovementSlip("FRS", hit); });
+        box.appendChild(pb);
+        return box;
+      }},
       {h:"Supplier",get:function(r){return r.supplier;}},
       {h:"Containers",num:true,get:function(r){return nnum(r.cont);}},
       {h:"Litres",num:true,get:function(r){return nnum(r.liters,2);}},
@@ -21296,6 +21805,10 @@ function fuelEconView(){
     table([
       {h:"Received",get:function(r){return r.date;}},
       {h:"VRF",get:function(r){return r.vrf||"—";}},
+      {h:"Slip",get:function(r){
+        if(r.frsNo) return el("span","mono", r.frsNo);
+        return "—";
+      }},
       {h:"Price / L",num:true,get:function(r){return "₱ "+r.rate.toFixed(2);}},
       {h:"Remaining",num:true,get:function(r){return nnum(r.left,2)+" L";}},
       {h:"Value left",num:true,get:function(r){return peso(r.left*r.rate);}},

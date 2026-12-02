@@ -22,6 +22,11 @@
  *
  * fifoConsume is the existing oldest-litres-first rule. Parts issues use
  * the same rule per item. Nothing in this file writes a record.
+ *
+ * A Receive items (IN) row is an extra store-in lot. foldReceipts adds it
+ * beside the VRF lines. A receipt whose reference is a VRF that already
+ * has a store-in line for the same item is not added again. A voided
+ * receipt is left out, which reverses it. Fuel drum maths are unchanged.
  */
 (function (root, factory) {
   var api = factory();
@@ -288,6 +293,7 @@
       if (partial.ledgerTotal > 0) lot.ledgerTotal = partial.ledgerTotal;
       if (partial.date && (!lot.date || dateKey(partial.date) < dateKey(lot.date))) lot.date = partial.date;
       if (partial.source && !lot.source) lot.source = partial.source;
+      if (partial.frsNo && !lot.frsNo) lot.frsNo = partial.frsNo;
       if (!(partial.liters > 0)) return lot;
       lot.value += partial.liters * (partial.rate || 0);
       lot.liters += partial.liters;
@@ -339,7 +345,7 @@
         addLot(id, {
           vrf: line.vrf, date: line.date, liters: litres, rate: lotRate(line, litres),
           source: "ledger", seenLedger: true, supplier: line.supplier || "",
-          ledgerTotal: num(line.total) || 0
+          ledgerTotal: num(line.total) || 0, frsNo: line.frsNo || ""
         });
       } else if (role === "drum-out") {
         /* Approved reserve litres come off at approval. Liquidation does not
@@ -446,7 +452,7 @@
       .sort(function (a, b) { return dateKey(a.date) < dateKey(b.date) ? -1 : dateKey(a.date) > dateKey(b.date) ? 1 : 0; })
       .map(function (p) {
         var rate = p.pricePerL || p.rate || ((p.total && p.liters) ? p.total / p.liters : 0) || 0;
-        return { date: p.date, left: p.liters, rate: rate, vrf: p.vrf, liters: p.liters, source: p.source || "" };
+        return { date: p.date, left: p.liters, rate: rate, vrf: p.vrf, liters: p.liters, source: p.source || "", frsNo: p.frsNo || "" };
       });
     var draws = (drawsIn || []).slice().filter(function (w) { return w && w.liters > 0; })
       .sort(function (a, b) { return dateKey(a.date) < dateKey(b.date) ? -1 : dateKey(a.date) > dateKey(b.date) ? 1 : 0; });
@@ -591,6 +597,69 @@
     return quote;
   }
 
+  function receiptVoid(row) {
+    if (!row) return true;
+    if (row.voided) return true;
+    var s = String(row.status || row.vstatus || "").trim().toLowerCase();
+    return s === "void" || s === "voided" || s === "cancelled" || s === "canceled" || s === "not bought";
+  }
+  function receiptItemKey(row, keyFn) {
+    if (keyFn) return keyFn(row);
+    return upper(row && row.cat) + "|" + upper(row && row.item);
+  }
+  /**
+   * Manual receipts become store-in lines. A receipt that repeats a VRF
+   * store-in for the same item is omitted, so the VRF lot is the only one
+   * that counts. A voided receipt is omitted, which takes it back out.
+   */
+  function foldReceipts(lines, receipts, keyFn) {
+    var covered = {};
+    var rsCovered = {};
+    (lines || []).forEach(function (line) {
+      if (!line || closedLine(line) || receiptVoid(line)) return;
+      if (lineRole(line) !== "store-in") return;
+      var id = digits(line.vrf || line.reference);
+      if (id) covered[id + "|" + receiptItemKey(line, keyFn)] = line;
+      var rs = String(line.rsNo || "").trim().toUpperCase();
+      if (rs) rsCovered[rs] = line;
+    });
+    var extra = [];
+    (receipts || []).forEach(function (rec) {
+      if (!rec || receiptVoid(rec)) return;
+      var ref = digits(rec.reference || rec.vrf);
+      var key = receiptItemKey(rec, keyFn);
+      if (ref && covered[ref + "|" + key]) return;
+      var rs = String(rec.rsNo || "").trim().toUpperCase();
+      if (rs && rsCovered[rs]) return;
+      var qty = num(rec.qty) || 0;
+      var price = num(rec.price) || 0;
+      var total = num(rec.total);
+      if (total == null) total = qty * price;
+      extra.push({
+        id: rec.id || "",
+        date: rec.date || "",
+        vrf: ref || String(rec.reference || ""),
+        reference: rec.reference || "",
+        veh: "AV",
+        work: "STOCK",
+        cat: rec.cat || "",
+        item: rec.item || "",
+        qty: qty,
+        unit: rec.unit || "",
+        price: price,
+        total: total,
+        supplier: rec.supplier || "",
+        vstatus: "Received",
+        status: "Received",
+        rsNo: rec.rsNo || "",
+        source: "receipt",
+        notes: rec.notes || "",
+        receivedBy: rec.receivedBy || ""
+      });
+    });
+    return (lines || []).concat(extra);
+  }
+
   function inventorySummary(lines, keyFn) {
     var groups = {};
     (lines || []).forEach(function (row) {
@@ -641,6 +710,8 @@
     blended: blended,
     valueRemaining: valueRemaining,
     quoteStore: quoteStore,
-    inventorySummary: inventorySummary
+    inventorySummary: inventorySummary,
+    foldReceipts: foldReceipts,
+    receiptVoid: receiptVoid
   };
 });

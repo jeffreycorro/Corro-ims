@@ -20,6 +20,7 @@ const {
   setDoc,
   setDocIfUpdatedAt,
   allocWsNo,
+  allocSlipNo,
   slipPriors,
 } = require("../lib/supabase");
 const { applyClientMerge } = require("../lib/doc-merge");
@@ -161,6 +162,7 @@ exports.handler = async (event) => {
            motorpool_approve_vrf is not installed. */
         const slipIo = {
           allocWsRpc: allocWsNo,
+          allocSlipRpc: allocSlipNo,
           slipPriors: slipPriors,
           async getRecord(collection, id) {
             const row = await getDoc(collection, id);
@@ -174,31 +176,47 @@ exports.handler = async (event) => {
             return setDoc(collection, id, data);
           },
         };
+        if (spec.kind === "receipt") {
+          const result = await applyClientMerge(spec, slipIo);
+          return json(200, Object.assign({ ok: true }, result || {}, tz));
+        }
         const wsNo = await assignSlipOnSpec(spec, slipIo);
+        const slipFields = {
+          wsNo: wsNo || "",
+          iwsNo: (spec.reserve && spec.reserve.iwsNo) || "",
+          rsNo: (spec.reserve && spec.reserve.rsNo) || "",
+          frsNo: (spec.reserve && spec.reserve.frsNo) || "",
+        };
         if (spec.kind === "ledger") {
           const result = await saveLedgerVrf(spec);
-          return json(200, Object.assign({ ok: true, wsNo: wsNo || "" }, result || {}, tz));
+          return json(200, Object.assign({ ok: true }, slipFields, result || {}, tz));
         }
         if (spec.kind === "reserve") {
           const result = await putReserveRecord(spec);
           if (!result || result.reserveNo == null || String(result.reserveNo) === "") {
             return json(409, { error: "Reserve number is required", code: "vrf_mismatch" });
           }
-          return json(200, Object.assign({ ok: true, wsNo: wsNo || "" }, result, tz));
+          return json(200, Object.assign({ ok: true }, slipFields, result, tz));
         }
         try {
           const result = await issueRecord(spec, spec.build || body.build || "");
-          /* motorpool_issue_record's allow-list does not copy wsNo onto the
-             reserve. The ledger rows already carry it. Put it on the reserve
-             without touching the other fields. */
-          if (wsNo && spec.reserve && spec.reserve.no != null && String(spec.reserve.no) !== "") {
+          /* motorpool_issue_record's allow-list does not copy slip numbers onto
+             the reserve. The ledger rows already carry them. Put them on the
+             reserve without touching the other fields. */
+          if (spec.reserve && spec.reserve.no != null && String(spec.reserve.no) !== "" &&
+              (slipFields.wsNo || slipFields.iwsNo || slipFields.rsNo || slipFields.frsNo)) {
+            const patch = { no: spec.reserve.no };
+            if (slipFields.wsNo) patch.wsNo = slipFields.wsNo;
+            if (slipFields.iwsNo) patch.iwsNo = slipFields.iwsNo;
+            if (slipFields.rsNo) patch.rsNo = slipFields.rsNo;
+            if (slipFields.frsNo) patch.frsNo = slipFields.frsNo;
             try {
-              await putReserveRecord({ reserve: { no: spec.reserve.no, wsNo: wsNo }, year: spec.year });
+              await putReserveRecord({ reserve: patch, year: spec.year });
             } catch (stampErr) {
-              /* The number is on the ledger rows and in this response. */
+              /* The numbers are on the ledger rows and in this response. */
             }
           }
-          return json(200, Object.assign({ ok: true, wsNo: wsNo || "" }, result || {}, tz));
+          return json(200, Object.assign({ ok: true }, slipFields, result || {}, tz));
         } catch (err) {
           if (isReloadPage(err)) {
             return json(409, { error: "Reload the page", code: "stale_client" });
@@ -226,6 +244,7 @@ exports.handler = async (event) => {
           return acquireLock(collection, id, holder, 15);
         },
         allocWsRpc: allocWsNo,
+        allocSlipRpc: allocSlipNo,
         slipPriors: slipPriors,
       };
       const result = await applyClientMerge(spec, io);

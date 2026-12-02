@@ -64,8 +64,8 @@ function loadPrintFns() {
 describe("printed VRF photos are embedded images", () => {
   const api = loadPrintFns();
 
-  it("is build 2026-12-02 c", () => {
-    assert.match(html, /var BUILD = "2026-12-02 c"/);
+  it("is build 2026-12-02 d", () => {
+    assert.match(html, /var BUILD = "2026-12-02 d"/);
   });
 
   it("treats a photo function URL as not printable and a data URL as the picture", () => {

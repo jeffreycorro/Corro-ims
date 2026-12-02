@@ -734,6 +734,20 @@ async function allocWsNo(count) {
   }
 }
 
+async function allocSlipNo(series, count) {
+  const n = Number(count) > 0 ? Math.floor(Number(count)) : 1;
+  try {
+    return await rest({
+      method: "POST",
+      path: "/rest/v1/rpc/motorpool_alloc_slip_no",
+      body: { p_series: String(series || ""), p_count: n },
+    });
+  } catch (err) {
+    if (isMissingRpc(err)) err.code = "missing_rpc";
+    throw err;
+  }
+}
+
 /**
  * The reserve document and the ledger lines for one VRF, used to decide
  * whether a fuel-reserve approval still needs a slip number. A number
@@ -845,6 +859,15 @@ async function saveLedgerVrf(spec) {
     have.forEach((row) => { if (row) row.wsNo = keptWs; });
     incoming.forEach((row) => { if (row) row.wsNo = keptWs; });
   }
+  ["iwsNo", "rsNo", "frsNo"].forEach((field) => {
+    let kept = "";
+    have.forEach((row) => {
+      if (!kept && row && row[field]) kept = String(row[field]);
+    });
+    if (!kept) return;
+    have.forEach((row) => { if (row) row[field] = kept; });
+    incoming.forEach((row) => { if (row) row[field] = kept; });
+  });
   const rows = mode === "append" ? have.concat(incoming) : incoming.slice();
   const reserveNo =
     (incoming[0] && incoming[0].reserve) || (existing && existing.reserve_no) || null;
@@ -1240,6 +1263,7 @@ async function getProfile(userId, accessToken) {
 module.exports = {
   acquireLock,
   allocWsNo,
+  allocSlipNo,
   bumpRev,
   guardRecordWrite,
   anonKey,
