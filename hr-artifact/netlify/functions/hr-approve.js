@@ -13,6 +13,8 @@ exports.config = {
     "public/separated-roster.json",
     "netlify/lib/fonts/DejaVuSans-subset.ttf",
     "netlify/lib/fonts/DejaVuSans-Bold-subset.ttf",
+    "node_modules/@sparticuz/chromium/**",
+    "node_modules/puppeteer-core/**",
   ],
 };
 
