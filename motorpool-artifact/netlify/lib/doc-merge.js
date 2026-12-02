@@ -9,6 +9,8 @@
  */
 
 const { commitIssue, mergeReserveDetailed } = require("./vrf-issue");
+const slipNo = require("../../public/ws-number");
+const { allocNext } = require("./ws-number");
 
 function mergeError(code, message) {
   const err = new Error(message);
@@ -264,6 +266,9 @@ async function mergeLedgerDoc(spec, io) {
   return withRetry(async (attempt, limit) => {
     const rec = await io.getRecord("ledger", month);
     const before = rowsOf(rec);
+    const priorMine = before.filter((row) => row && String(row.vrf) === vrf);
+    const keptWs = slipNo.readWsNo({ rows: priorMine });
+    if (keptWs) slipNo.applyWs(null, spec.rows || [], keptWs);
     const rows = mergeLedgerRows(before, vrf, spec.rows || [], mode);
     assertSiblingVrfsKept(before, rows, vrf);
     await casWrite(io, "ledger", month, { month, rows }, rec && rec.updated_at, attempt, limit);
@@ -314,6 +319,26 @@ async function mergeBundle(spec, io) {
     ]);
     const ledgerBefore = rowsOf(monthRec);
     const reserveBefore = rowsOf(yearRec);
+    const priorReserve = reserveBefore.find((row) => row && String(row.no) === String(spec.reserve && spec.reserve.no));
+    const priorMine = ledgerBefore.filter((row) => row && String(row.vrf) === vrf);
+    const priorWs = slipNo.readWsNo(priorReserve, { rows: priorMine });
+    if (priorWs) {
+      slipNo.applyWs(spec.reserve, spec.rows || [], priorWs);
+    } else if (!slipNo.readWsNo(spec.reserve, { rows: spec.rows || [] })) {
+      const plan = slipNo.planSlip({
+        hold: spec.reserve,
+        rows: spec.rows || [],
+        prior: priorReserve || null,
+        priorRows: priorMine,
+        assign: true,
+      });
+      if (plan.allocate) {
+        const fresh = await allocNext(io);
+        slipNo.applyWs(spec.reserve, spec.rows || [], fresh);
+      } else if (plan.wsNo) {
+        slipNo.applyWs(spec.reserve, spec.rows || [], plan.wsNo);
+      }
+    }
     const detailed = mergeReserveDetailed(reserveBefore, thaw(spec.reserve), {
       at: spec.at,
       blocked: { "6033": true },
@@ -339,6 +364,7 @@ async function mergeBundle(spec, io) {
       ok: true,
       kind: "bundle",
       vrf: vrfNo,
+      wsNo: slipNo.readWsNo(detailed.saved, spec.reserve, { rows: ledgerIncoming }) || "",
       reserveNo: detailed.saved && detailed.saved.no != null ? String(detailed.saved.no) : String(spec.reserve.no),
       attempts: attempt + 1,
       wrote: (spec.rows || []).length,

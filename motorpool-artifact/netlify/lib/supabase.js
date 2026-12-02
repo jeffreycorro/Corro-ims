@@ -6,6 +6,7 @@ const saveGuard = require("../../public/vrf-save-guard");
 const { guardRecordWrite: guardLiquidationWrite } = require("./liquidation-guard");
 const { assertPhotoBatch, photoDataQuery } = require("../../public/photo-batch");
 const { fitPhotoPayload } = require("./photo-fit");
+const slipNo = require("../../public/ws-number");
 
 function supabaseUrl() {
   return (
@@ -719,6 +720,44 @@ async function readApproveSlice(key) {
   };
 }
 
+async function allocWsNo(count) {
+  const n = Number(count) > 0 ? Math.floor(Number(count)) : 1;
+  try {
+    return await rest({
+      method: "POST",
+      path: "/rest/v1/rpc/motorpool_alloc_ws_no",
+      body: { p_count: n },
+    });
+  } catch (err) {
+    if (isMissingRpc(err)) err.code = "missing_rpc";
+    throw err;
+  }
+}
+
+/**
+ * The reserve document and the ledger lines for one VRF, used to decide
+ * whether a fuel-reserve approval still needs a slip number. A number
+ * already stored here is kept.
+ */
+async function slipPriors(reserveNo, vrf) {
+  const out = { reserve: null, rows: [] };
+  const no = String(reserveNo || "").trim();
+  const num = String(vrf || "").trim();
+  try {
+    if (no) {
+      const rec = await readRecord("reserve:" + no);
+      if (rec && rec.data) out.reserve = rec.data;
+    }
+    if (num) {
+      const led = await readRecord("ledger:" + num);
+      if (led && led.data && Array.isArray(led.data.rows)) out.rows = led.data.rows.slice();
+    }
+  } catch (err) {
+    if (!isMissingRelation(err)) throw err;
+  }
+  return out;
+}
+
 async function approveVrfRecord(spec) {
   try {
     return await rest({
@@ -801,6 +840,11 @@ async function saveLedgerVrf(spec) {
     return { ok: true, kind: "ledger", vrf, store: "records", wrote: true };
   }
   const have = existing && existing.data && Array.isArray(existing.data.rows) ? existing.data.rows : [];
+  const keptWs = slipNo.readWsNo({ rows: have });
+  if (keptWs) {
+    have.forEach((row) => { if (row) row.wsNo = keptWs; });
+    incoming.forEach((row) => { if (row) row.wsNo = keptWs; });
+  }
   const rows = mode === "append" ? have.concat(incoming) : incoming.slice();
   const reserveNo =
     (incoming[0] && incoming[0].reserve) || (existing && existing.reserve_no) || null;
@@ -1195,6 +1239,7 @@ async function getProfile(userId, accessToken) {
 
 module.exports = {
   acquireLock,
+  allocWsNo,
   bumpRev,
   guardRecordWrite,
   anonKey,
@@ -1232,6 +1277,7 @@ module.exports = {
   serviceRole,
   setDoc,
   setDocIfUpdatedAt,
+  slipPriors,
   slimDocData,
   supabaseUrl,
   verifySupabaseJwt,

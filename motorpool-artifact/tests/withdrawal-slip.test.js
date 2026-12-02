@@ -66,8 +66,9 @@ describe("fuel-reserve withdrawal slip", () => {
     assert.match(doc, /CORRO CONST\. DEVELOPMENT AND TRADE CORPORATION/);
     assert.match(doc, /15 1st St\., La Guardia, Lahug, Cebu City/);
     assert.match(doc, /Fuel reserve<br>withdrawal slip/);
-    assert.match(doc, /VRF No\./);
-    assert.match(doc, />9001</);
+    assert.match(doc, /Withdrawal Slip No\./);
+    assert.match(doc, /No slip no\./);
+    assert.match(doc, /VRF 9001/);
     assert.match(doc, /Fixture Driver/);
     assert.match(doc, /Fixture Project/);
     assert.match(doc, /Fuel gauge before fill/);
@@ -99,12 +100,16 @@ describe("fuel-reserve withdrawal slip", () => {
     assert.equal(signed.approvedSig, SIG);
   });
 
-  it("refuses a pending, cancelled, or not-bought VRF and allows an approved one", () => {
+  it("refuses a pending or rejected VRF, and a voided one prints as VOID", () => {
     assert.equal(slip.mayPrintSlip(fixture({ status: "Requested" })).ok, false);
     assert.equal(slip.mayPrintSlip(fixture({ status: "Requested" })).message, slip.BLOCKED);
     assert.equal(slip.mayPrintSlip(fixture({ status: "Draft", unnumbered: true, vrf: "— not yet posted —" })).ok, false);
-    assert.equal(slip.mayPrintSlip(fixture({ status: "Cancelled", approvedAt: "2026-12-01" })).ok, false);
-    assert.equal(slip.mayPrintSlip(fixture({ status: "Not bought" })).ok, false);
+    const cancelled = slip.mayPrintSlip(fixture({ status: "Cancelled", wsNo: "WS-0003" }));
+    assert.equal(cancelled.ok, true);
+    assert.equal(cancelled.voided, true);
+    const notBought = slip.mayPrintSlip(fixture({ status: "Not bought", wsNo: "WS-0003" }));
+    assert.equal(notBought.ok, true);
+    assert.equal(notBought.voided, true);
     assert.equal(slip.mayPrintSlip(fixture({ status: "Rejected" })).ok, false);
     assert.equal(slip.mayPrintSlip(fixture({ status: "Approved" })).ok, true);
     assert.equal(slip.mayPrintSlip(fixture({ status: "Open" })).ok, true);
@@ -126,8 +131,8 @@ describe("withdrawal slip — page wiring", () => {
     assert.equal(checked.status, 0, checked.stderr || "node --check failed");
   });
 
-  it("is build 2026-12-02 b and leaves the VRF print gates alone", () => {
-    assert.match(html, /var BUILD = "2026-12-02 b"/);
+  it("is build 2026-12-02 c and leaves the VRF print gates alone", () => {
+    assert.match(html, /var BUILD = "2026-12-02 c"/);
     assert.match(html, /<script src="\/withdrawal-slip\.js"><\/script>/);
     assert.match(html, /return api\.mayPrint\(view\)/);
     assert.match(html, /var VARIANCE_PRINT_MAX=0\.50/);

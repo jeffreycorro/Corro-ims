@@ -138,6 +138,8 @@ Success (`200`):
 
 `ledgerLines` is how many ledger lines that VRF has after the call. `status` is the ledger line status (`Open` on a new post). `healed: true` means the reserve was already Approved and the missing lines were created. `already: true` means the lines were already there.
 
+A **FUEL RESERVE** VRF also gets a withdrawal slip number, `wsNo`, such as `WS-0005`. The server assigns it when the VRF is approved (this API, the Office Approve button, and any other caller of the same approval). The number is stored on the reserve and on each ledger row. A later cancel, Not bought, or void keeps it. An approval that is already done, including a heal of a VRF approved before slip numbers existed, does not receive one. Those show **No slip no.** until the backfill script is run. The response includes `wsNo` when the VRF has one.
+
 ## Errors
 
 | Status | `code` | When |

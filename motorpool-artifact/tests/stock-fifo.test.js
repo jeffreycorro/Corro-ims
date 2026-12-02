@@ -203,9 +203,9 @@ describe("parts store FIFO", () => {
 });
 
 describe("the page wires the stock rule", () => {
-  it("is build 2026-12-02 b, locks fuel to liters, and auto-prices a reserve draw", () => {
+  it("is build 2026-12-02 c, locks fuel to liters, and auto-prices a reserve draw", () => {
     assert.match(html, /<script src="\/stock-fifo\.js"><\/script>/);
-    assert.match(html, /var BUILD = "2026-12-02 b"/);
+    assert.match(html, /var BUILD = "2026-12-02 c"/);
     assert.match(html, /function fifo\(\)/);
     assert.match(html, /function applyDraftStockPrices/);
     assert.match(html, /data-stock-price/);
