@@ -50,8 +50,8 @@ function loadPage() {
 }
 
 describe("fuel lines on the VRF form", () => {
-  it("is build 2026-12-01 a", () => {
-    assert.match(html, /var BUILD = "2026-12-01 a"/);
+  it("is build 2026-12-02 a", () => {
+    assert.match(html, /var BUILD = "2026-12-02 a"/);
   });
 
   it("still starts a new line at pc", () => {

@@ -6,8 +6,13 @@
  * The stock card is driven by VRF ledger lines. fuel/purchases and
  * fuel/withdrawals stopped being written on 4 Sep 2026, so a new VRF never
  * moved those lists. Lots are AV fuel lines and real drum deliveries
- * (FUEL-BULK). Draws are FUEL RESERVE / FUEL-RES lines. A station fill
- * (FUEL-STN) is a cash purchase and is neither a lot nor a draw.
+ * (FUEL-BULK). Draws are FUEL RESERVE / FUEL-RES lines, one per ledger
+ * row. An approved reserve withdrawal comes off the drums when the VRF
+ * is approved. Liquidation does not take those litres off a second time.
+ * If the liquidated litres differ, that figure is the one that counts.
+ * Two fills that share a VRF number both count. The same row id stored
+ * twice counts once. A cancelled or not-bought VRF releases its litres.
+ * A station fill (FUEL-STN) is a cash purchase and is neither a lot nor a draw.
  *
  * Purchases and withdrawals are still read, but only for a VRF that has no
  * ledger line of that kind. A delivery that is already on the ledger is not
@@ -66,6 +71,26 @@
     var s = String(x.vstatus || "").trim().toLowerCase();
     if (x.vstatus != null && s === "") return true;            // old workbook line: no status = settled
     return s === "closed" || s === "liquidated";
+  }
+  function statusKey(x) {
+    if (!x) return "";
+    if (x.vstatus != null && String(x.vstatus).trim() !== "") return String(x.vstatus).trim().toLowerCase();
+    return String(x.status || "").trim().toLowerCase();
+  }
+  /* Approved litres leave the drums at approval. A settled line is the
+     liquidated figure. Cancelled and Not bought are closedLine and do not count. */
+  function drawSettled(x) {
+    if (!x) return false;
+    if (drawLiquidated(x)) return true;
+    var s = statusKey(x);
+    return s === "closed" || s === "liquidated" || s === "variance pending";
+  }
+  function drawCounts(x) {
+    if (!x || closedLine(x)) return false;
+    if (drawLiquidated(x)) return true;
+    var s = statusKey(x);
+    return s === "approved" || s === "open" || s === "flagged" || s === "posted" ||
+      s === "legacy" || s === "variance pending" || s === "closed" || s === "liquidated";
   }
   function liveReserve(reserve) {
     var s = String(reserve && reserve.status || "").trim().toLowerCase();
@@ -218,12 +243,35 @@
     var lotMap = {};
     var draws = [];
     var drawMap = {};
+    var liveVrf = {};
+    var deadVrf = {};
 
     function lotId(vrf, date) {
       return digits(vrf) || ("d-" + dateKey(date));
     }
     function drawId(vrf, date, veh) {
       return digits(vrf) || ("w-" + dateKey(date) + "-" + upper(veh));
+    }
+    /* Two fills can share a VRF number. They are different rows. A true
+       duplicate is the same row id stored twice (the approved copy and the
+       liquidated copy). Collapsing by VRF number drops the second fill. */
+    function explicitRowId(line) {
+      if (!line) return "";
+      var fields = ["id", "rowId", "lineId", "lineKey"];
+      var i;
+      for (i = 0; i < fields.length; i++) {
+        var v = line[fields[i]];
+        if (v != null && String(v).trim() !== "") return String(v).trim();
+      }
+      return "";
+    }
+    function ledgerDrawKey(line, index) {
+      var row = explicitRowId(line);
+      if (row) return "row:" + row;
+      return "line:" + index;
+    }
+    function vrfKey(vrf, date, veh) {
+      return digits(vrf) || drawId(vrf, date, veh);
     }
     function addLot(id, partial) {
       if (!lotMap[id]) {
@@ -253,7 +301,7 @@
         drawMap[id] = {
           id: id, vrf: partial.vrf || "", date: partial.date || "",
           liters: 0, vehicle: partial.vehicle || "", source: partial.source || "",
-          fromLedger: false, reserve: partial.reserve || ""
+          fromLedger: false, reserve: partial.reserve || "", settled: false
         };
         draws.push(drawMap[id]);
       }
@@ -261,16 +309,30 @@
       if (partial.fromLedger) draw.fromLedger = true;
       if (partial.date && (!draw.date || dateKey(partial.date) < dateKey(draw.date))) draw.date = partial.date;
       if (!(partial.liters > 0)) return draw;
-      /* The same VRF is sometimes stored twice (an open hold and the closed line).
-         A second line with a different litre amount is a real extra line. */
-      if (partial.fromLedger && draw.fromLedger && Math.abs(draw.liters - partial.liters) < 0.05) return draw;
+      /* This key is one row. A repeated row id does not add litres again.
+         When the liquidated copy disagrees with the approved copy, the
+         liquidated litres replace it. */
+      if (partial.fromLedger && draw.fromLedger && draw.liters > 0) {
+        if (partial.settled && !draw.settled) {
+          draw.liters = partial.liters;
+          draw.settled = true;
+          return draw;
+        }
+        if (partial.settled) draw.settled = true;
+        return draw;
+      }
       draw.liters += partial.liters;
+      if (partial.settled) draw.settled = true;
       return draw;
     }
 
-    (src.lines || []).forEach(function (line) {
-      if (!line || closedLine(line)) return;
+    (src.lines || []).forEach(function (line, index) {
+      if (!line) return;
       var role = lineRole(line);
+      if (closedLine(line)) {
+        if (role === "drum-out") deadVrf[vrfKey(line.vrf, line.date, line.veh)] = true;
+        return;
+      }
       var id = lotId(line.vrf, line.date);
       if (role === "drum-in") {
         var litres = fuelLineLitres(line, "drum-in");
@@ -280,22 +342,29 @@
           ledgerTotal: num(line.total) || 0
         });
       } else if (role === "drum-out") {
-        /* A VRF drawn on the reserve comes off the drums only once it is liquidated — with its proof (Jeffrey,
-           2026-11-28: "fuel reserve only deducts from actual if theres proof so similar to liquidated"). Old workbook
-           lines with no status count as before; a dispense recorded on the Fuel screen counts through its withdrawal. */
-        if (!drawLiquidated(line)) return;
+        /* Approved reserve litres come off at approval. Liquidation does not
+           take them off again. Old workbook lines with no status still count.
+           A Fuel-screen withdrawal counts only when this VRF is not already here. */
+        if (!drawCounts(line)) return;
         var outL = fuelLineLitres(line, "drum-out");
-        addDraw(drawId(line.vrf, line.date, line.veh), {
+        addDraw(ledgerDrawKey(line, index), {
           vrf: line.vrf, date: line.date, liters: outL, vehicle: line.veh || "",
-          source: "ledger", fromLedger: true, reserve: line.reserve || ""
+          source: "ledger", fromLedger: true, reserve: line.reserve || "",
+          settled: drawSettled(line)
         });
+        liveVrf[vrfKey(line.vrf, line.date, line.veh)] = true;
       }
     });
 
     (src.reserves || []).forEach(function (reserve) {
-      if (!reserve || !liveReserve(reserve) || closedLine(reserve)) return;
+      if (!reserve) return;
       var role = reserveRole(reserve);
       var vrf = reserve.vrfNo || reserve.vrf || "";
+      if (closedLine(reserve)) {
+        if (role === "drum-out") deadVrf[vrfKey(vrf, reserve.date, reserve.veh)] = true;
+        return;
+      }
+      if (!liveReserve(reserve)) return;
       if (role === "drum-in") {
         var id = lotId(vrf, reserve.date);
         if (lotMap[id] && lotMap[id].seenLedger) return;
@@ -311,13 +380,22 @@
           source: "reserve", seenLedger: false
         });
       } else if (role === "drum-out") {
-        if (!drawLiquidated(reserve)) return;   /* a request or an unliquidated approval takes nothing off the drums */
-        var did = drawId(vrf, reserve.date, reserve.veh);
-        if (drawMap[did] && drawMap[did].fromLedger && drawMap[did].liters > 0) return;
+        if (!drawCounts(reserve)) return;   /* a request takes nothing off the drums */
+        var did = vrfKey(vrf, reserve.date, reserve.veh);
+        /* Ledger rows already hold this VRF, one draw per row id. */
+        if (liveVrf[did]) return;
         var outL = fuelLineLitres(reserve, "drum-out");
+        if (!(outL > 0) && reserve.draftLines) {
+          (reserve.draftLines || []).forEach(function (line) {
+            if (!line || closedLine(line)) return;
+            if (lineRole(line, reserve) !== "drum-out") return;
+            outL += fuelLineLitres(line, "drum-out");
+          });
+        }
         addDraw(did, {
-          vrf: vrf, date: reserve.date, liters: drawMap[did] && drawMap[did].liters > 0 ? 0 : outL,
-          vehicle: reserve.veh || "", source: "reserve", fromLedger: false, reserve: reserve.no || ""
+          vrf: vrf, date: reserve.date, liters: outL,
+          vehicle: reserve.veh || "", source: "reserve", fromLedger: false,
+          reserve: reserve.no || "", settled: drawSettled(reserve)
         });
       }
     });
@@ -340,6 +418,9 @@
     (src.withdrawals || []).forEach(function (row) {
       if (!row) return;
       var id = drawId(row.vrf, row.date, row.vehicle || row.veh);
+      var vkey = vrfKey(row.vrf, row.date, row.vehicle || row.veh);
+      if (liveVrf[vkey]) return;
+      if (deadVrf[vkey]) return;
       if (drawMap[id] && drawMap[id].liters > 0) return;
       var litres = num(row.liters);
       if (litres == null) litres = num(row.litres);

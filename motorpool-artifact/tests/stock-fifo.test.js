@@ -144,10 +144,29 @@ describe("delivery lots from the ledger", () => {
   });
 
   it("does not count the same draw twice when the VRF was stored twice", () => {
-    const line = { date: "2026-10-10", vrf: "6156", veh: "DT-05", cat: "Fuel — Diesel", work: "FUEL-RES", qty: 40, unit: "liters", price: 95.1, total: 3804, supplier: "FUEL RESERVE" };
+    const line = { id: "6156-1", date: "2026-10-10", vrf: "6156", veh: "DT-05", cat: "Fuel — Diesel", work: "FUEL-RES", qty: 40, unit: "liters", price: 95.1, total: 3804, supplier: "FUEL RESERVE" };
     const mov = stock.fuelMovements({ lines: [Object.assign({ vstatus: "Open" }, line), Object.assign({ vstatus: "Closed" }, line)] });
     assert.equal(mov.draws.length, 1);
     assert.equal(mov.draws[0].liters, 40);
+  });
+
+  it("counts both reserve rows when they share one VRF number", () => {
+    const fill = function (id) {
+      return {
+        id: id, date: "2026-08-01", vrf: "5587", veh: "DT-05", cat: "Fuel — Diesel",
+        work: "FUEL-RES", supplier: "FUEL RESERVE", qty: 40, liters: 40, unit: "liters",
+        price: 60, total: 2400, vstatus: "Closed"
+      };
+    };
+    const delivery = { date: "2026-07-01", vrf: "5000", veh: "AV", cat: "Fuel — Diesel", work: "FUEL-BULK", qty: 400, liters: 400, unit: "liters", price: 60, total: 24000, vstatus: "Closed" };
+    const mov = stock.fuelMovements({ lines: [delivery, fill("5587-a"), fill("5587-b")] });
+    assert.equal(mov.draws.length, 2);
+    assert.equal(mov.draws.reduce(function (sum, row) { return sum + row.liters; }, 0), 80);
+    const book = stock.fifoConsume(mov.lots, mov.draws);
+    assert.equal(book.onHand, 320);
+    const again = stock.fuelMovements({ lines: [delivery, fill("5587-a"), Object.assign(fill("5587-a"), { vstatus: "Open" })] });
+    assert.equal(again.draws.length, 1);
+    assert.equal(again.draws[0].liters, 40);
   });
 });
 
@@ -184,9 +203,9 @@ describe("parts store FIFO", () => {
 });
 
 describe("the page wires the stock rule", () => {
-  it("is build 2026-12-01 a, locks fuel to liters, and auto-prices a reserve draw", () => {
+  it("is build 2026-12-02 a, locks fuel to liters, and auto-prices a reserve draw", () => {
     assert.match(html, /<script src="\/stock-fifo\.js"><\/script>/);
-    assert.match(html, /var BUILD = "2026-12-01 a"/);
+    assert.match(html, /var BUILD = "2026-12-02 a"/);
     assert.match(html, /function fifo\(\)/);
     assert.match(html, /function applyDraftStockPrices/);
     assert.match(html, /data-stock-price/);

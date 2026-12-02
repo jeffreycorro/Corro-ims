@@ -249,7 +249,7 @@ describe("New VRF opens", () => {
     );
     await waitFor(() => /PSRF 9001 approved/.test(document.body.textContent || ""), "settle did not report the site update", errors, window);
     assert.deepEqual(errors, [], "page errors from held/settle:\n" + errors.join("\n"));
-    assert.equal(window.BUILD, "2026-12-01 a");
+    assert.equal(window.BUILD, "2026-12-02 a");
   });
 
   it("still shows the VRF form when the site card throws", async (t) => {

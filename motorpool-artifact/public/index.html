@@ -1,4 +1,4 @@
-<!doctype html><html><head><script src="/claude-shim.js"></script><link rel="manifest" href="/manifest.json"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/favicon.svg"><link rel="stylesheet" href="/pwa.css"><script src="/pwa.js"></script><script src="/vrf-report.js"></script><script src="/fuel-audit.js"></script><script src="/stock-fifo.js"></script><script src="/voucher-no.js"></script><script src="/vrf-save-guard.js"></script><script src="/vrf-cancel.js"></script><script src="/vrf-liquidation.js"></script><script src="/requesters.js"></script><script src="/photo-batch.js"></script><script src="/approvers.js"></script><script src="/site-vrf.js"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><title>Corcondev Motorpool</title>
+<!doctype html><html><head><script src="/claude-shim.js"></script><link rel="manifest" href="/manifest.json"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/favicon.svg"><link rel="stylesheet" href="/pwa.css"><script src="/pwa.js"></script><script src="/vrf-report.js"></script><script src="/fuel-audit.js"></script><script src="/stock-fifo.js"></script><script src="/voucher-no.js"></script><script src="/vrf-save-guard.js"></script><script src="/vrf-cancel.js"></script><script src="/vrf-liquidation.js"></script><script src="/requesters.js"></script><script src="/photo-batch.js"></script><script src="/approvers.js"></script><script src="/withdrawal-slip.js"></script><script src="/site-vrf.js"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><title>Corcondev Motorpool</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600&family=Archivo+Narrow:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
@@ -450,7 +450,7 @@ var CONTAINER_L = 20, REORDER_L = 200, CRITICAL_L = 80;
    This label is inside the page function. The shim reads window.BUILD when it
    sends a save. Without that copy every save goes out with an empty build and
    the server answers "Reload the page". */
-var BUILD = "2026-12-01 a";
+var BUILD = "2026-12-02 a";
 try { window.BUILD = BUILD; } catch (e) {}
 var DAY = 86400000, MO = 30.44;
 
@@ -7310,8 +7310,11 @@ function draftPriceMessage(d){
 /* FIFO across fuel-reserve lots: each withdrawal eats the oldest litres first.
    The arithmetic is the stock-fifo rule. Lots are AV fuel lines and FUEL-BULK
    deliveries, plus a purchases-list row only when that VRF has no ledger line.
-   Draws are FUEL RESERVE lines, plus a withdrawals-list row only when that VRF
-   has no ledger draw. A station fill does not move the drums. */
+   Draws are FUEL RESERVE lines. Approved litres come off at approval and are
+   not taken off again at liquidation. If the liquidated litres differ, that
+   figure is the one that counts. A cancelled or not-bought VRF releases its
+   litres. A withdrawals-list row counts only when that VRF has no ledger draw.
+   A station fill does not move the drums. */
 function fifo(){
   var api=stockFifo();
   if(!api){
@@ -11988,7 +11991,9 @@ function openReserve(no,asApprover){
         if(!held){ toast("VRF "+r.vrfNo+" is not on the log yet — refresh once."); return; }
         m.remove(); openVrf(held);
       });
-      topActs.appendChild(pvHold); topActs.appendChild(prHold); topActs.appendChild(openHold);
+      topActs.appendChild(pvHold); topActs.appendChild(prHold);
+      appendWithdrawalSlipButton(topActs, function(){ return heldVrfEntry(r)||r; }, false);
+      topActs.appendChild(openHold);
     }
     if(supplierEditAllowed(r)){
       topActs.appendChild(supplierEditButton(r, function(){
@@ -13808,6 +13813,7 @@ function vrfLogView(){
         });
         row.appendChild(pvb);
         row.appendChild(pb);
+        appendWithdrawalSlipButton(row, v, true);
         var link=vrfDrive(v);
         var db=el("a","btn sm",link?"Drive ↗":"Find in Drive ↗");
         db.href=link||driveSearchUrl(v.vrf);
@@ -15218,6 +15224,232 @@ function askDriveLink(entry,after){
 }
 function printVrfNo(entry){
   printVrf(entry);
+}
+function withdrawalSlipApi(){
+  if(typeof WithdrawalSlip!=="undefined" && WithdrawalSlip) return WithdrawalSlip;
+  return null;
+}
+function withdrawalSlipSubject(entry){
+  if(!entry) return null;
+  var isReserveDoc=!!(entry.vrfNo&&!entry.vrf&&(entry.no!=null||entry.kind||entry.draftLines));
+  var reserve=null;
+  if(isReserveDoc) reserve=entry;
+  else { try{ reserve=reserveForVrf(entry); }catch(e){ reserve=null; } }
+  var veh=entry.veh||(reserve&&reserve.veh)||((entry.units&&entry.units[0])||"");
+  var vrec=null;
+  try{ vrec=vehicle(veh); }catch(e2){ vrec=null; }
+  var rows=(entry.rows&&entry.rows.length)?entry.rows:((entry.draftLines&&entry.draftLines.length)?entry.draftLines:((reserve&&reserve.draftLines)||[]));
+  var who=entry.approvedBy||(reserve&&reserve.approvedBy)||"";
+  var name="";
+  var apiName=withdrawalSlipApi();
+  if(apiName&&apiName.canonicalApprover) name=apiName.canonicalApprover(who);
+  else name=String(who||"").trim();
+  var sig="";
+  if(entry.approvedSig) sig=String(entry.approvedSig);
+  else if(reserve&&reserve.approvedSig) sig=String(reserve.approvedSig);
+  else if(name==="Jeffrey James M. Corro"){
+    try{ var pack=libraryApprovedSig(); if(pack&&pack.data) sig=String(pack.data); }catch(e4){}
+  }else if(name==="Carmel"&&S.esigs&&S.esigs.carmel&&S.esigs.carmel.data){
+    sig=String(S.esigs.carmel.data);
+  }
+  var odo=null;
+  try{ if(!isReserveDoc) odo=vrfOdo(entry); }catch(e5){}
+  if(odo==null){
+    try{ odo=reserveMeter(reserve||entry); }catch(e6){ odo=entry.odo!=null?entry.odo:null; }
+  }
+  var meter="";
+  try{ meter=meterOf(veh); }catch(e7){ meter=""; }
+  return {
+    vrf:String(entry.vrf||entry.vrfNo||"").trim(),
+    date:entry.date||(reserve&&reserve.date)||"",
+    status:entry.status||(reserve&&reserve.status)||"",
+    reserveStatus:(reserve&&reserve.status)||entry.reserveStatus||"",
+    held:!!entry.held,
+    unnumbered:!!(entry.unnumbered||(reserve&&reserve.unnumbered)),
+    veh:veh,
+    vehicleDesc:(vrec&&vrec.desc)||entry.vehicleDesc||entry.desc||"",
+    driver:entry.driver||entry.operator||(reserve&&(reserve.driver||reserve.operator))||"",
+    project:entry.project||(reserve&&reserve.project)||"",
+    work:entry.work||(reserve&&reserve.work)||"",
+    kind:entry.kind||(reserve&&reserve.kind)||"",
+    supplier:entry.supplier||(reserve&&reserve.supplier)||"",
+    litres:entry.litres!=null?entry.litres:(reserve&&reserve.litres),
+    liters:entry.liters!=null?entry.liters:(reserve&&reserve.liters),
+    pricePerL:entry.pricePerL!=null?entry.pricePerL:(reserve&&reserve.pricePerL),
+    budget:entry.budget!=null?entry.budget:(reserve&&(reserve.approvedBudget!=null?reserve.approvedBudget:reserve.budget)),
+    approvedBudget:entry.approvedBudget!=null?entry.approvedBudget:(reserve&&reserve.approvedBudget),
+    odo:odo,
+    gauge:entry.gauge||(reserve&&reserve.gauge)||"",
+    approvedBy:who,
+    approvedName:name,
+    approvedSig:sig,
+    rows:rows,
+    works:entry.works||(reserve&&reserve.work?[reserve.work]:[]),
+    meter:meter
+  };
+}
+function appendWithdrawalSlipButton(parent, entryOrFn, small){
+  var api=withdrawalSlipApi();
+  if(!parent||!api) return null;
+  var peek=typeof entryOrFn==="function"?entryOrFn():entryOrFn;
+  if(!api.isReserveWithdrawal(withdrawalSlipSubject(peek))) return null;
+  var b=el("button", small?"btn sm":"btn", "Withdrawal slip");
+  b.title="Print the fuel-reserve withdrawal slip. It is available only after this VRF is approved.";
+  b.addEventListener("click", function(ev){
+    if(ev) ev.stopPropagation();
+    var live=typeof entryOrFn==="function"?entryOrFn():entryOrFn;
+    openWithdrawalSlip(live);
+  });
+  parent.appendChild(b);
+  return b;
+}
+function showSlipBlocked(message){
+  var ex=document.getElementById("slipBlockSheet"); if(ex) ex.remove();
+  var m=el("div","modal"); m.id="slipBlockSheet";
+  var sheet=el("div","sheet"); sheet.style.maxWidth="480px";
+  var b=el("div"); b.style.padding="var(--space-5) var(--space-6)";
+  b.appendChild(el("h3",null,"Withdrawal slip"));
+  b.appendChild(el("div","hint", message||(withdrawalSlipApi()&&WithdrawalSlip.BLOCKED)||"Not approved — withdrawal slip cannot print."));
+  var acts=el("div"); acts.style.cssText="display:flex;gap:var(--space-2);justify-content:flex-end;margin-top:var(--space-4)";
+  var cb=el("button","btn pri","Close");
+  cb.addEventListener("click",function(){ m.remove(); });
+  acts.appendChild(cb); b.appendChild(acts);
+  sheet.appendChild(b); m.appendChild(sheet);
+  m.addEventListener("click",function(e){ if(e.target===m) m.remove(); });
+  document.body.appendChild(m);
+}
+function ensureSlipCss(){
+  if(document.getElementById("slipCss")) return;
+  var api=withdrawalSlipApi();
+  if(!api||!api.CSS) return;
+  var s=document.createElement("style");
+  s.id="slipCss";
+  s.textContent=api.CSS;
+  document.head.appendChild(s);
+}
+function slipPhotoOwners(entry){
+  var owners=[];
+  try{
+    if(entry&&entry.vrfNo&&!entry.vrf) owners=photoOwnersForReserve(entry);
+    else owners=photoOwnersForOpenVrf(entry);
+  }catch(e){ owners=[]; }
+  var no=entry&&(entry.vrf||entry.vrfNo);
+  if(no) owners=owners.concat([String(no), "liq-"+String(no)]);
+  if(entry&&entry.reserve){
+    try{
+      var r=reserveBy(entry.reserve);
+      owners=owners.concat(photoOwnersForReserve(r||{no:entry.reserve, vrfNo:entry.vrf||entry.vrfNo||""}));
+    }catch(e2){}
+  }
+  return owners.filter(function(x,i,a){ return x&&a.indexOf(x)===i; });
+}
+function openWithdrawalSlip(entry){
+  var api=withdrawalSlipApi();
+  if(!api) return;
+  var subject=withdrawalSlipSubject(entry);
+  if(!api.isReserveWithdrawal(subject)){
+    showSlipBlocked(api.NOT_RESERVE);
+    return;
+  }
+  var gate=api.mayPrintSlip(subject);
+  if(!gate.ok){
+    showSlipBlocked(gate.message||api.BLOCKED);
+    return;
+  }
+  showWithdrawalSlipSheet(entry, subject, api.slipModel(subject));
+}
+function showWithdrawalSlipSheet(entry, subject, model){
+  var api=withdrawalSlipApi();
+  if(!api) return;
+  ensureSlipCss();
+  var ex=document.getElementById("slipSheet"); if(ex) ex.remove();
+  var m=el("div","modal"); m.id="slipSheet";
+  var sheet=el("div","sheet");
+  sheet.style.cssText="max-width:900px;background:#fff";
+  var bar=el("div","noprint");
+  bar.style.cssText="display:flex;gap:var(--space-2);align-items:center;padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--rule);position:sticky;top:0;background:var(--surface);z-index:6;flex-wrap:wrap";
+  bar.appendChild(el("strong",null,"Withdrawal slip · VRF "+(subject&&subject.vrf||"")));
+  bar.appendChild(el("span","chip ok","APPROVED"));
+  var hint=el("span","hint","Opening the slip…");
+  bar.appendChild(hint);
+  var sp=el("div"); sp.style.flex="1"; bar.appendChild(sp);
+  var printb=el("button","btn pri","Print");
+  var closeb=el("button","btn","Close");
+  closeb.addEventListener("click",function(){ m.remove(); });
+  var host=el("div","pv-scroll");
+  host.style.cssText="background:#e9eaeb;padding:var(--space-4)";
+  var livePhotos=[];
+  function paint(){
+    model.photos=livePhotos.map(function(x){
+      return {id:x.id, caption:x.caption||"Photo", data:inlinePrintPhotoSrc(x.data)||"", kind:x.kind, mime:x.mime};
+    });
+    host.innerHTML=api.slipInner(model);
+  }
+  function syncBar(){
+    if(!m.isConnected) return;
+    var files=printPhotoFiles(livePhotos);
+    var ready=files.filter(function(x){ return inlinePrintPhotoSrc(x.data); }).length;
+    var failed=files.filter(function(x){ return x._failed&&!inlinePrintPhotoSrc(x.data); }).length;
+    var pending=files.length-ready-failed;
+    if(!files.length){
+      hint.textContent="No photos on file";
+      printb.disabled=false;
+      printb.textContent="Print";
+    }else if(pending>0){
+      hint.textContent=ready+" of "+files.length+" pictures ready";
+      printb.disabled=true;
+      printb.textContent="Waiting for pictures ("+ready+"/"+files.length+")";
+    }else if(failed>0){
+      hint.textContent=failed+" picture"+(failed>1?"s":"")+" failed. Print keeps the rest.";
+      printb.disabled=false;
+      printb.textContent="Print";
+    }else{
+      hint.textContent=files.length+" photo"+(files.length>1?"s":"")+" on the slip";
+      printb.disabled=false;
+      printb.textContent="Print";
+    }
+  }
+  printb.addEventListener("click", async function(){
+    if(printb.disabled) return;
+    var area=document.getElementById("printArea");
+    if(!area){ area=el("div"); area.id="printArea"; document.body.appendChild(area); }
+    area.innerHTML="";
+    var doc=host.querySelector(".vrfdoc");
+    if(doc) area.appendChild(doc.cloneNode(true));
+    var imgs=area.querySelectorAll("img");
+    try{ await Promise.all(Array.prototype.map.call(imgs, whenImgReady)); }catch(e){}
+    document.body.classList.add("printing");
+    var done=function(){ document.body.classList.remove("printing"); window.removeEventListener("afterprint", done); };
+    window.addEventListener("afterprint", done);
+    try{ window.print(); }catch(e2){}
+    setTimeout(done, 900);
+  });
+  bar.appendChild(printb);
+  bar.appendChild(closeb);
+  sheet.appendChild(bar);
+  sheet.appendChild(host);
+  paint();
+  syncBar();
+  m.appendChild(sheet);
+  m.addEventListener("click",function(e){ if(e.target===m) m.remove(); });
+  document.body.appendChild(m);
+  var owners=slipPhotoOwners(entry);
+  if(!owners.length) return;
+  listPhotoMetaMany(owners, {first:true}).then(function(list){
+    if(!m.isConnected) return;
+    livePhotos=(list||[]).filter(function(x){
+      return x&&x.kind!=="link"&&!isVideoMeta(x)&&!isDocAttachment(x);
+    });
+    paint();
+    syncBar();
+    return Promise.all(livePhotos.map(function(x){
+      return pullPrintPhoto(x, host, syncBar);
+    }));
+  }).catch(function(){
+    if(!m.isConnected) return;
+    hint.textContent="Photos did not load. The slip still prints the readings.";
+    printb.disabled=false;
+  });
 }
 function askMarkDuplicate(entry, after){
   if(!entry) return;
@@ -17324,6 +17556,7 @@ function openVrf(entry,tab){
     previewVrfPrint(entry);
   });
   tabs.appendChild(prv);
+  appendWithdrawalSlipButton(tabs, entry, false);
   if(String(entry.status||"")==="Requested"||String(entry.status||"")==="Draft"){
     var voidV=el("button","btn","Void");
     voidV.addEventListener("click",function(){
