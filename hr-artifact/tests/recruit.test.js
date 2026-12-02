@@ -413,14 +413,15 @@ describe("hr-recruit pipeline search", () => {
     assert.equal(hr.applicantMatchesPipeline(applicants.a2, "", "tristan", roles), true);
   });
 
-  it("injects a clearable search input in the Pipeline header", () => {
+  it("injects a clearable name search at the top of Pipeline", () => {
     const w = fakeWindow(applicants);
     const hr = loadRecruit(w);
     hr.injectButton();
     const wrap = hr.injectSearch();
     assert.equal(wrap.id, "hr-recruit-search-wrap");
     assert.match(wrap.innerHTML, /id="hr-recruit-search"/);
-    assert.match(wrap.innerHTML, /Search name, email, mobile, role/);
+    assert.match(wrap.innerHTML, /placeholder="Search applicant name"/);
+    assert.match(wrap.innerHTML, /aria-label="Search applicant name"/);
     assert.match(wrap.innerHTML, /hr-recruit-search-clear/);
     assert.match(wrap.innerHTML, /hidden/);
     assert.equal(hr.injectSearch(), wrap);

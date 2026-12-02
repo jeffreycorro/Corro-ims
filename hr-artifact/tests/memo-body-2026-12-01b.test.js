@@ -108,8 +108,8 @@ describe("memo editor wiring", () => {
   const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
   const shim = fs.readFileSync(path.join(__dirname, "../public/claude-shim.js"), "utf8");
 
-  it("is build 2026-12-01c and drafts a memo body without telling HR to write it", () => {
-    assert.match(html, /const BUILD = "2026-12-01c"/);
+  it("is build 2026-12-02a and drafts a memo body without telling HR to write it", () => {
+    assert.match(html, /const BUILD = "2026-12-02a"/);
     assert.match(html, /window\.hrMemoBody/);
     assert.match(html, /id="m-draft"/);
     assert.match(html, /Drafted from the /);

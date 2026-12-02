@@ -3,7 +3,8 @@
  * Loaded by claude-shim.js. Does not rewrite the artifact.
  *
  * Adds Pipeline "Bulk import JSON", "Consolidate duplicates", a
- * role filter, a live search bar, applicant exam-score rows, a
+ * role filter, a name search at the top of Pipeline (including people
+ * no longer on the active pipeline), applicant exam-score rows, a
  * "View 201 / application file" action on the applicant editor, and
  * Initial interviews: HR adds the applicant here (name, position, contact,
  * date and time). Saving creates the pipeline record at Interview, or
@@ -548,42 +549,59 @@
     return false;
   }
 
-  function searchHaystack(a, roles) {
-    roles = roles || rolesMap();
-    var name = String((a && a.name) || "");
-    var flipped = "";
-    if (name.indexOf(",") >= 0) {
-      flipped = name
-        .split(",")
-        .map(function (part) {
-          return part.trim();
-        })
-        .filter(Boolean)
-        .reverse()
-        .join(" ");
-    }
-    var nameLoose = name.replace(/[.,]/g, " ");
-    var mobile = String((a && a.mobile) || "");
-    var mobileLoose = mobile.replace(/[\s().+-]/g, "");
-    return [
-      name,
-      nameLoose,
-      flipped,
-      a && a.email,
-      mobile,
-      mobileLoose,
-      a && a.position,
-      displayRoleTitle(a, roles),
-    ]
-      .filter(Boolean)
-      .join(" ")
+  /* Capitals and accents do not change a match. ñ/Ñ fold to n even when
+     the runtime cannot split a precomposed character. */
+  function foldSearchText(s) {
+    var text = String(s == null ? "" : s);
+    try {
+      if (typeof text.normalize === "function") text = text.normalize("NFD");
+    } catch (e) {}
+    return text
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[\u00f1\u00d1]/g, "n")
       .toLowerCase();
   }
 
+  /* First name, last name, and the full name in either order.
+     "Barrios, Luisa G." matches luisa, barrios, and luisa barrios. */
+  function namePieces(name) {
+    var raw = String(name || "").trim();
+    if (!raw) return [];
+    var comma = raw.indexOf(",");
+    var last = "";
+    var given = "";
+    if (comma >= 0) {
+      last = raw.slice(0, comma).trim();
+      given = raw.slice(comma + 1).trim();
+    } else {
+      var bits = raw.split(/\s+/).filter(Boolean);
+      given = bits.length ? bits.slice(0, -1).join(" ") : "";
+      last = bits.length ? bits[bits.length - 1] : "";
+      if (!given) given = last;
+    }
+    var first = String(given || "").split(/\s+/).filter(Boolean)[0] || "";
+    var out = [raw, raw.replace(/[.,]/g, " "), first, last, given];
+    if (given && last && given !== last) {
+      out.push(given + " " + last);
+      out.push(last + " " + given);
+    }
+    return out;
+  }
+
+  function searchHaystack(a, roles) {
+    roles = roles || rolesMap();
+    var mobile = String((a && a.mobile) || "");
+    var mobileLoose = mobile.replace(/[\s().+-]/g, "");
+    return foldSearchText(
+      namePieces(a && a.name)
+        .concat([a && a.email, mobile, mobileLoose, a && a.position, displayRoleTitle(a, roles)])
+        .filter(Boolean)
+        .join(" ")
+    );
+  }
+
   function applicantMatchesSearch(a, query, roles) {
-    var q = String(query == null ? "" : query)
-      .trim()
-      .toLowerCase();
+    var q = foldSearchText(query).trim();
     if (!q) return true;
     var hay = searchHaystack(a, roles);
     var words = q.split(/\s+/).map(function (word) {
@@ -593,6 +611,111 @@
     return words.every(function (word) {
       return hay.indexOf(word) >= 0;
     });
+  }
+
+  function truthyMark(value) {
+    if (value === true || value === 1) return true;
+    var s = String(value == null ? "" : value).trim().toLowerCase();
+    return s === "1" || s === "true" || s === "yes";
+  }
+
+  function markedRemoved(a) {
+    if (!a) return false;
+    if (truthyMark(a.removed) || truthyMark(a.deleted)) return true;
+    if (isoDate(a.removedOn || a.removedAt)) return true;
+    var stage = String(a.stage == null ? "" : a.stage).trim().toLowerCase();
+    return stage === "removed" || stage === "deleted" || stage === "withdrawn";
+  }
+
+  function markedArchived(a) {
+    if (!a) return false;
+    if (truthyMark(a.archived)) return true;
+    if (isoDate(a.archivedOn || a.archivedAt)) return true;
+    return String(a.stage == null ? "" : a.stage).trim().toLowerCase() === "archived";
+  }
+
+  /* Hired, rejected, removed, and archived are off the active pipeline.
+     So is anyone flagged that way while an older stage is still stored. */
+  function isPastPipelineApplicant(a) {
+    if (!a) return false;
+    if (markedRemoved(a) || markedArchived(a)) return true;
+    var stage = canonicalStage(a.stage);
+    return stage === "Hired" || stage === "Rejected";
+  }
+
+  function wasScheduledBefore(a) {
+    if (!a) return false;
+    if (normalizeInitialInterview(a.initialInterview)) return true;
+    if (normalizeInitialInterview(a.finalInterview)) return true;
+    var interviews = a.interviews || [];
+    var i;
+    for (i = 0; i < interviews.length; i += 1) {
+      if (interviews[i] && isoDate(interviews[i].date || interviews[i].at)) return true;
+    }
+    return false;
+  }
+
+  function pastApplicantTag(a) {
+    if (wasScheduledBefore(a)) return "Scheduled before";
+    if (markedRemoved(a)) return "Removed";
+    if (markedArchived(a)) return "Archived";
+    var stage = canonicalStage(a && a.stage);
+    if (stage === "Rejected") return "Rejected";
+    if (stage === "Hired") return "Hired";
+    return "Earlier applicant";
+  }
+
+  function pastApplicantStageLabel(a) {
+    return stageText(a && a.stage);
+  }
+
+  function scheduleDays(a) {
+    var days = [];
+    function push(value) {
+      var day = isoDate(value);
+      if (day) days.push(day);
+    }
+    var iv = normalizeInitialInterview(a && a.initialInterview);
+    if (iv) push(iv.at);
+    var fv = normalizeInitialInterview(a && a.finalInterview);
+    if (fv) push(fv.at);
+    (a && a.interviews ? a.interviews : []).forEach(function (row) {
+      push(row && (row.date || row.at));
+    });
+    days.sort();
+    return days;
+  }
+
+  function pastApplicantDateLabel(a) {
+    if (!a) return "";
+    var stage = canonicalStage(a.stage);
+    var picked = "";
+    if (stage === "Hired") picked = isoDate(a.hiredOn || a.dateHired);
+    if (!picked && stage === "Rejected") picked = isoDate(a.rejectedOn || a.rejectedAt);
+    if (!picked && markedRemoved(a)) picked = isoDate(a.removedOn || a.removedAt);
+    if (!picked && markedArchived(a)) picked = isoDate(a.archivedOn || a.archivedAt);
+    if (!picked) {
+      var days = scheduleDays(a);
+      if (days.length) picked = days[days.length - 1];
+    }
+    if (!picked) picked = isoDate(a.appliedOn);
+    return picked ? formatIsoLong(picked) : "";
+  }
+
+  function pastApplicantMatches(query, filter, roles) {
+    if (!foldSearchText(query).trim()) return [];
+    roles = roles || rolesMap();
+    var want = filter == null ? currentRoleFilter() : filter;
+    return applicantList()
+      .filter(function (a) {
+        return isPastPipelineApplicant(a) && applicantMatchesRole(a, want, roles) && applicantMatchesSearch(a, query, roles);
+      })
+      .sort(function (a, b) {
+        return (
+          String(a.name || "").localeCompare(String(b.name || "")) ||
+          String(a.id || "").localeCompare(String(b.id || ""))
+        );
+      });
   }
 
   function applicantMatchesPipeline(a, filter, query, roles) {
@@ -670,7 +793,7 @@
     var blocks = [];
     var el = sect && sect.nextElementSibling;
     while (el) {
-      if (el.id === "hr-recruit-role-filter" || el.id === "hr-recruit-search-wrap") {
+      if (el.id === "hr-recruit-role-filter" || el.id === "hr-recruit-search-wrap" || el.id === "hr-pipeline-past") {
         el = el.nextElementSibling;
         continue;
       }
@@ -692,12 +815,79 @@
     return blocks;
   }
 
+  function pastTagClass(tag) {
+    if (tag === "Hired") return "ok";
+    if (tag === "Scheduled before") return "warn";
+    return "mut";
+  }
+
+  function pastApplicantsHtml(list) {
+    var rows = list || [];
+    var h =
+      '<div class="sect-h" style="margin:16px 0 9px"><h2 style="font-size:13px">Earlier applicants</h2><span class="rule"></span>' +
+      '<span class="pill mut">' +
+      rows.length +
+      "</span></div>" +
+      '<div class="note">Not on the pipeline now. The tag, the last stage, and the date are from the record. Open shows that same record.</div>' +
+      '<div class="card"><div class="tw"><table><thead><tr><th>Applicant</th><th></th><th>Last stage</th><th>Date</th><th></th></tr></thead><tbody>';
+    rows.forEach(function (a) {
+      var tag = pastApplicantTag(a);
+      var when = pastApplicantDateLabel(a);
+      h +=
+        "<tr><td class=\"nm\">" +
+        esc(a.name || "(no name)") +
+        '</td><td><span class="pill ' +
+        pastTagClass(tag) +
+        '">' +
+        esc(tag) +
+        "</span></td><td>" +
+        esc(pastApplicantStageLabel(a)) +
+        '</td><td class="mono">' +
+        esc(when || "—") +
+        '</td><td><button type="button" class="btn sm" data-open-app="' +
+        esc(a.id) +
+        '">Open</button></td></tr>';
+    });
+    return h + "</tbody></table></div></div>";
+  }
+
+  function pastHost(doc, create) {
+    var host = doc.getElementById("hr-pipeline-past");
+    if (host || !create) return host;
+    var log = doc.getElementById("new-app");
+    var parent = log && log.parentNode && log.parentNode.parentNode ? log.parentNode.parentNode : log && log.parentNode;
+    if (!parent || !parent.appendChild || !doc.createElement) return null;
+    host = doc.createElement("div");
+    if (host.setAttribute) host.setAttribute("id", "hr-pipeline-past");
+    else host.id = "hr-pipeline-past";
+    parent.appendChild(host);
+    return host;
+  }
+
+  /* Past matches sit under the stage tables. An empty search leaves the
+     pipeline list as it was, including Hired and Rejected in their stages. */
+  function paintPastApplicants(doc, query, filter, roles) {
+    var searching = !!foldSearchText(query).trim();
+    var matches = searching ? pastApplicantMatches(query, filter, roles) : [];
+    var host = pastHost(doc, matches.length > 0);
+    if (!host) return matches.length;
+    if (!matches.length) {
+      host.innerHTML = "";
+      if (host.style) host.style.display = "none";
+      return 0;
+    }
+    if (host.style) host.style.display = "";
+    host.innerHTML = pastApplicantsHtml(matches);
+    return matches.length;
+  }
+
   function applyPipelineFilters(doc) {
     doc = doc || document;
     if (!doc || !doc.getElementById || !doc.getElementById("new-app")) return 0;
     var filter = currentRoleFilter();
     var query = currentSearch();
     var roles = rolesMap();
+    var searching = !!foldSearchText(query).trim();
     var shown = 0;
     var total = 0;
     pipelineStageBlocks(doc).forEach(function (block) {
@@ -709,6 +899,11 @@
         var btn = tr.querySelector ? tr.querySelector("[data-open-app]") : null;
         var id = btn && btn.getAttribute ? btn.getAttribute("data-open-app") : "";
         var a = findApplicant(id);
+        var pastRow = !!(searching && a && isPastPipelineApplicant(a));
+        if (pastRow) {
+          if (tr.style) tr.style.display = "none";
+          return;
+        }
         total += 1;
         var ok = !a || applicantMatchesPipeline(a, filter, query, roles);
         if (ok) {
@@ -722,11 +917,13 @@
       if (block.card && block.card.style) block.card.style.display = hide ? "none" : "";
       if (block.pill) block.pill.textContent = String(visible);
     });
+    var pastShown = paintPastApplicants(doc, query, filter, roles);
     var note = doc.getElementById("hr-recruit-role-count");
     if (note) {
       var active = !!filter || !!String(query).trim() || pipelineInterviewLimitOn();
+      var earlier = pastShown ? " · " + pastShown + (pastShown === 1 ? " earlier applicant" : " earlier applicants") : "";
       note.textContent = active
-        ? "Showing " + shown + " of " + total
+        ? "Showing " + shown + " of " + total + earlier
         : total
           ? total + " on pipeline"
           : "";
@@ -836,19 +1033,33 @@
   function searchHtml(query) {
     query = String(query == null ? "" : query);
     return (
-      '<input type="search" id="hr-recruit-search" class="search" placeholder="Search name, email, mobile, role…" autocomplete="off" aria-label="Search applicants" value="' +
+      '<label for="hr-recruit-search" style="display:block;font-weight:600;font-size:15px;margin:0 0 8px">Search applicant name</label>' +
+      '<div class="row" style="gap:8px;align-items:center">' +
+      '<input type="search" id="hr-recruit-search" placeholder="Search applicant name" autocomplete="off" aria-label="Search applicant name" value="' +
       esc(query) +
-      '">' +
-      '<button type="button" class="btn sm ghost" id="hr-recruit-search-clear"' +
+      '" style="flex:1 1 auto;width:100%;min-width:0;font-size:16px;padding:10px 12px">' +
+      '<button type="button" class="btn ghost" id="hr-recruit-search-clear"' +
       (query.trim() ? "" : " hidden") +
-      ">Clear</button>"
+      ">Clear</button></div>"
     );
+  }
+
+  /* The stage counts are the first block of the Pipeline view. The search
+     sits above them. Other recruitment tabs have neither, so the box goes away. */
+  function pipelineSearchAnchor() {
+    if (typeof document === "undefined" || !document.getElementById) return null;
+    var counts = document.getElementById("hr-stage-counts");
+    if (counts && counts.parentNode) return { parent: counts.parentNode, before: counts };
+    var log = document.getElementById("new-app");
+    if (!log || !log.parentNode) return null;
+    if (log.parentNode.parentNode) return { parent: log.parentNode.parentNode, before: log.parentNode };
+    return { parent: log.parentNode, before: log };
   }
 
   function injectSearch() {
     if (typeof document === "undefined") return null;
-    var log = document.getElementById("new-app");
-    if (!log || !log.parentNode) {
+    var anchor = pipelineSearchAnchor();
+    if (!anchor) {
       var leftover = document.getElementById("hr-recruit-search-wrap");
       if (leftover && leftover.parentNode) leftover.parentNode.removeChild(leftover);
       return null;
@@ -857,10 +1068,13 @@
     var wrap = document.getElementById("hr-recruit-search-wrap");
     if (!wrap) {
       wrap = document.createElement("div");
-      wrap.id = "hr-recruit-search-wrap";
-      wrap.className = "row";
+      if (wrap.setAttribute) wrap.setAttribute("id", "hr-recruit-search-wrap");
+      else wrap.id = "hr-recruit-search-wrap";
+      wrap.className = "card";
       wrap.setAttribute("data-hr-search", "1");
-      log.parentNode.insertBefore(wrap, log);
+    }
+    if (wrap.parentNode !== anchor.parent || wrap.nextSibling !== anchor.before) {
+      anchor.parent.insertBefore(wrap, anchor.before);
     }
     var q = currentSearch();
     var input = document.getElementById("hr-recruit-search");
@@ -872,13 +1086,15 @@
     }
     var clear = document.getElementById("hr-recruit-search-clear");
     if (clear) clear.hidden = !String(q).trim();
+    wrap.className = "card";
     if (wrap.style) {
-      wrap.style.flex = "1 1 220px";
-      wrap.style.minWidth = "180px";
-      wrap.style.maxWidth = "420px";
-      wrap.style.gap = "6px";
-      wrap.style.alignItems = "center";
-      wrap.style.margin = "0";
+      wrap.style.display = "block";
+      wrap.style.width = "100%";
+      wrap.style.maxWidth = "none";
+      wrap.style.boxSizing = "border-box";
+      wrap.style.margin = "0 0 14px";
+      wrap.style.padding = "14px 16px";
+      wrap.style.flex = "none";
     }
     return wrap;
   }
@@ -5900,6 +6116,13 @@
   api.applicantMatchesPipeline = applicantMatchesPipeline;
   api.applicantFuzzyMatch = applicantFuzzyMatch;
   api.searchHaystack = searchHaystack;
+  api.foldSearchText = foldSearchText;
+  api.isPastPipelineApplicant = isPastPipelineApplicant;
+  api.wasScheduledBefore = wasScheduledBefore;
+  api.pastApplicantTag = pastApplicantTag;
+  api.pastApplicantStageLabel = pastApplicantStageLabel;
+  api.pastApplicantDateLabel = pastApplicantDateLabel;
+  api.pastApplicantMatches = pastApplicantMatches;
   api.exactNameMatches = exactNameMatches;
   api.matchExistingApplicant = matchExistingApplicant;
   api.applicantsForSchedule = applicantsForSchedule;

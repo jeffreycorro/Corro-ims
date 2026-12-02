@@ -689,10 +689,10 @@ describe("request for disbursement approval", function () {
 });
 
 describe("build stamp", function () {
-  it("is build 2026-12-01c", function () {
+  it("is build 2026-12-02a", function () {
     const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
     const approver = fs.readFileSync(path.join(__dirname, "../public/hr-approver.js"), "utf8");
-    assert.match(html, /const BUILD = "2026-12-01c"/);
+    assert.match(html, /const BUILD = "2026-12-02a"/);
     assert.match(html, /hrBotApprove\.submitStep/);
     assert.match(html, /hrBotApprove\.approveStep/);
     assert.match(html, /hrBotApprove\.acknowledgeStep/);
