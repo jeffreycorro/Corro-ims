@@ -10,7 +10,9 @@
 
 const { commitIssue, mergeReserveDetailed } = require("./vrf-issue");
 const slipNo = require("../../public/ws-number");
+const slipSeries = require("../../public/slip-number");
 const { allocNext } = require("./ws-number");
+const { allocSeries, vrfAlreadyReceived } = require("./slip-number");
 
 function mergeError(code, message) {
   const err = new Error(message);
@@ -312,6 +314,7 @@ async function mergeBundle(spec, io) {
   const mode = spec.mode === "append" ? "append" : "replace";
   if (!month || !year || !vrf) throw mergeError("vrf_mismatch", "VRF number, month, and reserve year are required");
   mergeLedgerRows([], vrf, spec.rows || [], mode);
+  const minted = { IWS: "", RS: "", FRS: "" };
   return withRetry(async (attempt, limit) => {
     const [monthRec, yearRec] = await Promise.all([
       io.getRecord("ledger", month),
@@ -339,6 +342,25 @@ async function mergeBundle(spec, io) {
         slipNo.applyWs(spec.reserve, spec.rows || [], plan.wsNo);
       }
     }
+    const movement = slipSeries.planAll({
+      hold: spec.reserve,
+      rows: spec.rows || [],
+      prior: priorReserve || null,
+      priorRows: priorMine,
+      assign: true,
+    });
+    const seriesOrder = ["IWS", "RS", "FRS"];
+    for (let s = 0; s < seriesOrder.length; s++) {
+      const series = seriesOrder[s];
+      const planMove = movement[series];
+      let no = "";
+      if (planMove && planMove.no && !planMove.allocate) no = planMove.no;
+      else if (planMove && planMove.allocate) {
+        if (!minted[series]) minted[series] = await allocSeries(io, series, 1);
+        no = minted[series];
+      }
+      if (no) slipSeries.applyNo(series, spec.reserve, spec.rows || [], no);
+    }
     const detailed = mergeReserveDetailed(reserveBefore, thaw(spec.reserve), {
       at: spec.at,
       blocked: { "6033": true },
@@ -365,6 +387,9 @@ async function mergeBundle(spec, io) {
       kind: "bundle",
       vrf: vrfNo,
       wsNo: slipNo.readWsNo(detailed.saved, spec.reserve, { rows: ledgerIncoming }) || "",
+      iwsNo: slipSeries.readNo("IWS", detailed.saved, spec.reserve, { rows: ledgerIncoming }) || "",
+      rsNo: slipSeries.readNo("RS", detailed.saved, spec.reserve, { rows: ledgerIncoming }) || "",
+      frsNo: slipSeries.readNo("FRS", detailed.saved, spec.reserve, { rows: ledgerIncoming }) || "",
       reserveNo: detailed.saved && detailed.saved.no != null ? String(detailed.saved.no) : String(spec.reserve.no),
       attempts: attempt + 1,
       wrote: (spec.rows || []).length,
@@ -387,6 +412,56 @@ async function mergeIssuedDoc(spec, io) {
   });
 }
 
+async function mergeReceipt(spec, io) {
+  const action = spec && spec.action === "void" ? "void" : "save";
+  const prepared = action === "save" ? slipSeries.normalizeReceipt(spec && spec.row) : { ok: true, row: null };
+  if (action === "save" && !prepared.ok) throw mergeError("bad_request", prepared.error || "Receipt is incomplete.");
+  let minted = "";
+  return withRetry(async () => {
+    const rec = await io.getRecord("ops", "receipts");
+    const data = rec && rec.data && typeof rec.data === "object" ? rec.data : { rows: [] };
+    const rows = Array.isArray(data.rows) ? data.rows.map((row) => Object.assign({}, row)) : [];
+    if (action === "void") {
+      const id = String(spec.id || (spec.row && spec.row.id) || "").trim();
+      const hit = rows.find((row) => row && String(row.id) === id);
+      if (!hit) throw mergeError("bad_request", "Receipt not found.");
+      if (!hit.voided) {
+        const voided = slipSeries.voidReceipt(hit, spec.at || "");
+        Object.keys(hit).forEach((key) => { delete hit[key]; });
+        Object.assign(hit, voided);
+      }
+      await casWrite(io, "ops", "receipts", { rows: rows }, rec && rec.updated_at);
+      return { ok: true, kind: "receipt", action: "void", id: hit.id, rsNo: hit.rsNo || "", row: hit, wrote: true };
+    }
+    const incoming = prepared.row;
+    if (!incoming.id) incoming.id = "rcpt-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+    const existing = rows.find((row) => row && String(row.id) === incoming.id);
+    if (existing) {
+      return { ok: true, kind: "receipt", action: "keep", id: existing.id, rsNo: existing.rsNo || "", row: existing, wrote: false };
+    }
+    const dup = await vrfAlreadyReceived(io, incoming);
+    if (dup) {
+      return {
+        ok: true,
+        kind: "receipt",
+        action: "already-on-vrf",
+        duplicate: true,
+        vrf: dup.vrf,
+        rsNo: dup.rsNo || "",
+        wrote: false,
+      };
+    }
+    if (!minted) minted = await allocSeries(io, "RS", 1);
+    incoming.rsNo = minted;
+    incoming.status = "Received";
+    incoming.voided = false;
+    incoming.source = "receipt";
+    rows.push(incoming);
+    await casWrite(io, "ops", "receipts", { rows: rows }, rec && rec.updated_at);
+    return { ok: true, kind: "receipt", action: "save", id: incoming.id, rsNo: incoming.rsNo, row: incoming, wrote: true };
+  });
+}
+
 async function applyClientMerge(spec, io) {
   spec = spec || {};
   if (spec.kind === "issue" || spec.kind === "repair" || spec.kind === "issue-ledger") {
@@ -396,7 +471,8 @@ async function applyClientMerge(spec, io) {
   if (spec.kind === "reserve") return mergeReserveDoc(spec, io);
   if (spec.kind === "bundle") return mergeBundle(spec, io);
   if (spec.kind === "issued") return mergeIssuedDoc(spec, io);
-  throw mergeError("bad_request", "Merge spec kind must be ledger, reserve, bundle, or issued");
+  if (spec.kind === "receipt") return mergeReceipt(spec, io);
+  throw mergeError("bad_request", "Merge spec kind must be ledger, reserve, bundle, issued, or receipt");
 }
 
 module.exports = {

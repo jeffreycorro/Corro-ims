@@ -905,6 +905,9 @@ function buildMonthlyVrfReport(input) {
       duplicateOf: String((reserve && reserve.duplicateOf) || "").trim(),
       voucherNo: voucherNoOf(reserve, slot.lines),
       wsNo: reportWsNo(reserve, slot.lines, status),
+      iwsNo: slipField(reserve, slot.lines, "iwsNo"),
+      rsNo: slipField(reserve, slot.lines, "rsNo"),
+      frsNo: slipField(reserve, slot.lines, "frsNo"),
       linkedReserveNo: slot.linkedReserveNo || (reserve && reserve.no != null ? String(reserve.no) : ""),
       fromLedger: slot.lines.length > 0,
       bought: anyLineBought(slot.lines),
@@ -1047,6 +1050,15 @@ function buildMonthlyVrfReport(input) {
   }
   return null;
 }
+function slipField(reserve, lines, field) {
+  var n = reserve && reserve[field] ? String(reserve[field]) : "";
+  if (n) return n;
+  var i;
+  for (i = 0; i < (lines || []).length; i++) {
+    if (lines[i] && lines[i][field]) return String(lines[i][field]);
+  }
+  return "";
+}
 function reportWsNo(reserve, lines, status) {
   var lib = slipLib();
   var subject = {
@@ -1081,6 +1093,9 @@ function publicRow(row) {
       duplicateOf: row.duplicateOf,
       voucherNo: row.voucherNo || "",
       wsNo: row.wsNo || "",
+      iwsNo: row.iwsNo || "",
+      rsNo: row.rsNo || "",
+      frsNo: row.frsNo || "",
     };
   }
 

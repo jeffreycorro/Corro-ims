@@ -31,6 +31,7 @@ function assertCollection(name) {
  *   ops/mechanic | ops/tasks | ops/breakdowns | ops/papers | ops/photoindex
  *   reserves/<YYYY> | reserves/index
  *   fuel/purchases | fuel/withdrawals
+ *   ops/receipts   receiving slips (RS). A void keeps the row.
  *   photos/<key>
  *   config/app | config/counter | config/rsvcounter | config/requesters
  *   builds/<BUILD>   {build, seq}
