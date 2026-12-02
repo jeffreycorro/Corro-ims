@@ -24,7 +24,7 @@ delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 
 const { handler } = require("../netlify/functions/db");
 
-const PAGE_BUILD = "2026-12-02 a";
+const PAGE_BUILD = "2026-12-02 b";
 const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
 
 const app = { nextVrf: 6123, nextReserve: 109 };
@@ -600,6 +600,8 @@ function loadShim(windowLike) {
 }
 
 function loadPage(windowLike) {
+  const requestSrc = fs.readFileSync(path.join(__dirname, "../public/vrf-request.js"), "utf8");
+  vm.runInNewContext(requestSrc, windowLike, { filename: "vrf-request.js" });
   const open = html.indexOf("<script>\n(function(){");
   const end = html.lastIndexOf("})();");
   if (open < 0 || end < 0) throw new Error("page script not found");
@@ -706,7 +708,7 @@ describe("new VRF save against the live store", () => {
     assert.equal(page.__api.BUILD, PAGE_BUILD);
     assert.equal(page.BUILD, PAGE_BUILD);
     assert.match(html, /window\.BUILD = BUILD/);
-    assert.match(html, /var BUILD = "2026-12-02 a"/);
+    assert.match(html, /var BUILD = "2026-12-02 b"/);
   });
 
   it("names gateWrite when the shim cannot see the page build", async () => {
