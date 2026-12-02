@@ -3,6 +3,8 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const {
+  DEFAULT_MODEL,
+  callAnthropic,
   coalesceMessages,
   extractText,
   extractToolCalls,
@@ -65,6 +67,7 @@ describe("anthropic contract", () => {
 
   it("extracts text and tool_use blocks from Anthropic content", () => {
     const content = [
+      { type: "thinking", thinking: "" },
       { type: "text", text: "Looking up" },
       { type: "tool_use", id: "t1", name: "find_employee", input: { query: "ada" } },
     ];
@@ -98,5 +101,82 @@ describe("anthropic contract", () => {
     }
     const limits = sampleLimits();
     assert.equal(limits.tools.maxCount, 8);
+  });
+
+  it("uses Claude Sonnet 5.5 and ignores the retired Sonnet 4.5 id", () => {
+    const prev = process.env.ANTHROPIC_MODEL;
+    const prevC = process.env.ANTHROPIC_MODEL_COMPLEX;
+    delete process.env.ANTHROPIC_MODEL;
+    delete process.env.ANTHROPIC_MODEL_COMPLEX;
+    try {
+      assert.equal(DEFAULT_MODEL, "claude-sonnet-5-5");
+      assert.equal(modelForTier("default"), "claude-sonnet-5-5");
+      assert.equal(modelForTier("complex"), "claude-sonnet-5-5");
+      process.env.ANTHROPIC_MODEL = "claude-sonnet-4-5";
+      process.env.ANTHROPIC_MODEL_COMPLEX = "claude-sonnet-4-5-20250929";
+      assert.equal(modelForTier("default"), "claude-sonnet-5-5");
+      assert.equal(modelForTier("complex"), "claude-sonnet-5-5");
+      process.env.ANTHROPIC_MODEL = "claude-sonnet-5";
+      delete process.env.ANTHROPIC_MODEL_COMPLEX;
+      assert.equal(modelForTier("default"), "claude-sonnet-5");
+    } finally {
+      if (prev === undefined) delete process.env.ANTHROPIC_MODEL;
+      else process.env.ANTHROPIC_MODEL = prev;
+      if (prevC === undefined) delete process.env.ANTHROPIC_MODEL_COMPLEX;
+      else process.env.ANTHROPIC_MODEL_COMPLEX = prevC;
+    }
+  });
+
+  it("retries an unknown retired model 404 on Claude Sonnet 5.5 and returns the text block", async () => {
+    const prev = process.env.ANTHROPIC_API_KEY;
+    const prevM = process.env.ANTHROPIC_MODEL;
+    process.env.ANTHROPIC_API_KEY = "sk-test";
+    process.env.ANTHROPIC_MODEL = "claude-retired-custom";
+    const originalFetch = global.fetch;
+    const sent = [];
+    global.fetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      sent.push(body);
+      if (body.model === "claude-retired-custom") {
+        return {
+          ok: false,
+          status: 404,
+          json: async () => ({
+            error: { type: "not_found_error", message: "model: claude-retired-custom" },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          content: [
+            { type: "thinking", thinking: "" },
+            { type: "text", text: "Site reporting time is 7:00 AM." },
+          ],
+          stop_reason: "end_turn",
+          model: body.model,
+        }),
+      };
+    };
+    try {
+      const out = await callAnthropic({
+        messages: [{ role: "user", content: "Draft a memo" }],
+        modelTier: "default",
+      });
+      assert.equal(out.text, "Site reporting time is 7:00 AM.");
+      assert.equal(out.model, "claude-sonnet-5-5");
+      assert.equal(sent.length, 2);
+      assert.equal(sent[0].model, "claude-retired-custom");
+      assert.equal(sent[0].thinking, undefined);
+      assert.equal(sent[1].model, "claude-sonnet-5-5");
+      assert.deepEqual(sent[1].thinking, { type: "between_tools" });
+    } finally {
+      global.fetch = originalFetch;
+      if (prev === undefined) delete process.env.ANTHROPIC_API_KEY;
+      else process.env.ANTHROPIC_API_KEY = prev;
+      if (prevM === undefined) delete process.env.ANTHROPIC_MODEL;
+      else process.env.ANTHROPIC_MODEL = prevM;
+    }
   });
 });

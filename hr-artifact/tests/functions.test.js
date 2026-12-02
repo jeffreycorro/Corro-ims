@@ -37,6 +37,8 @@ describe("netlify functions", () => {
     delete process.env.SUPABASE_ANON_KEY;
     delete process.env.SUPABASE_SERVICE_ROLE;
     delete process.env.ANTHROPIC_API_KEY;
+    delete process.env.ANTHROPIC_MODEL;
+    delete process.env.ANTHROPIC_MODEL_COMPLEX;
     delete process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
     delete process.env.GOOGLE_SERVICE_ACCOUNT_FILE;
     delete process.env.GOOGLE_SERVICE_ACCOUNT_BLOB;
@@ -285,6 +287,8 @@ describe("netlify functions", () => {
       assert.match(String(captured.url), /api\.anthropic\.com/);
       const sent = JSON.parse(captured.opts.body);
       assert.equal(sent.messages[0].content, "Draft a memo");
+      assert.equal(sent.model, "claude-sonnet-5-5");
+      assert.deepEqual(sent.thinking, { type: "between_tools" });
       assert.equal(captured.opts.headers["x-api-key"], "sk-test");
     } finally {
       global.fetch = originalFetch;
