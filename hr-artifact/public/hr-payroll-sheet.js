@@ -1810,9 +1810,30 @@
     return (Number(L && L.allowance) || 0) + (Number(L && L.incentive) || 0) + (Number(L && L.holPay) || 0) + (Number(L && L.addl) || 0);
   }
 
+  /* SSS loan and Pag-IBIG loan are part of the deduction total. The table
+     keeps its columns; the summary is the figure that has to match net. */
   function shownDeductions(L) {
     return (Number(L.sss) || 0) + (Number(L.phic) || 0) + (Number(L.hdmf) || 0)
-      + (Number(L.ca) || 0) + (Number(L.uniform) || 0) + (Number(L.late) || 0);
+      + (Number(L.ca) || 0) + (Number(L.uniform) || 0) + (Number(L.late) || 0)
+      + (Number(L.sssLoan) || 0) + (Number(L.hdmfLoan) || 0);
+  }
+
+  function isDraftDisclaimer(text) {
+    var t = String(text || "").replace(/\s+/g, " ").trim();
+    if (!t) return false;
+    var low = t.toLowerCase();
+    if (low.length > 220) return false;
+    return /this is a draft\b/.test(low)
+      || /\bdraft (?:copy|only|payroll|report)\b/.test(low)
+      || /figures may change/.test(low)
+      || /not yet approved/.test(low)
+      || /subject to change/.test(low)
+      || /\bdo not pay\b/.test(low)
+      || /hr can still change/.test(low)
+      || /for review only/.test(low)
+      || /pending approval/.test(low)
+      || /not an official/.test(low)
+      || /not the official/.test(low);
   }
 
   function reportName(name) {
@@ -1871,24 +1892,74 @@
     return items;
   }
 
-  function paginateReport(rows) {
-    if (rows.length <= 5) return [rows];
+  function noteChars(items) {
+    var n = 0;
+    (items || []).forEach(function (it) {
+      n += String(it.title || "").length + String(it.text || "").length;
+    });
+    return n;
+  }
+
+  /* Notes that do not fit under the employee rows get their own pages, so the
+     footer count matches the pages Chromium actually prints. */
+  function chunkNotes(items) {
+    var pages = [];
+    var cur = [];
+    var n = 0;
+    var budget = 620;
+    (items || []).forEach(function (it) {
+      var add = String(it.title || "").length + String(it.text || "").length + 24;
+      if (cur.length && n + add > budget) {
+        pages.push(cur);
+        cur = [];
+        n = 0;
+      }
+      cur.push(it);
+      n += add;
+    });
+    if (cur.length) pages.push(cur);
+    if (!pages.length) pages.push([]);
+    return pages;
+  }
+
+  /* reserved is how many row-slots the last page keeps for the total, the
+     payment block, the notes, and the sign-off. 0 packs employee rows only. */
+  function paginateReport(rows, reserved) {
+    var FIRST = 8;
+    var MID = 10;
+    var PAGE = 10;
+    reserved = Number(reserved) || 0;
+    if (reserved < 0) reserved = 0;
+    if (reserved > PAGE) reserved = PAGE;
+    var withRows = PAGE - reserved;
+    rows = rows || [];
+    if (!rows.length) return [[]];
+    if (!reserved) {
+      if (rows.length <= FIRST) return [rows.slice()];
+      var packed = [];
+      var p = 0;
+      packed.push(rows.slice(0, FIRST));
+      p = FIRST;
+      while (p < rows.length) {
+        packed.push(rows.slice(p, p + MID));
+        p += MID;
+      }
+      return packed;
+    }
+    if (rows.length <= Math.min(FIRST, withRows)) return [rows.slice()];
     var pages = [];
     var i = 0;
-    var first = Math.min(8, rows.length - 1);
-    pages.push(rows.slice(0, first));
-    i = first;
-    while (i < rows.length) {
-      var remain = rows.length - i;
-      if (remain <= 5) {
-        pages.push(rows.slice(i));
-        break;
-      }
-      var take = Math.min(12, remain - 5);
-      if (take < 1) take = remain;
+    var firstTake = Math.min(FIRST, Math.max(1, rows.length - withRows));
+    pages.push(rows.slice(0, firstTake));
+    i = firstTake;
+    while (rows.length - i > withRows) {
+      var room = rows.length - i - withRows;
+      var take = Math.min(MID, room);
+      if (take < 1) break;
       pages.push(rows.slice(i, i + take));
       i += take;
     }
+    pages.push(rows.slice(i));
     return pages;
   }
 
@@ -1897,7 +1968,7 @@
       + "@page{size:A4 landscape;margin:10mm 12mm 12mm}"
       + ".pay-rpt,.pay-rpt *{font-family:\"Segoe UI\",Calibri,Arial,sans-serif;box-sizing:border-box}"
       + ".pay-rpt{color:#1c1c1c}"
-      + ".pay-rpt-page{position:relative;background:#fff;min-height:170mm;page-break-after:always;break-after:page;overflow:hidden}"
+      + ".pay-rpt-page{position:relative;background:#fff;min-height:160mm;page-break-after:always;break-after:page;break-inside:avoid;page-break-inside:avoid}"
       + ".pay-rpt-page:last-child{page-break-after:auto;break-after:auto}"
       + ".pay-rpt-watermark{position:absolute;left:12%;top:34%;font-size:78px;font-weight:800;letter-spacing:.18em;color:rgba(196,107,42,.16);transform:rotate(-28deg);pointer-events:none;z-index:0}"
       + ".pay-rpt-head,.pay-rpt-foot,.pay-rpt-body{position:relative;z-index:1}"
@@ -1908,7 +1979,8 @@
       + ".pay-rpt-sub{font-size:10px;margin-top:2px;color:#243044}"
       + ".pay-rpt-meta{font-size:9px;color:#6b7280;margin-top:2px}"
       + ".pay-rpt-pill{display:inline-block;border-radius:999px;padding:5px 10px;font-size:11px;font-weight:700;color:#fff;background:#1e6b4f;white-space:nowrap}"
-      + ".pay-rpt-pill.draft{background:#c46b2a}"
+      + ".pay-rpt-pill.draft{background:#9c3131;border:2px solid #9c3131;border-radius:2px}"
+      + ".pay-rpt-pill[data-pay-pill='approved']{background:#ECFDF5;color:#0F6C5A;border:2px solid #0F6C5A;border-radius:2px;padding:4px 8px;font-size:12px;letter-spacing:.01em}"
       + ".pay-rpt-pill.other{background:#6e6a64}"
       + ".pay-rpt-kpis{display:flex;gap:4px;margin:0 0 8px}"
       + ".pay-rpt-kpi{flex:1;border:1px solid #d5dbe3;min-width:0;background:#fff}"
@@ -1918,6 +1990,7 @@
       + ".pay-rpt-kpi[data-kpi='net']{background:#eaf7ef}"
       + ".pay-rpt-kpi[data-kpi='gross'] .pay-rpt-kpi-v,.pay-rpt-kpi[data-kpi='net'] .pay-rpt-kpi-v{font-weight:800}"
       + ".pay-rpt-intro{font-size:11px;line-height:1.4;margin:0 0 8px}"
+      + ".pay-rpt-loans{font-size:9px;color:#243044;margin:-4px 0 8px}"
       + ".pay-rpt-table{width:100%;border-collapse:collapse;font-size:8.5px}"
       + ".pay-rpt-table th{background:#1f3a5f;color:#fff;font-weight:700;text-align:right;padding:4px 3px;border:1px solid #1f3a5f}"
       + ".pay-rpt-table th:first-child,.pay-rpt-table td:first-child{text-align:left}"
@@ -1961,8 +2034,9 @@
     if (printed) meta += " · Printed " + printed.day + ", " + printed.clockShort + " Asia/Manila";
     var pill;
     if (approved) {
+      var stampWhen = when ? when.day + (when.clockShort ? ", " + when.clockShort : "") : "";
       pill = '<span class="pay-rpt-pill" data-pay-pill="approved">APPROVED by Jeffrey James Corro'
-        + (when ? ", " + esc(when.day) : "") + "</span>";
+        + (stampWhen ? ", " + esc(stampWhen) : "") + "</span>";
     } else if (status === "draft") {
       pill = '<span class="pay-rpt-pill draft" data-pay-pill="draft">DRAFT</span>';
     } else {
@@ -2004,12 +2078,7 @@
     var otPay = sumCents(lines, function (L) { return L.otPay; });
     var other = sumCents(lines, otherEarnings);
     var gross = sumCents(lines, function (L) { return L.gross; });
-    var ded = sumCents(lines, function (L) { return L.sss; })
-      + sumCents(lines, function (L) { return L.phic; })
-      + sumCents(lines, function (L) { return L.hdmf; })
-      + sumCents(lines, function (L) { return L.ca; })
-      + sumCents(lines, function (L) { return L.uniform; })
-      + sumCents(lines, function (L) { return L.late; });
+    var ded = sumCents(lines, shownDeductions);
     var net = sumCents(lines, function (L) { return L.net; });
     var boxes = [
       ["people", "People", String(people), String(people)],
@@ -2028,13 +2097,26 @@
     }).join("") + "</div>";
   }
 
+  function loanNote(lines) {
+    var sssLoan = sumCents(lines, function (L) { return L.sssLoan; });
+    var hdmfLoan = sumCents(lines, function (L) { return L.hdmfLoan; });
+    if (!sssLoan && !hdmfLoan) return "";
+    var bits = [];
+    if (sssLoan) bits.push("SSS loan " + pesoCell(sssLoan / 100));
+    if (hdmfLoan) bits.push("Pag-IBIG loan " + pesoCell(hdmfLoan / 100));
+    return '<p class="pay-rpt-loans" data-pay-loans="1">Deductions include ' + bits.join(" and ") + ".</p>";
+  }
+
   function introHtml(run, status) {
+    /* Approved copies drop this disclaimer. The stamp, the header, and the
+       decisions list already say the run is approved. */
+    if (status === "approved") return "";
     var id = run.runId || ((run.kind || "weekly") + "|" + (run.from || ""));
     var kindWord = reportKindWord(run);
     var text = "This is the " + status + " " + kindWord + " payroll report. Figures come from the live HR portal payrun "
       + id + " (status " + status + ").";
     var note = String(run.note || run.notes || "").trim();
-    if (note) text += " " + note;
+    if (note && !isDraftDisclaimer(note)) text += " " + note;
     return '<p class="pay-rpt-intro">' + esc(text) + "</p>";
   }
 
@@ -2143,8 +2225,15 @@
     return h;
   }
 
-  function decisionsHtml(run, lines, status) {
-    var items = decisionItems(run, lines);
+  function reportDecisions(run, lines, status) {
+    return decisionItems(run, lines).filter(function (item) {
+      if (status !== "approved") return true;
+      return !isDraftDisclaimer(item.text) && !isDraftDisclaimer(item.title);
+    });
+  }
+
+  function decisionsHtml(run, lines, status, items) {
+    if (!items) items = reportDecisions(run, lines, status);
     if (!items.length) return "";
     var title = status === "approved" ? "Decisions on this approved run" : "Notes on this draft run";
     if (status === "submitted") title = "Notes on this submitted run";
@@ -2199,29 +2288,59 @@
     var when = approved ? manilaApprovalWhen(run.approvedAt) : null;
     var printed = manilaApprovalWhen(run.printedAt || new Date().toISOString());
     var lines = includedLines(run);
-    var pages = paginateReport(lines);
-    if (!pages.length) pages = [[]];
-    var pageCount = pages.length;
+    var decisions = reportDecisions(run, lines, status);
+    var chars = noteChars(decisions);
+    var extra = chars <= 80 ? 0 : Math.ceil((chars - 80) / 90);
+    var separate = chars > 400 || (5 + extra) > 8;
+    var dataPages = paginateReport(lines, separate ? 0 : (5 + extra));
+    var notePages = separate ? chunkNotes(decisions) : [decisions];
+    if (!dataPages.length) dataPages = [[]];
+    var sheets = [];
+    dataPages.forEach(function (chunk, idx) {
+      var lastData = idx === dataPages.length - 1;
+      sheets.push({
+        rows: chunk,
+        kpi: idx === 0,
+        total: !separate && lastData,
+        payment: !separate && lastData,
+        notes: !separate && lastData ? notePages[0] : null,
+        sign: !separate && lastData
+      });
+    });
+    if (separate) {
+      notePages.forEach(function (items, idx) {
+        var last = idx === notePages.length - 1;
+        sheets.push({
+          rows: [],
+          kpi: false,
+          total: idx === 0,
+          payment: last,
+          notes: items,
+          sign: last
+        });
+      });
+    }
+    var pageCount = sheets.length;
     var h = reportCss() + '<div class="pay-rpt" data-pay-report="1">';
-    pages.forEach(function (chunk, idx) {
-      var last = idx === pageCount - 1;
+    sheets.forEach(function (sheet, idx) {
       h += '<section class="pay-rpt-page" data-page="' + (idx + 1) + '">';
       if (status === "draft") h += '<div class="pay-rpt-watermark" aria-hidden="true">DRAFT</div>';
       h += reportHeader(run, approved, status, when, printed);
       h += '<div class="pay-rpt-body">';
-      if (idx === 0) {
+      if (sheet.kpi) {
         h += kpiStrip(lines);
+        h += loanNote(lines);
         h += introHtml(run, status);
       }
-      h += '<table class="pay-rpt-table">' + tableHead() + "<tbody>";
-      chunk.forEach(function (L) { h += rowHtml(L); });
-      if (last) h += totalRow(lines);
-      h += "</tbody></table>";
-      if (last) {
-        h += paymentReportHtml(lines);
-        h += decisionsHtml(run, lines, status);
-        h += signOffHtml(run, approved, when);
+      if (sheet.rows.length || sheet.total) {
+        h += '<table class="pay-rpt-table">' + tableHead() + "<tbody>";
+        sheet.rows.forEach(function (L) { h += rowHtml(L); });
+        if (sheet.total) h += totalRow(lines);
+        h += "</tbody></table>";
       }
+      if (sheet.payment) h += paymentReportHtml(lines);
+      if (sheet.notes) h += decisionsHtml(run, lines, status, sheet.notes);
+      if (sheet.sign) h += signOffHtml(run, approved, when);
       h += "</div>";
       h += reportFooter(run, approved, status, when, idx + 1, pageCount);
       h += "</section>";

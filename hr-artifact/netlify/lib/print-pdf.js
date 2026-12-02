@@ -1,8 +1,6 @@
 "use strict";
 
-const { execFileSync } = require("child_process");
 const fs = require("fs");
-const os = require("os");
 const path = require("path");
 
 function decodeDataUrl(url) {
@@ -108,40 +106,123 @@ function signatureFromHtml(html) {
 
 function findChrome() {
   const env = process.env.HR_PDF_CHROME || process.env.CHROME_PATH || "";
-  const candidates = [env, "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser"];
+  const candidates = [
+    env,
+    "/usr/local/bin/google-chrome",
+    "/usr/local/bin/google-chrome-stable",
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+  ];
   for (let i = 0; i < candidates.length; i++) {
     if (candidates[i] && fs.existsSync(candidates[i])) return candidates[i];
   }
   return "";
 }
 
-function chromePdf(html) {
-  const chrome = findChrome();
-  if (!chrome) return null;
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hr-pdf-"));
-  const htmlPath = path.join(dir, "report.html");
-  const pdfPath = path.join(dir, "report.pdf");
-  const doc = "<!doctype html><html><head><meta charset=\"utf-8\"></head><body>" + html + "</body></html>";
-  fs.writeFileSync(htmlPath, doc);
+function pdfBytes(value) {
+  if (!value) return null;
+  const buf = Buffer.from(value);
+  if (buf.length < 100 || buf.slice(0, 4).toString() !== "%PDF") return null;
+  return buf;
+}
+
+function chromiumModule(mod) {
+  if (mod && typeof mod.executablePath === "function") return mod;
+  if (mod && mod.default && typeof mod.default.executablePath === "function") return mod.default;
+  return null;
+}
+
+async function sparticuzLaunch() {
+  let loaded;
   try {
-    execFileSync(chrome, [
-      "--headless=new",
-      "--disable-gpu",
-      "--no-sandbox",
-      "--no-pdf-header-footer",
-      "--print-to-pdf-no-header",
-      "--print-to-pdf=" + pdfPath,
-      "file://" + htmlPath,
-    ], { timeout: 20000, stdio: "ignore" });
-    if (!fs.existsSync(pdfPath)) return null;
-    const bytes = fs.readFileSync(pdfPath);
-    if (bytes.length < 5 || bytes.slice(0, 4).toString() !== "%PDF") return null;
-    return bytes;
+    loaded = chromiumModule(require("@sparticuz/chromium"));
   } catch (e) {
     return null;
-  } finally {
-    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e2) {}
   }
+  if (!loaded) return null;
+  try {
+    loaded.setGraphicsMode = false;
+    const executablePath = await loaded.executablePath();
+    if (!executablePath) return null;
+    return {
+      executablePath: executablePath,
+      args: loaded.args,
+      headless: loaded.headless === undefined ? true : loaded.headless,
+      defaultViewport: loaded.defaultViewport || { width: 1400, height: 900 },
+    };
+  } catch (e) {
+    console.error("HR payroll PDF renderer:", e && e.message ? e.message : e);
+    return null;
+  }
+}
+
+function documentHtml(html) {
+  return "<!doctype html><html><head><meta charset=\"utf-8\"></head><body>" + String(html || "") + "</body></html>";
+}
+
+/* Chromium on Netlify (the Sparticuz build) or a local Chrome, driven by
+   puppeteer-core, so the approved PDF is the same HTML as the portal print.
+   pdf-lib remains the fallback when neither browser can start. */
+async function browserPdf(html) {
+  let puppeteer;
+  try {
+    puppeteer = require("puppeteer-core");
+  } catch (e) {
+    return null;
+  }
+  const attempts = [];
+  const local = findChrome();
+  if (local) {
+    attempts.push({
+      executablePath: local,
+      args: ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--disable-setuid-sandbox"],
+      headless: true,
+      defaultViewport: { width: 1400, height: 900 },
+    });
+  } else {
+    const packed = await sparticuzLaunch();
+    if (packed) attempts.push(packed);
+  }
+  if (!attempts.length) return null;
+  const doc = documentHtml(html);
+  for (let i = 0; i < attempts.length; i++) {
+    const opt = attempts[i];
+    let browser = null;
+    try {
+      browser = await puppeteer.launch({
+        args: opt.args,
+        defaultViewport: opt.defaultViewport,
+        executablePath: opt.executablePath,
+        headless: opt.headless,
+      });
+      const page = await browser.newPage();
+      await page.setContent(doc, { waitUntil: "load", timeout: 25000 });
+      const bytes = await page.pdf({
+        printBackground: true,
+        preferCSSPageSize: true,
+        displayHeaderFooter: false,
+        width: "297mm",
+        height: "210mm",
+        margin: { top: "0", right: "0", bottom: "0", left: "0" },
+        timeout: 25000,
+      });
+      const buf = pdfBytes(bytes);
+      if (buf) return buf;
+    } catch (e) {
+      console.error("HR payroll PDF renderer:", e && e.message ? e.message : e);
+    } finally {
+      if (browser) {
+        try { await browser.close(); } catch (e2) {}
+      }
+    }
+    if (i === 0 && local) {
+      const packed = await sparticuzLaunch();
+      if (packed) attempts.push(packed);
+    }
+  }
+  return null;
 }
 
 async function embedFaces(pdf) {
@@ -233,16 +314,15 @@ async function pdfLibPdf(html) {
 }
 
 /**
- * The Print button saves hrPaySheet.printHTML. Chrome print-to-pdf uses that
- * same HTML when a browser is on the machine. Otherwise the PDF is the text
- * and e-signature image from that HTML, via pdf-lib.
+ * The Print button and hr-approve share hrPaySheet.printHTML. Chromium prints
+ * that HTML. pdf-lib is only the fallback when no browser can start.
  */
 async function renderPrintPdf(html, opts) {
   opts = opts || {};
   if (typeof opts.render === "function") return Buffer.from(await opts.render(html));
   if (opts.preferChrome !== false) {
-    const chrome = chromePdf(html);
-    if (chrome) return chrome;
+    const styled = await browserPdf(html);
+    if (styled) return styled;
   }
   return pdfLibPdf(html);
 }
