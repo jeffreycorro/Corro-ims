@@ -10,7 +10,7 @@
   publish = "public"
 
 [build.environment]
-  NODE_VERSION = "20"
+  NODE_VERSION = "22"
   # Tiny Functions-safe flag. Makes auth/drive try Netlify Blobs for the
   # service account even when NETLIFY=true is missing at Lambda runtime.
   GOOGLE_SERVICE_ACCOUNT_BLOB = "1"
@@ -18,7 +18,7 @@
 [functions]
   directory = "netlify/functions"
   node_bundler = "esbuild"
-  external_node_modules = ["@netlify/blobs"]
+  external_node_modules = ["@netlify/blobs", "@sparticuz/chromium", "puppeteer-core"]
 
 [functions.sample]
   timeout = 26
@@ -47,6 +47,8 @@
     "public/separated-roster.json",
     "netlify/lib/fonts/DejaVuSans-subset.ttf",
     "netlify/lib/fonts/DejaVuSans-Bold-subset.ttf",
+    "node_modules/@sparticuz/chromium/**",
+    "node_modules/puppeteer-core/**",
   ]
 
 # Skip PR / branch preview deploys from this config when Netlify honors ignore.
