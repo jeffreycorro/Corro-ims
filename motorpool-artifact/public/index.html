@@ -1,4 +1,4 @@
-<!doctype html><html><head><script src="/claude-shim.js"></script><link rel="manifest" href="/manifest.json"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/favicon.svg"><link rel="stylesheet" href="/pwa.css"><script src="/pwa.js"></script><script src="/vrf-report.js"></script><script src="/fuel-audit.js"></script><script src="/stock-fifo.js"></script><script src="/voucher-no.js"></script><script src="/vrf-save-guard.js"></script><script src="/vrf-cancel.js"></script><script src="/vrf-liquidation.js"></script><script src="/requesters.js"></script><script src="/photo-batch.js"></script><script src="/approvers.js"></script><script src="/withdrawal-slip.js"></script><script src="/site-vrf.js"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><title>Corcondev Motorpool</title>
+<!doctype html><html><head><script src="/claude-shim.js"></script><link rel="manifest" href="/manifest.json"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/favicon.svg"><link rel="stylesheet" href="/pwa.css"><script src="/pwa.js"></script><script src="/vrf-report.js"></script><script src="/fuel-audit.js"></script><script src="/stock-fifo.js"></script><script src="/voucher-no.js"></script><script src="/vrf-save-guard.js"></script><script src="/vrf-request.js"></script><script src="/vrf-cancel.js"></script><script src="/vrf-liquidation.js"></script><script src="/requesters.js"></script><script src="/photo-batch.js"></script><script src="/approvers.js"></script><script src="/withdrawal-slip.js"></script><script src="/site-vrf.js"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><title>Corcondev Motorpool</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600&family=Archivo+Narrow:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
@@ -450,7 +450,7 @@ var CONTAINER_L = 20, REORDER_L = 200, CRITICAL_L = 80;
    This label is inside the page function. The shim reads window.BUILD when it
    sends a save. Without that copy every save goes out with an empty build and
    the server answers "Reload the page". */
-var BUILD = "2026-12-02 a";
+var BUILD = "2026-12-02 b";
 try { window.BUILD = BUILD; } catch (e) {}
 var DAY = 86400000, MO = 30.44;
 
@@ -19396,22 +19396,18 @@ async function sendForApproval(d,btn,opts){
     var fuelPrevNote=fuelPrevNoteForNewVrf(d.veh, parseOdo(d.odo), d.date||iso(), rows);
     /* Usage notes never stop this send. A station fill with no prior odometer
        (MC-02) is not over a limit, and a blank litres box is not 1 L. */
-    /* No number yet. The server assigns one only if this row is saved. */
-    hold={no:"",vrfNo:"",date:d.date||iso(),
-      kind:fuelSpendKind({work:d.work,lines:rows}),veh:d.veh,work:d.work,
-      litres:fuelish?litres:null,
-      project:d.project,budget:total,needBy:"",
-      scope:(d.purpose?d.purpose+" — ":"")+summary,
-      requestedBy:who,requestedByEmpNo:pickedReq.requestedByEmpNo,status:"Requested",
-      approvedBudget:null,approvedBy:"",approvedAt:"",decisionNote:"",
-      vrfs:[],jo:"",actual:null,liquidatedAt:"",
-      draftLines:rows.map(function(l){ return {cat:l.cat,item:l.item,supplier:l.supplier,
-        qty:l.qty,unit:l.unit,price:l.price,liters:l.liters,work:l.work||d.work}; }),
-      draftOdo:d.odo||"", odoAtRequest:parseOdo(d.odo), draftPurpose:d.purpose||"",
+    /* No number yet. The server assigns one only if this row is saved.
+       The hold shape is VrfRequest.buildHold, shared with the key-gated API. */
+    hold=Object.assign(VrfRequest.buildHold({
+      date:d.date||iso(), veh:d.veh, work:d.work, project:d.project,
+      purpose:d.purpose||"", odo:d.odo||"", lines:rows, summary:summary,
+      litres:fuelish?litres:null, budget:total,
+      kind:fuelSpendKind({work:d.work,lines:rows}),
+      requestedBy:who, requestedByEmpNo:pickedReq.requestedByEmpNo,
+      submissionId:d.submissionId,
       preparedSig:(function(){ var s=draftPreparedSig(d); return s.data||""; })(),
-      preparedSigName:(function(){ var s=draftPreparedSig(d); return s.data?s.name:""; })(),
-      justification:"",justifiedBy:"",varianceBy:"",varianceAt:"",varianceNote:"",
-      submissionId:d.submissionId};
+      preparedSigName:(function(){ var s=draftPreparedSig(d); return s.data?s.name:""; })()
+    }), {status:"Requested", odoAtRequest:parseOdo(d.odo)});
     if(fuelish) fillReserveFuelLitres(hold);
     if(fuelish){
       var photoSt=fuelAudit()?fuelAudit().fuelPhotoStatus(d.photos||[]):null;

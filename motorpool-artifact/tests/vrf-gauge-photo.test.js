@@ -23,8 +23,8 @@ const vrf6298 = {
 };
 
 describe("gauge photo is read from the attachment, not only fuelPhotos.gauge", () => {
-  it("is build 2026-12-02 a and does not change approve-vrf", () => {
-    assert.match(html, /var BUILD = "2026-12-02 a"/);
+  it("is build 2026-12-02 b and does not change approve-vrf", () => {
+    assert.match(html, /var BUILD = "2026-12-02 b"/);
     assert.doesNotMatch(approveSrc, /encoderChecklist|fuelPhotos|odoOverride/);
   });
 
