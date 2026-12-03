@@ -16,8 +16,8 @@ function sliceFn(source, startMark, endMark) {
 }
 
 describe("fuel gauge photo does not block Send for approval", () => {
-  it("is build 2026-12-02 d", () => {
-    assert.match(html, /var BUILD = "2026-12-02 d"/);
+  it("is build 2026-12-03 a", () => {
+    assert.match(html, /var BUILD = "2026-12-03 a"/);
   });
 
   it("reports No gauge photo and does not mark the photo set as a hard miss", () => {

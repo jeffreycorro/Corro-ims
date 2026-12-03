@@ -18,6 +18,9 @@
     ["Cash", "Cash — either desk"]
   ];
   var SUPPLIERS = null;
+  var SUPPLIERS_LOADING = false;
+  /* Selects on the open Site requests card. draw() replaces this list. */
+  var stationSelects = [];
   /* Page helpers. init() fills these before New VRF paints. Calling one that
      was not handed over throws the same kind of ReferenceError a bare name
      would, instead of reading a global that is not there. */
@@ -108,6 +111,7 @@
 
     function draw(data) {
       bd.innerHTML = "";
+      stationSelects = [];
       var ps = data.psrfs || [];
       if (!ps.length) { bd.appendChild(el("div", "hint", "No site request is waiting.")); return; }
       ps.forEach(function (p) {
@@ -135,35 +139,105 @@
         var pay = el("select");
         ROUTES.forEach(function (x) { var o = new Option(x[1], x[0]); if (x[0] === payDefault) o.selected = true; pay.appendChild(o); });
         row.appendChild(pay);
-        var sup = el("input"); sup.placeholder = "Fuel station (Supplier List)"; sup.setAttribute("list", "svSupList"); sup.style.minWidth = "220px";
-        if (remembered && remembered.supplier) sup.value = remembered.supplier;
+        /* P.O. fuel station: only the Supplier List names loadSuppliers() fetched. */
+        var sup = el("select");
+        sup.setAttribute("data-sv-station", "1");
+        sup.setAttribute("aria-label", "Fuel station");
+        sup.style.minWidth = "220px";
+        if (remembered && remembered.supplier) sup.setAttribute("data-remembered", String(remembered.supplier));
+        stationSelects.push(sup);
+        fillStationSelect(sup);
         row.appendChild(sup);
-        function syncSup() { sup.style.display = pay.value === "P.O." ? "" : "none"; if (pay.value === "P.O.") loadSuppliers(); }
+        var stationHint = el("span", "hint", "Not listed? Ask Procurement to add it to the Supplier List.");
+        row.appendChild(stationHint);
+        function syncSup() {
+          var show = pay.value === "P.O.";
+          sup.style.display = show ? "" : "none";
+          stationHint.style.display = show ? "" : "none";
+          if (show) loadSuppliers();
+        }
         pay.addEventListener("change", syncSup); syncSup();
         var mk = el("button", "btn pri", "Make VRF");
         mk.addEventListener("click", function () {
           var lines = picks.filter(function (x) { return x.cb.checked; }).map(function (x) { return x.l; });
           if (!lines.length) { toast("Tick at least one line."); return; }
-          if (pay.value === "P.O." && !sup.value.trim()) { toast("Paid by P.O.: name the fuel station."); return; }
-          make(p, lines, { payBy: pay.value, supplier: pay.value === "P.O." ? sup.value.trim() : "" });
+          if (pay.value === "P.O." && !String(sup.value || "").trim()) { toast("Paid by P.O.: name the fuel station."); return; }
+          make(p, lines, { payBy: pay.value, supplier: pay.value === "P.O." ? String(sup.value || "").trim() : "" });
         });
         row.appendChild(mk);
         box.appendChild(row);
         bd.appendChild(box);
       });
-      var dl = document.getElementById("svSupList") || el("datalist"); dl.id = "svSupList"; bd.appendChild(dl);
     }
     return c;
   }
 
+  function stationName(n) {
+    return typeof n === "string" ? n.trim() : "";
+  }
+  function stationKey(raw) {
+    return String(raw == null ? "" : raw).trim().toLowerCase();
+  }
+  /* Placeholder until the list arrives, then only those names. An empty list
+     stays empty — staff cannot type a station that Procurement has not added. */
+  function fillStationSelect(sel) {
+    var want = stationKey(sel.getAttribute("data-remembered") || "");
+    while (sel.options.length) sel.remove(0);
+    if (SUPPLIERS == null) {
+      sel.appendChild(new Option("Loading stations…", ""));
+      sel.value = "";
+      return;
+    }
+    if (!SUPPLIERS.length) {
+      sel.appendChild(new Option("No stations on Supplier List — ask Procurement", ""));
+      sel.value = "";
+      return;
+    }
+    sel.appendChild(new Option("— pick fuel station —", ""));
+    var matched = "";
+    SUPPLIERS.forEach(function (name) {
+      sel.appendChild(new Option(name, name));
+      if (!matched && want && stationKey(name) === want) matched = name;
+    });
+    sel.value = matched;
+  }
+  function fillStationSelects() {
+    var kept = [];
+    for (var i = 0; i < stationSelects.length; i++) {
+      var sel = stationSelects[i];
+      if (!sel || !sel.parentNode) continue;
+      kept.push(sel);
+      fillStationSelect(sel);
+    }
+    if (typeof document !== "undefined" && document.querySelectorAll) {
+      var nodes = document.querySelectorAll("select[data-sv-station]");
+      for (var j = 0; j < nodes.length; j++) {
+        if (kept.indexOf(nodes[j]) >= 0) continue;
+        if (!nodes[j].parentNode) continue;
+        kept.push(nodes[j]);
+        fillStationSelect(nodes[j]);
+      }
+    }
+    stationSelects = kept;
+  }
   function loadSuppliers() {
-    if (SUPPLIERS) return;
-    SUPPLIERS = [];
+    if (SUPPLIERS) { fillStationSelects(); return; }
+    if (SUPPLIERS_LOADING) return;
+    SUPPLIERS_LOADING = true;
     req("GET", "?view=suppliers").then(function (b) {
-      SUPPLIERS = b.data || [];
-      var dl = document.getElementById("svSupList"); if (!dl) return;
-      dl.innerHTML = ""; SUPPLIERS.forEach(function (n) { dl.appendChild(new Option(n, n)); });
-    }).catch(function () { SUPPLIERS = null; });
+      var data = b && Array.isArray(b.data) ? b.data : [];
+      var names = [];
+      data.forEach(function (n) {
+        var name = stationName(n);
+        if (name) names.push(name);
+      });
+      SUPPLIERS = names;
+      SUPPLIERS_LOADING = false;
+      fillStationSelects();
+    }).catch(function () {
+      SUPPLIERS = null;
+      SUPPLIERS_LOADING = false;
+    });
   }
 
   /* The request was saved: hold the site's lines for this VRF / RSV so no one decides them twice. */
