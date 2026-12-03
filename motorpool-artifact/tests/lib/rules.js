@@ -2616,6 +2616,20 @@
     return serverRows;
   }
 
+  function photoMetaKey(x) {
+    if (!x || x.bytes == null || x.bytes === "") return "";
+    return (
+      "meta:" +
+      (x.bytes || 0) +
+      "|" +
+      (x.w || "") +
+      "x" +
+      (x.h || "") +
+      "|" +
+      String(x.caption || x.filename || x.name || "")
+    );
+  }
+
   function photoFingerprint(x) {
     if (!x) return "";
     if (x.data) {
@@ -2635,6 +2649,8 @@
       );
     }
     if (x.url) return "url:" + String(x.url);
+    var meta = photoMetaKey(x);
+    if (meta) return meta;
     return String(x.id || x.vrf + "__" + (x.idx || "") + "__" + (x.at || ""));
   }
 

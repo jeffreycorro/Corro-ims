@@ -7,6 +7,7 @@
  * The number is stored on the reserve and on each ledger row as wsNo.
  * It is never reused and never renumbered. Cancelling, Not bought, or
  * voiding the VRF keeps the number. Viewing a VRF does not assign one.
+ * An Approved reserve saved with a blank number gets one on the next save.
  *
  * The counter itself lives in Supabase (motorpool_docs config/ws-counter).
  * This file is the shared shape: formatting, which VRF qualifies, and the
@@ -159,15 +160,22 @@
     var st = String(status || "");
     return st === "Approved" || st === "Closed" || st === "Flagged";
   }
-  /* True only when this save is the approval itself. An already-approved
-     VRF with no number stays unnumbered — viewing or healing it does not
-     mint a slip. */
+  /* True when this save is the approval itself (Requested, or nothing, to
+     Approved / Closed / Flagged). */
   function approvalTransition(prior, incoming) {
     if (!incoming || !approvedEnough(incoming.status)) return false;
     if (!prior) return true;
     var prev = String(prior.status || "");
     if (!prev || pendingStatus(prev)) return true;
     return false;
+  }
+  /* An Approved fuel reserve with a blank number is numbered on the save
+     or the approval, whichever path stored it. Viewing leaves assign false. */
+  function approvedWithBlankSlip(prior, incoming) {
+    function isApproved(row) {
+      return String((row && row.status) || "") === "Approved";
+    }
+    return isApproved(incoming) || isApproved(prior);
   }
   function applyWs(hold, rows, ws) {
     if (!ws) return "";
@@ -186,7 +194,9 @@
   }
   /**
    * Decide the slip number for one save. Does not allocate.
-   * allocate: true means the caller should take the next counter value.
+   * allocate: true means the caller should take the next counter value
+   * from motorpool_alloc_ws_no. A stored number is never replaced.
+   * assign must be true; opening a slip does not set it.
    */
   function planSlip(spec) {
     spec = spec || {};
@@ -204,7 +214,7 @@
       supplier: hold && hold.supplier,
       kind: hold && hold.kind
     });
-    if (spec.assign === true && reserve && approvalTransition(prior, hold)) {
+    if (spec.assign === true && reserve && (approvalTransition(prior, hold) || approvedWithBlankSlip(prior, hold))) {
       return { wsNo: "", allocate: true };
     }
     if (incomingWs) return { wsNo: incomingWs, allocate: false };

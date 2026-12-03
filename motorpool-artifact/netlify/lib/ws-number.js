@@ -10,8 +10,8 @@
  * compare-and-swap on the same document.
  *
  * A number already stored on the reserve or a ledger row is kept.
- * This module does not allocate when an already-approved VRF is only
- * being re-saved, healed, or opened.
+ * An Approved fuel reserve whose wsNo is still blank is numbered on the
+ * save or the approval. Opening or viewing a slip does not allocate.
  */
 
 const ws = require("../../public/ws-number.js");
@@ -155,8 +155,8 @@ async function assignSlipOnSpec(spec, io) {
 }
 
 /**
- * API / bot approval. assign is true only for the approval write itself,
- * not for a heal of an already-approved VRF and not for a no-op repeat.
+ * API / bot approval and an already-approved save. assign is true for the
+ * write. A repeat that already has a number does not take another.
  */
 async function stampHold(hold, rows, opts) {
   opts = opts || {};
@@ -200,7 +200,14 @@ function copyMovement(payload, hold, rows) {
 async function attachApprovalSlip(result, store) {
   if (!result || !result.hold) return "";
   const existing = ws.readWsNo(result.hold, { rows: result.rows || [] });
-  if (result.noop || result.heal || !result.writeReserve) {
+  const fuel = ws.isReserveWithdrawal(result.hold) || ws.isReserveWithdrawal({
+    rows: result.rows || [],
+    work: result.hold.work,
+    supplier: result.hold.supplier,
+    kind: result.hold.kind,
+  });
+  const approvedBlank = fuel && String(result.hold.status || "") === "Approved" && !existing;
+  if ((result.noop || result.heal || !result.writeReserve) && !approvedBlank) {
     if (existing && result.payload) result.payload.wsNo = existing;
     copyMovement(result.payload, result.hold, result.rows);
     return existing || "";
@@ -208,10 +215,11 @@ async function attachApprovalSlip(result, store) {
   const wsNo = await stampHold(result.hold, result.rows || [], {
     io: store,
     assign: true,
-    prior: { status: "Requested" },
+    prior: { status: result.heal || result.noop ? "Approved" : "Requested" },
     priorRows: [],
   });
   const kept = wsNo || existing;
+  if (kept && !existing) result.writeReserve = true;
   if (kept && result.payload) result.payload.wsNo = kept;
   copyMovement(result.payload, result.hold, result.rows);
   return kept || "";

@@ -153,6 +153,18 @@ describe("infer job and gates", () => {
       [{ id: "vrf-5793__1", vrf: "5793", idx: 1, data: data, bytes: 12, w: 64, h: 40, caption: "Gauge before filling" }],
     ]);
     assert.equal(merged.length, 1);
+    const sameFile = { bytes: 48211, w: 1024, h: 768, caption: "Gauge before fill" };
+    const owners = mergePhotoLists([
+      [{ id: "vrf-6494__1", vrf: "6494", idx: 1, bytes: sameFile.bytes, w: sameFile.w, h: sameFile.h, caption: sameFile.caption }],
+      [{ id: "vrf-RSV-480__1", vrf: "RSV-480", idx: 1, bytes: sameFile.bytes, w: sameFile.w, h: sameFile.h, filename: sameFile.caption }],
+    ]);
+    assert.equal(owners.length, 1);
+    assert.equal(owners[0].id, "vrf-6494__1");
+    const distinct = mergePhotoLists([
+      [{ id: "vrf-6494__1", vrf: "6494", idx: 1, bytes: 48211, w: 1024, h: 768, caption: "Gauge before fill" }],
+      [{ id: "vrf-6494__2", vrf: "6494", idx: 2, bytes: 900, w: 400, h: 300, caption: "Receipt" }],
+    ]);
+    assert.equal(distinct.length, 2);
   });
 
   it("office hash compare is hex-only and never stores plaintext", () => {
