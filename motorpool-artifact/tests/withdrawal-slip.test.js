@@ -131,8 +131,8 @@ describe("withdrawal slip — page wiring", () => {
     assert.equal(checked.status, 0, checked.stderr || "node --check failed");
   });
 
-  it("is build 2026-12-02 d and leaves the VRF print gates alone", () => {
-    assert.match(html, /var BUILD = "2026-12-02 d"/);
+  it("is build 2026-12-03 a and leaves the VRF print gates alone", () => {
+    assert.match(html, /var BUILD = "2026-12-03 a"/);
     assert.match(html, /<script src="\/withdrawal-slip\.js"><\/script>/);
     assert.match(html, /return api\.mayPrint\(view\)/);
     assert.match(html, /var VARIANCE_PRINT_MAX=0\.50/);
@@ -173,5 +173,51 @@ describe("withdrawal slip — page wiring", () => {
     assert.match(sheet, /slipInner\(model\)/);
     assert.match(sheet, /window\.print\(\)/);
     assert.match(sheet, /pullPrintPhoto/);
+  });
+
+  it("counts one photo when two owners hold the same file, and Print does not wait forever", () => {
+    const start = html.indexOf("function photoMetaKey");
+    const end = html.indexOf("function photoOwnersForReserve");
+    assert.ok(start > 0 && end > start);
+    const api = new Function(
+      html.slice(start, end) + "\nreturn { photoFingerprint: photoFingerprint, mergePhotoLists: mergePhotoLists };"
+    )();
+    const gauge = { bytes: 48211, w: 1024, h: 768, caption: "Gauge before fill" };
+    const merged = api.mergePhotoLists([
+      [{ id: "vrf-6494__1", vrf: "6494", idx: 1, bytes: gauge.bytes, w: gauge.w, h: gauge.h, caption: gauge.caption }],
+      [{ id: "vrf-RSV-480__1", vrf: "RSV-480", idx: 1, bytes: gauge.bytes, w: gauge.w, h: gauge.h, filename: gauge.caption }],
+    ]);
+    assert.equal(merged.length, 1);
+    assert.equal(api.photoFingerprint(merged[0]), "meta:48211|1024x768|Gauge before fill");
+    const model = slip.slipModel(fixture({
+      photos: [
+        { id: "vrf-6494__1", caption: "Gauge before fill", bytes: 48211, w: 1024, h: 768 },
+        { id: "vrf-RSV-480__1", caption: "Gauge before fill", bytes: 48211, w: 1024, h: 768 },
+        { id: "vrf-6494__2", caption: "Receipt", bytes: 900, w: 400, h: 300 },
+      ],
+    }));
+    assert.equal(model.photos.length, 2);
+    assert.match(slip.slipInner(model), /Photos on file — VRF 9001 \(2\)/);
+    const onlyTwin = slip.slipModel(fixture({
+      photos: [
+        { id: "vrf-6494__1", caption: "Gauge before fill", bytes: 48211, w: 1024, h: 768 },
+        { id: "vrf-RSV-480__1", filename: "Gauge before fill", bytes: 48211, w: 1024, h: 768 },
+      ],
+    }));
+    assert.equal(onlyTwin.photos.length, 1);
+    assert.match(slip.slipInner(onlyTwin), /Photos on file — VRF 9001 \(1\)/);
+
+    const sheet = sliceFn(html, "function showWithdrawalSlipSheet(entry, subject, model)", "function askMarkDuplicate");
+    assert.match(sheet, /dedupeSlipPhotos/);
+    assert.match(sheet, /SLIP_PRINT_WAIT_MS=8000/);
+    assert.match(sheet, /photoWaitOver=true/);
+    assert.match(sheet, /Waiting for pictures \(/);
+    assert.match(sheet, /" photo"\+\(files\.length>1\?"s":""\)\+" on the slip"/);
+    assert.match(sheet, /skipUnloadedFigures/);
+    assert.match(sheet, /printb\.disabled=false/);
+    assert.doesNotMatch(sheet, /allocWs|motorpool_alloc_ws_no|planSlip\(/);
+    assert.match(html, /return api\.mayPrint\(view\)/);
+    assert.match(html, /var VARIANCE_PRINT_MAX=0\.50/);
+    assert.doesNotMatch(auditSrc, /withdrawal slip/i);
   });
 });

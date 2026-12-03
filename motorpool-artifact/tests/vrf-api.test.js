@@ -12,7 +12,7 @@ const vrfRequest = require("../public/vrf-request");
 
 const KEY = "test-vrf-api-key";
 const HASH = crypto.createHash("sha256").update(KEY, "utf8").digest("hex");
-const BUILD = "2026-12-02 d";
+const BUILD = "2026-12-03 a";
 const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
 
 function seed() {
@@ -243,9 +243,9 @@ describe("vrf-api auth", () => {
 });
 
 describe("vrf-api create", () => {
-  it("is build 2026-12-02 d and shares the form hold", () => {
+  it("is build 2026-12-03 a and shares the form hold", () => {
     assert.equal(vrfRequest.BUILD, BUILD);
-    assert.match(html, /var BUILD = "2026-12-02 d"/);
+    assert.match(html, /var BUILD = "2026-12-03 a"/);
     assert.match(html, /VrfRequest\.buildHold/);
     assert.match(html, /issueReserveConfirmed\(hold\)/);
     assert.match(html, /status:"Requested"/);

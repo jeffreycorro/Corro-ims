@@ -450,7 +450,7 @@ var CONTAINER_L = 20, REORDER_L = 200, CRITICAL_L = 80;
    This label is inside the page function. The shim reads window.BUILD when it
    sends a save. Without that copy every save goes out with an empty build and
    the server answers "Reload the page". */
-var BUILD = "2026-12-02 d";
+var BUILD = "2026-12-03 a";
 try { window.BUILD = BUILD; } catch (e) {}
 var DAY = 86400000, MO = 30.44;
 
@@ -5871,11 +5871,19 @@ function mediaThumb(x,alt){
 }
 function photoKey(vrf,n){ return "vrf-"+String(vrf).replace(/[^A-Za-z0-9_.~:@+-]/g,"_")+"__"+n; }
 /* The same clip is written under RSV-{no} and the VRF number so either
-   file can find it. Treat matching image bytes as one picture. */
+   file can find it. Treat matching image bytes as one picture. A metadata
+   row has no data and no url yet — the id differs per owner — so match on
+   size and caption until the bytes arrive. */
+function photoMetaKey(x){
+  if(!x||x.bytes==null||x.bytes==="") return "";
+  return "meta:"+(x.bytes||0)+"|"+(x.w||"")+"x"+(x.h||"")+"|"+String(x.caption||x.filename||x.name||"");
+}
 function photoFingerprint(x){
   if(!x) return "";
   if(x.data) return "img:"+(x.bytes||0)+"|"+(x.w||"")+"x"+(x.h||"")+"|"+String(x.caption||"")+"|"+String(x.data).length+"|"+String(x.data).slice(-48);
   if(x.url) return "url:"+String(x.url);
+  var meta=photoMetaKey(x);
+  if(meta) return meta;
   return String(x.id||(x.vrf+"__"+(x.idx||"")+"__"+(x.at||"")));
 }
 function mergePhotoLists(lists){
@@ -15898,6 +15906,32 @@ function slipPhotoOwners(entry){
   }
   return owners.filter(function(x,i,a){ return x&&a.indexOf(x)===i; });
 }
+/* The same file is stored under the VRF number and under RSV-{no}.
+   photoFingerprint matches metadata (bytes and size) as well as bytes.
+   Keep the copy that already has image data so the wait counter is not
+   left one short of a twin that never loads. */
+function dedupeSlipPhotos(list){
+  var seen={}, out=[];
+  (list||[]).forEach(function(x){
+    if(!x) return;
+    var fp=photoFingerprint(x);
+    var meta=photoMetaKey(x);
+    var prev=seen[fp]||(meta&&seen[meta]);
+    if(prev){
+      if(!inlinePrintPhotoSrc(prev.data)&&inlinePrintPhotoSrc(x.data)){
+        var at=out.indexOf(prev);
+        if(at>=0) out[at]=x;
+        seen[fp]=x;
+        if(meta) seen[meta]=x;
+      }
+      return;
+    }
+    seen[fp]=x;
+    if(meta) seen[meta]=x;
+    out.push(x);
+  });
+  return out;
+}
 function openWithdrawalSlip(entry){
   var api=withdrawalSlipApi();
   if(!api) return;
@@ -15913,7 +15947,9 @@ function openWithdrawalSlip(entry){
   }
   showWithdrawalSlipSheet(entry, subject, api.slipModel(subject));
 }
+/* A picture that never answers must not keep Print disabled. */
 function showWithdrawalSlipSheet(entry, subject, model){
+  var SLIP_PRINT_WAIT_MS=8000;
   var api=withdrawalSlipApi();
   if(!api) return;
   ensureSlipCss();
@@ -15930,30 +15966,44 @@ function showWithdrawalSlipSheet(entry, subject, model){
   var sp=el("div"); sp.style.flex="1"; bar.appendChild(sp);
   var printb=el("button","btn pri","Print");
   var closeb=el("button","btn","Close");
-  closeb.addEventListener("click",function(){ m.remove(); });
   var host=el("div","pv-scroll");
   host.style.cssText="background:#e9eaeb;padding:var(--space-4)";
   var livePhotos=[];
+  var photoWaitOver=false;
+  var waitTimer=null;
+  function stopPhotoWait(){
+    if(waitTimer){ clearTimeout(waitTimer); waitTimer=null; }
+  }
+  closeb.addEventListener("click",function(){ stopPhotoWait(); m.remove(); });
   function paint(){
     model.photos=livePhotos.map(function(x){
-      return {id:x.id, caption:x.caption||"Photo", data:inlinePrintPhotoSrc(x.data)||"", kind:x.kind, mime:x.mime};
+      return {id:x.id, caption:x.caption||"Photo", data:inlinePrintPhotoSrc(x.data)||"", kind:x.kind, mime:x.mime, bytes:x.bytes, w:x.w, h:x.h};
     });
     host.innerHTML=api.slipInner(model);
   }
+  function slipFiles(){
+    livePhotos=dedupeSlipPhotos(printPhotoFiles(livePhotos));
+    return livePhotos;
+  }
   function syncBar(){
     if(!m.isConnected) return;
-    var files=printPhotoFiles(livePhotos);
+    var files=slipFiles();
     var ready=files.filter(function(x){ return inlinePrintPhotoSrc(x.data); }).length;
     var failed=files.filter(function(x){ return x._failed&&!inlinePrintPhotoSrc(x.data); }).length;
     var pending=files.length-ready-failed;
+    if(pending===0) stopPhotoWait();
     if(!files.length){
       hint.textContent="No photos on file";
       printb.disabled=false;
       printb.textContent="Print";
-    }else if(pending>0){
+    }else if(pending>0 && !photoWaitOver){
       hint.textContent=ready+" of "+files.length+" pictures ready";
       printb.disabled=true;
       printb.textContent="Waiting for pictures ("+ready+"/"+files.length+")";
+    }else if(pending>0){
+      hint.textContent=ready+" of "+files.length+" pictures ready. Printing the ones that loaded.";
+      printb.disabled=false;
+      printb.textContent="Print";
     }else if(failed>0){
       hint.textContent=failed+" picture"+(failed>1?"s":"")+" failed. Print keeps the rest.";
       printb.disabled=false;
@@ -15964,15 +16014,35 @@ function showWithdrawalSlipSheet(entry, subject, model){
       printb.textContent="Print";
     }
   }
+  function skipUnloadedFigures(root){
+    if(!root) return;
+    var figs=root.querySelectorAll("figure");
+    Array.prototype.forEach.call(figs, function(fig){
+      var im=fig.querySelector("img");
+      var src=im?(im.getAttribute("src")||""):"";
+      if(!inlinePrintPhotoSrc(src)) fig.remove();
+    });
+    var grid=root.querySelector(".vgrid");
+    if(grid && !grid.querySelector("figure")){
+      var block=root.querySelector(".vph");
+      if(block) block.remove();
+    }
+  }
   printb.addEventListener("click", async function(){
     if(printb.disabled) return;
     var area=document.getElementById("printArea");
     if(!area){ area=el("div"); area.id="printArea"; document.body.appendChild(area); }
     area.innerHTML="";
     var doc=host.querySelector(".vrfdoc");
-    if(doc) area.appendChild(doc.cloneNode(true));
+    if(doc){
+      var copy=doc.cloneNode(true);
+      skipUnloadedFigures(copy);
+      area.appendChild(copy);
+    }
     var imgs=area.querySelectorAll("img");
-    try{ await Promise.all(Array.prototype.map.call(imgs, whenImgReady)); }catch(e){}
+    var waitImgs=Promise.all(Array.prototype.map.call(imgs, whenImgReady));
+    var giveUp=new Promise(function(resolve){ setTimeout(resolve, SLIP_PRINT_WAIT_MS); });
+    try{ await Promise.race([waitImgs, giveUp]); }catch(e){}
     document.body.classList.add("printing");
     var done=function(){ document.body.classList.remove("printing"); window.removeEventListener("afterprint", done); };
     window.addEventListener("afterprint", done);
@@ -15986,24 +16056,39 @@ function showWithdrawalSlipSheet(entry, subject, model){
   paint();
   syncBar();
   m.appendChild(sheet);
-  m.addEventListener("click",function(e){ if(e.target===m) m.remove(); });
+  m.addEventListener("click",function(e){ if(e.target===m){ stopPhotoWait(); m.remove(); } });
   document.body.appendChild(m);
   var owners=slipPhotoOwners(entry);
   if(!owners.length) return;
   listPhotoMetaMany(owners, {first:true}).then(function(list){
     if(!m.isConnected) return;
-    livePhotos=(list||[]).filter(function(x){
+    livePhotos=dedupeSlipPhotos((list||[]).filter(function(x){
       return x&&x.kind!=="link"&&!isVideoMeta(x)&&!isDocAttachment(x);
-    });
+    }));
     paint();
+    photoWaitOver=false;
     syncBar();
-    return Promise.all(livePhotos.map(function(x){
+    var pending=livePhotos.some(function(x){ return !inlinePrintPhotoSrc(x.data)&&!x._failed; });
+    if(pending){
+      stopPhotoWait();
+      waitTimer=setTimeout(function(){
+        waitTimer=null;
+        photoWaitOver=true;
+        if(!m.isConnected) return;
+        syncBar();
+      }, SLIP_PRINT_WAIT_MS);
+    }
+    var pulling=livePhotos.slice();
+    return Promise.all(pulling.map(function(x){
       return pullPrintPhoto(x, host, syncBar);
     }));
   }).catch(function(){
     if(!m.isConnected) return;
+    stopPhotoWait();
+    photoWaitOver=true;
     hint.textContent="Photos did not load. The slip still prints the readings.";
     printb.disabled=false;
+    printb.textContent="Print";
   });
 }
 function askMarkDuplicate(entry, after){

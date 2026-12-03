@@ -286,6 +286,22 @@
     var digits = Math.abs(n - Math.round(n)) < 0.001 ? 0 : 1;
     return grouped(n, digits) + (meter === "hr" ? " hrs" : " km");
   }
+  /* Same key as the page photoFingerprint: image bytes when present,
+     otherwise size and caption for a metadata-only copy of the same file. */
+  function slipPhotoKey(p) {
+    if (!p) return "";
+    var data = p.data || p.src || "";
+    if (data) {
+      return "img:" + (p.bytes || 0) + "|" + (p.w || "") + "x" + (p.h || "") + "|" +
+        String(p.caption || "") + "|" + String(data).length + "|" + String(data).slice(-48);
+    }
+    if (p.url) return "url:" + String(p.url);
+    if (p.bytes != null && p.bytes !== "") {
+      return "meta:" + (p.bytes || 0) + "|" + (p.w || "") + "x" + (p.h || "") + "|" +
+        String(p.caption || p.filename || p.name || "");
+    }
+    return String(p.id || ((p.vrf || "") + "__" + (p.idx || "") + "__" + (p.at || "")));
+  }
   function slipModel(entry) {
     entry = entry || {};
     var fig = fuelFigures(entry);
@@ -306,16 +322,30 @@
     }
     var voided = voidStatus(entry.status) || voidStatus(entry.reserveStatus);
     var photos = [];
+    var seenPhoto = {};
     (entry.photos || []).forEach(function (p) {
       if (!p || p.kind === "link") return;
       var mime = String(p.mime || p.type || "");
       if (mime && mime.indexOf("image/") !== 0 && mime.indexOf("video/") === 0) return;
       if (p.kind === "video") return;
-      photos.push({
+      var key = slipPhotoKey(p);
+      var data = safeSrc(p.data || p.src || "");
+      var prev = seenPhoto[key];
+      if (prev) {
+        if (!prev.data && data) {
+          prev.data = data;
+          if (p.id != null) prev.id = String(p.id);
+          if (p.caption) prev.caption = String(p.caption);
+        }
+        return;
+      }
+      var row = {
         id: p.id != null ? String(p.id) : "",
         caption: String(p.caption || "Photo"),
-        data: safeSrc(p.data || p.src || "")
-      });
+        data: data
+      };
+      seenPhoto[key] = row;
+      photos.push(row);
     });
     return {
       vrf: String(entry.vrf || entry.vrfNo || "").trim(),

@@ -7,7 +7,7 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const ws = require("../public/ws-number.js");
 const slip = require("../public/withdrawal-slip.js");
-const { allocNext, stampHold } = require("../netlify/lib/ws-number");
+const { allocNext, assignSlipOnSpec, stampHold } = require("../netlify/lib/ws-number");
 const { approvePendingVrf, createMemoryStore } = require("../netlify/lib/approve-from-hold");
 
 function fuelHold(over) {
@@ -103,7 +103,7 @@ describe("withdrawal slip numbers", () => {
     assert.equal(holdAgain.wsNo, "WS-0001");
   });
 
-  it("does not number a parts VRF or an already-approved reserve that has no slip", async () => {
+  it("does not number a parts VRF, and numbers an already-approved fuel reserve that has no slip", async () => {
     const job = fuelHold({
       no: "12",
       vrfNo: "5812",
@@ -121,10 +121,100 @@ describe("withdrawal slip numbers", () => {
     const healed = createMemoryStore(seed([old]));
     const heal = await approve(healed, "6400");
     assert.equal(heal.healed, true);
-    assert.equal(heal.wsNo, undefined);
-    assert.equal(healed._docs["config/ws-counter"], undefined);
+    assert.equal(heal.wsNo, "WS-0001");
+    assert.equal(healed._docs["config/ws-counter"].seq, 1);
     const saved = healed._docs["reserves/2026"].rows.find((row) => String(row.vrfNo) === "6400");
-    assert.equal(saved.wsNo, undefined);
+    assert.equal(saved.wsNo, "WS-0001");
+    const healedLines = healed._docs["ledger/2026-12"].rows.filter((row) => String(row.vrf) === "6400");
+    assert.ok(healedLines.length > 0);
+    assert.ok(healedLines.every((row) => row.wsNo === "WS-0001"));
+    const healAgain = await approve(healed, "6400");
+    assert.equal(healAgain.wsNo, "WS-0001");
+    assert.equal(healed._docs["config/ws-counter"].seq, 1);
+  });
+
+  it("numbers an approved fuel-reserve save that has no slip and keeps one that is already stored", async () => {
+    let calls = 0;
+    const io = {
+      async allocWsRpc() {
+        calls += 1;
+        return { seq: calls, from: calls, to: calls };
+      },
+      async slipPriors() {
+        return {
+          reserve: {
+            no: "480",
+            vrfNo: "6494",
+            status: "Approved",
+            work: "FUEL-RES",
+            supplier: "FUEL RESERVE",
+            kind: "fuel-issue",
+          },
+          rows: [],
+        };
+      },
+    };
+    const spec = {
+      kind: "reserve",
+      year: "2026",
+      vrf: "6494",
+      reserve: {
+        no: "480",
+        vrfNo: "6494",
+        status: "Approved",
+        wsNo: "WS-0099",
+        work: "FUEL-RES",
+        supplier: "FUEL RESERVE",
+        kind: "fuel-issue",
+      },
+      rows: [{ vrf: "6494", work: "FUEL-RES", supplier: "FUEL RESERVE" }],
+    };
+    const wsNo = await assignSlipOnSpec(spec, io);
+    assert.equal(calls, 1);
+    assert.equal(wsNo, "WS-0001");
+    assert.equal(spec.reserve.wsNo, "WS-0001");
+    assert.equal(spec.rows[0].wsNo, "WS-0001");
+
+    let again = 0;
+    const keptIo = {
+      async allocWsRpc() {
+        again += 1;
+        throw new Error("must not allocate");
+      },
+      async slipPriors() {
+        return {
+          reserve: { no: "480", status: "Approved", wsNo: "WS-0004", work: "FUEL-RES", supplier: "FUEL RESERVE" },
+          rows: [{ vrf: "6494", wsNo: "WS-0004", work: "FUEL-RES", supplier: "FUEL RESERVE" }],
+        };
+      },
+    };
+    const bundle = {
+      kind: "bundle",
+      vrf: "6494",
+      reserve: { no: "480", status: "Approved", wsNo: "WS-0099", work: "FUEL-RES", supplier: "FUEL RESERVE" },
+      rows: [{ vrf: "6494", wsNo: "WS-0099", work: "FUEL-RES", supplier: "FUEL RESERVE" }],
+    };
+    const kept = await assignSlipOnSpec(bundle, keptIo);
+    assert.equal(again, 0);
+    assert.equal(kept, "WS-0004");
+    assert.equal(bundle.reserve.wsNo, "WS-0004");
+    assert.equal(bundle.rows[0].wsNo, "WS-0004");
+
+    const viewing = ws.planSlip({
+      assign: false,
+      prior: { status: "Approved", work: "FUEL-RES", supplier: "FUEL RESERVE" },
+      hold: { status: "Approved", work: "FUEL-RES", supplier: "FUEL RESERVE" },
+      rows: [],
+    });
+    assert.equal(viewing.allocate, false);
+    assert.equal(viewing.wsNo, "");
+    const parts = ws.planSlip({
+      assign: true,
+      prior: { status: "Approved", work: "PM", supplier: "315" },
+      hold: { status: "Approved", work: "PM", supplier: "315" },
+      rows: [{ work: "PM", supplier: "315" }],
+    });
+    assert.equal(parts.allocate, false);
   });
 
   it("gives concurrent approvals different numbers", async () => {
