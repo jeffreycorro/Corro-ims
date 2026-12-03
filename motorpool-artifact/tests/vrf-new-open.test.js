@@ -136,6 +136,9 @@ function openPage() {
           if (String(method).toUpperCase() === "POST") {
             return jsonResponse(200, { ok: true, data: { decision: "Approved", count: 1 } });
           }
+          if (target.includes("view=suppliers")) {
+            return jsonResponse(200, { ok: true, data: ["Test Station", "Sample Fuel Stop"] });
+          }
           return jsonResponse(200, { ok: true, data: QUEUE });
         }
         if (target.includes("/signatures/")) return jsonResponse(404, { error: "missing" });
@@ -224,6 +227,16 @@ describe("New VRF opens", () => {
     assert.deepEqual(errors, [], "page errors on New VRF:\n" + errors.join("\n"));
 
     const view = document.getElementById("view");
+    const station = view.querySelector("select[data-sv-station]");
+    assert.ok(station, "P.O. fuel station is a select");
+    assert.deepEqual(
+      Array.from(station.options).map((opt) => opt.value),
+      ["", "Test Station", "Sample Fuel Stop"]
+    );
+    assert.equal(station.options[0].text, "— pick fuel station —");
+    assert.equal(station.value, "");
+    assert.equal(view.querySelector("#svSupList"), null);
+    assert.match(view.textContent, /Not listed\? Ask Procurement to add it to the Supplier List\./);
     const pay = Array.from(view.querySelectorAll("select")).find((sel) =>
       Array.from(sel.options).some((opt) => opt.value === "Fuel reserve")
     );
@@ -249,7 +262,7 @@ describe("New VRF opens", () => {
     );
     await waitFor(() => /PSRF 9001 approved/.test(document.body.textContent || ""), "settle did not report the site update", errors, window);
     assert.deepEqual(errors, [], "page errors from held/settle:\n" + errors.join("\n"));
-    assert.equal(window.BUILD, "2026-12-02 d");
+    assert.equal(window.BUILD, "2026-12-03 a");
   });
 
   it("still shows the VRF form when the site card throws", async (t) => {
