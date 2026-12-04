@@ -18,7 +18,7 @@ const caNumbers = require("../../public/hr-ca-numbers");
 const memoNumbers = require("../../public/hr-memo-numbers");
 const reminderNumbers = require("../../public/hr-reminder-numbers");
 const hrDisburse = require("../../public/hr-disburse");
-const { preserveDailyOt } = require("../../public/hr-ot-sync");
+const { preserveDailyOt, preserveSignedReport } = require("../../public/hr-ot-sync");
 
 function hrDisburseRows(rows) {
   const out = {};
@@ -327,6 +327,10 @@ exports.handler = async (event) => {
         const stored = existing && existing.data;
         payload = preserveDailySignatures(stored, payload);
         payload = preserveDailyOt(stored, payload);
+      }
+      if (collection === "otreps") {
+        const existing = await getDoc(collection, id);
+        payload = preserveSignedReport(existing && existing.data, payload);
       }
       if (collection === "meta" && id === tombstones.TOMBSTONE_DOC_ID) {
         const prev = await loadEmployeeTombstones();

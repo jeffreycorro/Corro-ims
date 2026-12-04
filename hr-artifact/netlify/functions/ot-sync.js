@@ -81,6 +81,38 @@ function createHandler(deps) {
         });
       }
 
+      if (op === "edit-report") {
+        const reportId = String(body.reportId || "").trim();
+        if (!reportId) return sessionLib.json(400, { error: "reportId is required" });
+        const empId = String(body.empId || "").trim();
+        if (!empId) return sessionLib.json(400, { error: "empId is required" });
+        const spec = {
+          reportId: reportId,
+          empId: empId,
+          reason: body.reason,
+          by: by,
+          io: io,
+        };
+        if (Object.prototype.hasOwnProperty.call(body, "timeFrom")) spec.timeFrom = body.timeFrom;
+        if (Object.prototype.hasOwnProperty.call(body, "timeTo")) spec.timeTo = body.timeTo;
+        if (Object.prototype.hasOwnProperty.call(body, "hours")) spec.hours = body.hours;
+        const result = await run.runReportEdit(spec);
+        if (result.error) return sessionLib.json(result.status || 400, { error: result.error });
+        return sessionLib.json(200, {
+          op: op,
+          changed: !!result.changed,
+          reportId: result.reportId,
+          empId: result.empId,
+          date: result.date,
+          row: result.row || null,
+          entry: result.entry || null,
+          backup: result.backup || null,
+          backupCollection: "otbak",
+          manpower: result.manpower || [],
+          syncError: result.syncError || "",
+        });
+      }
+
       if (op === "list") {
         const range = parseRange(body);
         if (range.error) return sessionLib.json(400, { error: range.error });

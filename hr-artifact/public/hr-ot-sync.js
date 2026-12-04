@@ -190,6 +190,7 @@
       timeFrom: doc.timeFrom || "",
       timeTo: doc.timeTo || "",
       noOt: !!doc.noOt,
+      otEditLog: Array.isArray(doc.otEditLog) ? doc.otEditLog : [],
     });
     return rows;
   }
@@ -497,6 +498,7 @@
         var ov = row.otOverride;
         if (ov && typeof ov === "object" && numOrNull(ov.hours) != null) {
           overrides.push({
+            type: "Daily Manpower override",
             employee: personName(key, row, [], date, null),
             empId: String(key),
             date: date,
@@ -513,6 +515,7 @@
         (Array.isArray(row.otAudit) ? row.otAudit : []).forEach(function (entry) {
           if (!entry || typeof entry !== "object") return;
           audit.push({
+            type: "Daily Manpower override",
             employee: personName(key, row, [], date, null),
             empId: String(key),
             date: date,
@@ -538,22 +541,266 @@
   }
 
   function overridesCsv(list) {
-    var header = ["employee", "empId", "date", "site", "syncedHours", "overrideHours", "effectiveHours", "oldHours", "reason", "by", "at", "cleared"];
+    var header = [
+      "type", "employee", "empId", "date", "site",
+      "syncedHours", "overrideHours", "effectiveHours", "oldHours", "newHours",
+      "oldStart", "oldEnd", "newStart", "newEnd",
+      "reason", "by", "at", "cleared", "reportId",
+    ];
     var lines = [header.join(",")];
+    function push(cells) {
+      lines.push(cells.map(csvCell).join(","));
+    }
     (list.overrides || []).forEach(function (row) {
-      lines.push([
-        row.employee, row.empId, row.date, row.site, row.syncedHours, row.overrideHours,
-        row.effectiveHours, row.oldHours, row.reason, row.by, row.at, "",
-      ].map(csvCell).join(","));
+      push([
+        row.type || "Daily Manpower override",
+        row.employee, row.empId, row.date, row.site,
+        row.syncedHours, row.overrideHours, row.effectiveHours, row.oldHours, "",
+        "", "", "", "",
+        row.reason, row.by, row.at, "", "",
+      ]);
+    });
+    (list.reportEdits || []).forEach(function (row) {
+      push([
+        "report edit",
+        row.employee, row.empId, row.date, row.site,
+        row.newHours, "", row.newHours, row.oldHours, row.newHours,
+        row.oldStart, row.oldEnd, row.newStart, row.newEnd,
+        row.reason, row.by, row.at, "", row.reportId || "",
+      ]);
     });
     (list.audit || []).forEach(function (row) {
-      lines.push([
-        row.employee, row.empId, row.date, row.site, row.syncedHours, row.newHours,
-        row.newHours == null ? row.syncedHours : row.newHours, row.oldHours, row.reason, row.by, row.at,
+      push([
+        row.type || "Daily Manpower override",
+        row.employee, row.empId, row.date, row.site,
+        row.syncedHours, row.newHours,
+        row.newHours == null ? row.syncedHours : row.newHours,
+        row.oldHours, row.newHours == null ? "" : row.newHours,
+        "", "", "", "",
+        row.reason, row.by, row.at,
         row.cleared ? "cleared" : "audit",
-      ].map(csvCell).join(","));
+        "",
+      ]);
     });
     return lines.join("\n") + "\n";
+  }
+
+  /* Fields on one Morning OT Report row that a signed-report edit may change.
+     A later generic save of that signed report puts these back. */
+  var ROW_OT_FIELDS = ["timeFrom", "timeTo", "hours", "expectedHours", "otEditLog"];
+
+  function timeField(v) {
+    if (v == null) return { skip: true, value: "" };
+    var s = String(v).trim();
+    if (!s) return { skip: false, value: "" };
+    if (clockMinutes(s) == null) return { error: "Use a time such as 18:00 or 6:00 PM." };
+    return { skip: false, value: s };
+  }
+
+  function typedKey(v) {
+    if (v == null || String(v).trim() === "") return "";
+    var n = numOrNull(v);
+    return n == null ? "x" : String(n);
+  }
+
+  /* The rows array as stored, or the older one-employee document. */
+  function actualRows(doc) {
+    var raw = doc && doc.rows;
+    if (Array.isArray(raw)) return { list: raw, mode: "array" };
+    if (raw && typeof raw === "object") return { list: [raw], mode: "object" };
+    if (doc && doc.empId) return { list: [doc], mode: "flat" };
+    return { list: [], mode: "array" };
+  }
+
+  function matchIndexes(list, empId) {
+    var id = String(empId || "").trim();
+    var hits = [];
+    if (!id) return hits;
+    list.forEach(function (r, i) {
+      if (!r || typeof r !== "object") return;
+      var rid = String(r.empId || "").trim();
+      if (rid && rid === id) hits.push(i);
+      else if (!rid && digits(r.empNo) && digits(r.empNo) === digits(id)) hits.push(i);
+    });
+    return hits;
+  }
+
+  function reportRowPatch(row) {
+    return {
+      empId: String((row && row.empId) || ""),
+      timeFrom: String((row && row.timeFrom) || ""),
+      timeTo: String((row && row.timeTo) || ""),
+      hours: row && row.hours != null ? row.hours : "",
+      otEditLog: Array.isArray(row && row.otEditLog) ? row.otEditLog : [],
+    };
+  }
+
+  /* Change one person's start, end, and/or hours on a signed Morning OT Report.
+     Typed hours win when they are more than 0. Otherwise the clock span is used.
+     Signatures on the report are not rewritten. */
+  function applyReportOtEdit(report, spec, settings) {
+    spec = spec || {};
+    if (!report || typeof report !== "object") return { error: "That Morning OT Report is not on file." };
+    if (!reportCounts(report, settings)) return { error: "Edit OT is only for a signed Morning OT Report." };
+    var reason = String(spec.reason || "").trim();
+    if (!reason) return { error: "A reason is required." };
+    if (reason.length > 500) return { error: "Reason must be 500 characters or fewer." };
+    var empId = String(spec.empId || "").trim();
+    if (!empId) return { error: "empId is required." };
+    var date = dayOf(report.otDate);
+    if (!isoOk(date)) return { error: "This report has no OT date." };
+
+    var from = timeField(Object.prototype.hasOwnProperty.call(spec, "timeFrom") ? spec.timeFrom : null);
+    if (from.error) return { error: "OT start: " + from.error };
+    var to = timeField(Object.prototype.hasOwnProperty.call(spec, "timeTo") ? spec.timeTo : null);
+    if (to.error) return { error: "OT end: " + to.error };
+    var hoursGiven = Object.prototype.hasOwnProperty.call(spec, "hours");
+    if (hoursGiven && spec.hours != null && String(spec.hours).trim() !== "") {
+      var parsed = numOrNull(spec.hours);
+      if (parsed == null || parsed < 0) {
+        return { error: "Hours must be a number, 0 or more, or blank so the clock span is used." };
+      }
+    }
+
+    var next = clone(report);
+    var found = actualRows(next);
+    var hits = matchIndexes(found.list, empId);
+    if (!hits.length) return { error: "That person is not on this Morning OT Report." };
+    if (hits.length > 1) return { error: "That person is on this report more than once." };
+    var row = found.list[hits[0]];
+    var oldStart = String(row.timeFrom || "");
+    var oldEnd = String(row.timeTo || "");
+    var oldTyped = typedKey(row.hours);
+    var oldHours = hoursOf(row);
+
+    if (!from.skip) row.timeFrom = from.value;
+    if (!to.skip) row.timeTo = to.value;
+    if (hoursGiven) {
+      if (spec.hours == null || String(spec.hours).trim() === "") row.hours = "";
+      else row.hours = numOrNull(spec.hours);
+    }
+
+    var newStart = String(row.timeFrom || "");
+    var newEnd = String(row.timeTo || "");
+    var newHours = hoursOf(row);
+    if (oldStart === newStart && oldEnd === newEnd && oldTyped === typedKey(row.hours) && oldHours === newHours) {
+      return {
+        changed: false,
+        next: next,
+        date: date,
+        empId: String(row.empId || empId),
+        row: reportRowPatch(row),
+        entry: null,
+      };
+    }
+
+    var entry = {
+      at: String(spec.at || ""),
+      by: String(spec.by || ""),
+      reason: reason,
+      oldStart: oldStart,
+      oldEnd: oldEnd,
+      oldHours: oldHours,
+      newStart: newStart,
+      newEnd: newEnd,
+      newHours: newHours,
+    };
+    var log = Array.isArray(row.otEditLog) ? row.otEditLog.slice() : [];
+    log.push(entry);
+    row.otEditLog = log;
+    return {
+      changed: true,
+      next: next,
+      date: date,
+      empId: String(row.empId || empId),
+      row: reportRowPatch(row),
+      entry: entry,
+    };
+  }
+
+  function copyOwned(src, dest, keys) {
+    keys.forEach(function (k) {
+      if (Object.prototype.hasOwnProperty.call(src, k)) dest[k] = clone(src[k]);
+      else delete dest[k];
+    });
+  }
+
+  /* A generic save of a signed Morning OT Report keeps both signatures and
+     each existing person's OT entry. Edit OT writes those fields itself. */
+  function preserveSignedReport(existing, incoming) {
+    if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) return incoming;
+    var prev = existing && typeof existing === "object" && !Array.isArray(existing) ? existing : null;
+    if (!prev || !signBlockOn(prev.deptSign) || !signBlockOn(prev.hrSign)) return incoming;
+    var next = Object.assign({}, incoming);
+    next.deptSign = clone(prev.deptSign);
+    next.hrSign = clone(prev.hrSign);
+    if (signedCopyOnFile(prev) && !signedCopyOnFile(next)) {
+      ["signedCopy", "signedLink", "signedBy", "signedAt", "signedOn", "signedStatus", "signedTitle"].forEach(function (k) {
+        if (prev[k] != null && prev[k] !== "") next[k] = clone(prev[k]);
+      });
+    }
+    var map = {};
+    actualRows(prev).list.forEach(function (r) {
+      if (r && r.empId) map[String(r.empId)] = r;
+    });
+    function restore(row) {
+      if (!row || typeof row !== "object" || Array.isArray(row)) return row;
+      var old = map[String(row.empId || "")];
+      if (!old) return row;
+      var copy = Object.assign({}, row);
+      copyOwned(old, copy, ROW_OT_FIELDS);
+      return copy;
+    }
+    if (Array.isArray(next.rows)) next.rows = next.rows.map(restore);
+    else if (next.rows && typeof next.rows === "object") next.rows = restore(next.rows);
+    else if (prev.empId && String(next.empId || "") === String(prev.empId)) copyOwned(prev, next, ROW_OT_FIELDS);
+    return next;
+  }
+
+  function listReportEdits(reports) {
+    var out = [];
+    (reports || []).forEach(function (rep) {
+      var data = rep && rep.data && typeof rep.data === "object" && !Array.isArray(rep.data) ? rep.data : rep;
+      if (!data || typeof data !== "object") return;
+      var date = dayOf(data.otDate);
+      var site = String(data.site || "");
+      var reportId = String((rep && rep.id) || data.id || "");
+      rowsOf(data).forEach(function (row) {
+        if (!row) return;
+        var log = Array.isArray(row.otEditLog) ? row.otEditLog : [];
+        log.forEach(function (entry) {
+          if (!entry || typeof entry !== "object") return;
+          out.push({
+            type: "report edit",
+            reportId: reportId,
+            employee: String(row.name || row.empId || ""),
+            empId: String(row.empId || ""),
+            date: date,
+            site: site,
+            oldStart: String(entry.oldStart || ""),
+            oldEnd: String(entry.oldEnd || ""),
+            oldHours: numOrNull(entry.oldHours),
+            newStart: String(entry.newStart || ""),
+            newEnd: String(entry.newEnd || ""),
+            newHours: numOrNull(entry.newHours),
+            reason: String(entry.reason || ""),
+            by: String(entry.by || ""),
+            at: String(entry.at || ""),
+          });
+        });
+      });
+    });
+    return out;
+  }
+
+  function dailyOtPatches(daily) {
+    var rows = daily && daily.rows;
+    if (!rows || typeof rows !== "object" || Array.isArray(rows)) return [];
+    return Object.keys(rows).map(function (key) {
+      var row = rows[key];
+      if (!row || typeof row !== "object" || Array.isArray(row)) return null;
+      return Object.assign({ empId: String(key) }, publicOt(row));
+    }).filter(Boolean);
   }
 
   /* Portal saves may change attendance. They may not change OT hours,
@@ -587,16 +834,20 @@
     OT_FIELDS: OT_FIELDS,
     addIsoDays: addIsoDays,
     applyOverride: applyOverride,
+    applyReportOtEdit: applyReportOtEdit,
     clearOverride: clearOverride,
     dailyDocId: dailyDocId,
+    dailyOtPatches: dailyOtPatches,
     dayOf: dayOf,
     eachDate: eachDate,
     effectiveOt: effectiveOt,
     isoOk: isoOk,
     listOverrides: listOverrides,
+    listReportEdits: listReportEdits,
     overridesCsv: overridesCsv,
     planDaySync: planDaySync,
     preserveDailyOt: preserveDailyOt,
+    preserveSignedReport: preserveSignedReport,
     reportCounts: reportCounts,
     round2: round2,
     siteKey: siteKey,

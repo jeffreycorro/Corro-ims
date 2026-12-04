@@ -14,6 +14,7 @@ const { json } = require("../netlify/lib/session");
 const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
 const dailyFn = fs.readFileSync(path.join(__dirname, "../netlify/functions/ot-sync-daily.js"), "utf8");
 const toml = fs.readFileSync(path.join(__dirname, "../netlify.toml"), "utf8");
+const dbFn = fs.readFileSync(path.join(__dirname, "../netlify/functions/db.js"), "utf8");
 
 function extractFunction(src, name) {
   const needle = "function " + name + "(";
@@ -414,6 +415,63 @@ describe("manual endpoint", () => {
     assert.equal(seen[0].dates[6], "2026-12-02");
     assert.equal(body.rows[0].employee, "Cruz, Ana");
   });
+
+  it("requires a session for a signed-report edit", async () => {
+    const seen = [];
+    const handler = createHandler({
+      session: {
+        json: json,
+        requireSession(event) {
+          if (!event.headers || !event.headers.cookie) {
+            const err = new Error("Authentication required");
+            err.statusCode = 401;
+            throw err;
+          }
+          return { email: "ada@example.com", name: "Ada Admin", role: "hr", sub: "u1" };
+        },
+      },
+      run: {
+        actorLabel() { return "Ada Admin <ada@example.com>"; },
+        defaultIo() { return {}; },
+        async runReportEdit(opts) {
+          seen.push(opts);
+          return {
+            changed: true,
+            reportId: opts.reportId,
+            empId: opts.empId,
+            date: "2026-11-26",
+            row: { empId: "e1", hours: 3, otEditLog: [{ reason: opts.reason }] },
+            entry: { reason: opts.reason, by: opts.by },
+            backup: { collection: "otbak", id: "otr1-1" },
+            manpower: [],
+            syncError: "",
+          };
+        },
+      },
+    });
+    const denied = await handler({
+      httpMethod: "POST",
+      body: JSON.stringify({ op: "edit-report", reportId: "otr1", empId: "e1", hours: 3, reason: "Clock was wrong" }),
+    });
+    assert.equal(denied.statusCode, 401);
+    const ok = await handler({
+      httpMethod: "POST",
+      headers: { cookie: "hr_session=test" },
+      body: JSON.stringify({
+        op: "edit-report", reportId: "otr1", empId: "e1",
+        timeFrom: "18:00", timeTo: "21:00", hours: "3", reason: "Clock was wrong",
+      }),
+    });
+    assert.equal(ok.statusCode, 200);
+    const body = JSON.parse(ok.body);
+    assert.equal(body.op, "edit-report");
+    assert.equal(body.changed, true);
+    assert.equal(body.backupCollection, "otbak");
+    assert.equal(seen[0].by, "Ada Admin <ada@example.com>");
+    assert.equal(seen[0].timeFrom, "18:00");
+    assert.equal(seen[0].hours, "3");
+    assert.equal(seen[0].reason, "Clock was wrong");
+  });
 });
 
 describe("portal wiring", () => {
@@ -445,5 +503,226 @@ describe("portal wiring", () => {
     const cell = pay.payrollOtParts({ date: "2026-11-26" }, "e1", { ot: 1.5, s: "Absent", in: "8:20 AM" });
     assert.equal(cell.hours, 1.5);
     assert.equal(cell.source, "manual");
+    assert.match(extractFunction(html, "otReportPeopleHtml"), /Edit OT/);
+    assert.match(extractFunction(html, "otReportEditLogHtml"), /edited/);
+    assert.match(extractFunction(html, "openOtReportHourEdit"), /edit-report/);
+    assert.match(extractFunction(html, "openOtReportHourEdit"), /A reason is required/);
+    assert.match(html, /data-ot-edit/);
+    assert.match(dbFn, /preserveSignedReport/);
+  });
+});
+
+describe("signed Morning OT Report edit", () => {
+  function signedReport(extra) {
+    return report(Object.assign({
+      id: "otr1",
+      signedLink: "https://drive.example/signed.pdf",
+      rows: [
+        { empId: "e1", empNo: "1401", name: "Cruz, Ana", hours: 2, timeFrom: "18:00", timeTo: "20:00", description: "Pour" },
+        { empId: "e2", empNo: "1402", name: "Santos, Ben", hours: 1, timeFrom: "18:00", timeTo: "19:00", description: "Cure" },
+      ],
+    }, extra || {}));
+  }
+
+  it("changes one person's hours, keeps the other person, and leaves both signatures", () => {
+    const src = signedReport();
+    const before = JSON.stringify(src);
+    const edited = sync.applyReportOtEdit(src, {
+      empId: "e1",
+      timeFrom: "18:00",
+      timeTo: "22:00",
+      hours: 5,
+      reason: "Stayed for the second pour",
+      by: "Ada Admin <ada@example.com>",
+      at: "2026-12-04T22:10:00+08:00",
+    });
+    assert.equal(edited.error, undefined);
+    assert.equal(edited.changed, true);
+    assert.equal(JSON.stringify(src), before);
+    assert.deepEqual(edited.next.deptSign, src.deptSign);
+    assert.deepEqual(edited.next.hrSign, src.hrSign);
+    assert.equal(edited.next.signedLink, src.signedLink);
+    assert.equal(edited.next.rows[0].hours, 5);
+    assert.equal(edited.next.rows[0].timeTo, "22:00");
+    assert.equal(edited.next.rows[0].description, "Pour");
+    assert.equal(edited.next.rows[1].hours, 1);
+    assert.equal(edited.next.rows[1].description, "Cure");
+    assert.equal(edited.next.rows[1].otEditLog, undefined);
+    const log = edited.next.rows[0].otEditLog;
+    assert.equal(log.length, 1);
+    assert.equal(log[0].by, "Ada Admin <ada@example.com>");
+    assert.equal(log[0].at, "2026-12-04T22:10:00+08:00");
+    assert.equal(log[0].reason, "Stayed for the second pour");
+    assert.equal(log[0].oldStart, "18:00");
+    assert.equal(log[0].oldEnd, "20:00");
+    assert.equal(log[0].oldHours, 2);
+    assert.equal(log[0].newStart, "18:00");
+    assert.equal(log[0].newEnd, "22:00");
+    assert.equal(log[0].newHours, 5);
+    assert.equal(edited.row.otEditLog.length, 1);
+  });
+
+  it("uses typed hours when they are more than 0, otherwise the clock span", () => {
+    const typed = sync.applyReportOtEdit(signedReport(), {
+      empId: "e1", timeFrom: "18:00", timeTo: "22:00", hours: 3, reason: "Typed wins", by: "Ada", at: "t",
+    });
+    assert.equal(typed.entry.newHours, 3);
+    assert.equal(typed.next.rows[0].timeTo, "22:00");
+
+    const clock = sync.applyReportOtEdit(signedReport(), {
+      empId: "e1", timeFrom: "22:00", timeTo: "02:00", hours: "", reason: "Overnight", by: "Ada", at: "t",
+    });
+    assert.equal(clock.next.rows[0].hours, "");
+    assert.equal(clock.entry.oldHours, 2);
+    assert.equal(clock.entry.newHours, 4);
+
+    const same = sync.applyReportOtEdit(signedReport(), {
+      empId: "e1", timeFrom: "18:00", timeTo: "20:00", hours: 2, reason: "No change", by: "Ada", at: "t",
+    });
+    assert.equal(same.changed, false);
+    assert.equal(same.entry, null);
+  });
+
+  it("requires a reason and a signed report", () => {
+    const denied = sync.applyReportOtEdit(signedReport(), { empId: "e1", hours: 1, reason: "  " });
+    assert.match(denied.error, /reason/i);
+    const open = sync.applyReportOtEdit(signedReport({ hrSign: { signed: false } }), {
+      empId: "e1", hours: 4, reason: "Too late",
+    });
+    assert.match(open.error, /signed/i);
+    const scan = sync.applyReportOtEdit(signedReport({ signedLink: "" }), {
+      empId: "e1", hours: 4, reason: "Needs the scan",
+    }, { otSignedCopyRequired: true });
+    assert.match(scan.error, /signed/i);
+    const badTime = sync.applyReportOtEdit(signedReport(), {
+      empId: "e1", timeFrom: "noonish", hours: 1, reason: "Bad clock",
+    });
+    assert.match(badTime.error, /OT start/);
+  });
+
+  it("keeps signatures and the edited hours when a later save tries to clear them", () => {
+    const edited = sync.applyReportOtEdit(signedReport(), {
+      empId: "e1", hours: 5, timeFrom: "18:00", timeTo: "23:00", reason: "Pour", by: "Ada", at: "t",
+    });
+    const tampered = JSON.parse(JSON.stringify(edited.next));
+    tampered.deptSign = { signed: false, name: "", at: "", by: "" };
+    tampered.hrSign = { signed: false, name: "", at: "", by: "" };
+    tampered.signedLink = "";
+    delete tampered.rows[0].otEditLog;
+    tampered.rows[0].hours = 1;
+    tampered.rows[0].timeTo = "19:00";
+    tampered.rows[0].description = "Note added";
+    const kept = sync.preserveSignedReport(edited.next, tampered);
+    assert.equal(kept.deptSign.signed, true);
+    assert.equal(kept.hrSign.signed, true);
+    assert.equal(kept.signedLink, "https://drive.example/signed.pdf");
+    assert.equal(kept.rows[0].hours, 5);
+    assert.equal(kept.rows[0].timeTo, "23:00");
+    assert.equal(kept.rows[0].description, "Note added");
+    assert.equal(kept.rows[0].otEditLog.length, 1);
+    assert.equal(kept.rows[1].hours, 1);
+    const open = sync.preserveSignedReport(
+      { deptSign: { signed: false }, hrSign: { signed: true }, rows: [{ empId: "e1", hours: 2 }] },
+      { deptSign: { signed: true }, hrSign: { signed: true }, rows: [{ empId: "e1", hours: 9 }] }
+    );
+    assert.equal(open.rows[0].hours, 9);
+  });
+
+  it("lists a report edit beside a Daily Manpower override", () => {
+    const edited = sync.applyReportOtEdit(signedReport(), {
+      empId: "e1", hours: 4, reason: "Clock was wrong", by: "Ada", at: "2026-12-04T22:00:00+08:00",
+    });
+    const doc = daily();
+    const saved = sync.applyOverride(doc, {
+      empId: "e1", hours: 0, reason: "No OT that night", by: "Ada", at: "2026-12-04T22:00:00+08:00",
+    });
+    const manpower = sync.listOverrides([saved.next]);
+    const reportEdits = sync.listReportEdits([edited.next]);
+    assert.equal(manpower.overrides[0].type, "Daily Manpower override");
+    assert.equal(reportEdits.length, 1);
+    assert.equal(reportEdits[0].type, "report edit");
+    assert.equal(reportEdits[0].reportId, "otr1");
+    assert.equal(reportEdits[0].employee, "Cruz, Ana");
+    assert.equal(reportEdits[0].oldHours, 2);
+    assert.equal(reportEdits[0].newHours, 4);
+    assert.equal(reportEdits[0].reason, "Clock was wrong");
+    const csv = sync.overridesCsv({
+      overrides: manpower.overrides,
+      audit: manpower.audit,
+      reportEdits: reportEdits,
+    });
+    assert.match(csv, /Daily Manpower override/);
+    assert.match(csv, /report edit/);
+    assert.match(csv, /Clock was wrong/);
+    assert.match(csv, /No OT that night/);
+  });
+
+  it("backs up the report, then syncs the date without removing an override", async () => {
+    const src = signedReport();
+    const store = {
+      otreps: { otr1: { data: src } },
+      daily: { d20261126: { data: daily({
+        e1: {
+          s: "Present", site: "Banawa", ot: 4, otSynced: 2,
+          otOverride: { hours: 4, reason: "Stayed for the pour", by: "Ada", at: "t", oldHours: 2 },
+          otAudit: [{ reason: "kept" }],
+        },
+      }) } },
+      otbak: {},
+      meta: { settings: { data: {} } },
+    };
+    const backups = [];
+    const io = {
+      async getDoc(collection, id) {
+        const hit = store[collection] && store[collection][id];
+        return hit ? { id: id, data: JSON.parse(JSON.stringify(hit.data)) } : null;
+      },
+      async setDoc(collection, id, data) {
+        const copy = JSON.parse(JSON.stringify(data));
+        if (collection === "otbak") backups.push(copy);
+        store[collection][id] = { data: copy };
+      },
+      async listCollection(collection) {
+        return Object.keys(store[collection] || {}).map(function (id) {
+          return { id: id, data: JSON.parse(JSON.stringify(store[collection][id].data)) };
+        });
+      },
+    };
+    const result = await run.runReportEdit({
+      reportId: "otr1",
+      empId: "e1",
+      timeFrom: "18:00",
+      timeTo: "22:00",
+      hours: 3,
+      reason: "Clock was wrong",
+      by: "Ada Admin <ada@example.com>",
+      at: "2026-12-04T22:30:00+08:00",
+      io: io,
+    });
+    assert.equal(result.error, undefined);
+    assert.equal(result.changed, true);
+    assert.equal(result.backup.collection, "otbak");
+    assert.equal(backups[0].sourceCollection, "otreps");
+    assert.equal(backups[0].prior.rows[0].hours, 2);
+    assert.equal(backups[0].prior.deptSign.signed, true);
+    const saved = store.otreps.otr1.data;
+    assert.equal(saved.rows[0].hours, 3);
+    assert.equal(saved.rows[1].hours, 1);
+    assert.equal(saved.deptSign.signed, true);
+    assert.equal(saved.hrSign.signed, true);
+    assert.equal(saved.rows[0].otEditLog[0].newHours, 3);
+    assert.equal(store.daily.d20261126.data.rows.e1.s, "Present");
+    assert.equal(store.daily.d20261126.data.rows.e1.otSynced, 3);
+    assert.equal(store.daily.d20261126.data.rows.e1.ot, 4);
+    assert.equal(store.daily.d20261126.data.rows.e1.otOverride.reason, "Stayed for the pour");
+    assert.equal(store.daily.d20261126.data.rows.e1.otAudit[0].reason, "kept");
+    const patch = result.manpower.filter(function (p) { return p.empId === "e1"; })[0];
+    assert.equal(patch.otSynced, 3);
+    assert.equal(patch.ot, 4);
+    const listed = await run.listRange({ dates: ["2026-11-26"], io: io });
+    assert.equal(listed.reportEdits.length, 1);
+    assert.equal(listed.reportEdits[0].type, "report edit");
+    assert.equal(listed.overrides.length, 1);
+    assert.match(listed.csv, /report edit/);
   });
 });

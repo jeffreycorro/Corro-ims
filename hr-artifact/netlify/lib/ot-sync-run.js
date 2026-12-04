@@ -46,7 +46,7 @@ async function writeBackup(io, sourceId, prior, meta) {
   const stamp = new Date().toISOString().replace(/[-:.TZ]/g, "");
   const id = sourceId + "-" + stamp;
   const payload = {
-    sourceCollection: "daily",
+    sourceCollection: meta.sourceCollection || "daily",
     sourceId: sourceId,
     date: meta.date || "",
     op: meta.op || "",
@@ -189,6 +189,99 @@ async function runClear(opts) {
   });
 }
 
+async function runReportEdit(opts) {
+  opts = opts || {};
+  const io = opts.io;
+  const at = opts.at || formatManilaIso();
+  const by = opts.by || "";
+  const reportId = String(opts.reportId || "").trim();
+  if (!reportId) return { error: "reportId is required.", status: 400 };
+  const settings = Object.prototype.hasOwnProperty.call(opts, "settings")
+    ? (opts.settings || {})
+    : await loadSettings(io);
+  const loaded = await io.getDoc("otreps", reportId);
+  const first = loaded && loaded.data;
+  if (!first) return { error: "That Morning OT Report is not on file.", status: 404 };
+  const spec = {
+    empId: opts.empId,
+    reason: opts.reason,
+    by: by,
+    at: at,
+  };
+  if (Object.prototype.hasOwnProperty.call(opts, "timeFrom")) spec.timeFrom = opts.timeFrom;
+  if (Object.prototype.hasOwnProperty.call(opts, "timeTo")) spec.timeTo = opts.timeTo;
+  if (Object.prototype.hasOwnProperty.call(opts, "hours")) spec.hours = opts.hours;
+  const plan = sync.applyReportOtEdit(first, spec, settings);
+  if (plan.error) return { error: plan.error, status: 400 };
+  if (!plan.changed) {
+    return {
+      changed: false,
+      reportId: reportId,
+      empId: plan.empId,
+      date: plan.date,
+      row: plan.row,
+      entry: null,
+      backup: null,
+      manpower: [],
+      syncError: "",
+    };
+  }
+  const backup = await writeBackup(io, reportId, first, {
+    date: plan.date,
+    op: "report-edit",
+    by: by,
+    at: at,
+    sourceCollection: "otreps",
+  });
+  const latest = await io.getDoc("otreps", reportId);
+  const base = (latest && latest.data) || first;
+  const again = sync.applyReportOtEdit(base, spec, settings);
+  if (again.error) return { error: again.error, status: 400 };
+  if (again.changed) await io.setDoc("otreps", reportId, again.next);
+  const saved = again;
+  let syncResult = { rows: [], backups: [], missing: [] };
+  let syncError = "";
+  if (again.changed) {
+    try {
+      syncResult = await runDates({
+        dates: [saved.date],
+        dryRun: false,
+        by: by,
+        at: at,
+        io: io,
+        settings: settings,
+      });
+    } catch (err) {
+      syncError = (err && err.message) || "Daily Manpower was not updated.";
+    }
+  }
+  let manpower = [];
+  if (again.changed && !syncError) {
+    try {
+      const day = await io.getDoc("daily", sync.dailyDocId(saved.date));
+      manpower = sync.dailyOtPatches(day && day.data);
+    } catch (err) {
+      syncError = (err && err.message) || "Daily Manpower was not updated.";
+    }
+  }
+  return {
+    changed: !!again.changed,
+    reportId: reportId,
+    empId: saved.empId,
+    date: saved.date,
+    row: saved.row,
+    entry: again.changed ? saved.entry : null,
+    backup: Object.assign({ date: saved.date, sourceId: reportId }, backup),
+    manpower: manpower,
+    sync: {
+      rows: syncResult.rows,
+      backups: syncResult.backups,
+      missing: syncResult.missing,
+    },
+    syncError: syncError,
+  };
+}
+
 async function listRange(opts) {
   opts = opts || {};
   const dates = opts.dates || [];
@@ -200,12 +293,26 @@ async function listRange(opts) {
     if (doc && doc.data) docs.push(Object.assign({ id: id }, doc.data, { date: doc.data.date || dates[i] }));
   }
   const listed = sync.listOverrides(docs);
+  let reportEdits = [];
+  if (dates.length) {
+    const byDay = await reportsForDates(dates, io);
+    const reports = [];
+    dates.forEach(function (d) {
+      (byDay[d] || []).forEach(function (rep) { reports.push(rep); });
+    });
+    reportEdits = sync.listReportEdits(reports);
+  }
   return {
     from: dates[0] || "",
     to: dates[dates.length - 1] || "",
     overrides: listed.overrides,
+    reportEdits: reportEdits,
     audit: listed.audit,
-    csv: sync.overridesCsv(listed),
+    csv: sync.overridesCsv({
+      overrides: listed.overrides,
+      audit: listed.audit,
+      reportEdits: reportEdits,
+    }),
   };
 }
 
@@ -221,4 +328,5 @@ module.exports = {
   runClear: runClear,
   runDates: runDates,
   runOverride: runOverride,
+  runReportEdit: runReportEdit,
 };

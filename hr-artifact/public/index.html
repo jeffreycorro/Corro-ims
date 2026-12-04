@@ -534,6 +534,7 @@ td.num .pay-break-btn{display:inline-flex;align-items:center;justify-content:fle
 <script src="/hr-decision-info.js"></script>
 <script src="/hr-project-pay.js"></script>
 <script src="/hr-ot-forms.js"></script>
+<script src="/hr-ot-sync.js"></script>
 <script src="/hr-bot-approve.js"></script>
 <script>
 "use strict";
@@ -11772,6 +11773,59 @@ function openOtPlanEditor(pre){
     render();
   };
 }
+function otSignFlagOn(v){
+  return v===true || v===1 || v==="1"
+    || String(v).toLowerCase()==="true"
+    || String(v).toLowerCase()==="on"
+    || String(v).toLowerCase()==="yes";
+}
+function otReportPortalSigned(rep){
+  return !!(rep && rep.deptSign && otSignFlagOn(rep.deptSign.signed) && rep.hrSign && otSignFlagOn(rep.hrSign.signed));
+}
+function otReportSigned(rep){
+  if(!otReportPortalSigned(rep)) return false;
+  if(typeof otSignedCopyRequired==="function" && otSignedCopyRequired()){
+    if(typeof hrOtSignedCopyOf!=="function" || !hrOtSignedCopyOf(rep)) return false;
+  }
+  return true;
+}
+function otReportPersonName(r){
+  const e=r && S.employees && S.employees[r.empId];
+  if(e) return typeof flipName==="function" ? flipName(e.name) : (e.name||"");
+  return (r && (r.name||r.empId)) || "";
+}
+function otReportEditLogHtml(row){
+  const log=row && Array.isArray(row.otEditLog) ? row.otEditLog : [];
+  if(!log.length) return "";
+  const lines=log.slice().reverse().map(a=>{
+    const when=String(a.at||"").replace("T"," ").slice(0,16);
+    const oldT=(a.oldStart||"—")+"–"+(a.oldEnd||"—");
+    const newT=(a.newStart||"—")+"–"+(a.newEnd||"—");
+    return esc(when)+" · "+esc(a.by||"")+" · "+esc(oldT)+" "+esc(a.oldHours!=null?String(a.oldHours):"—")+" h → "
+      + esc(newT)+" "+esc(a.newHours!=null?String(a.newHours):"—")+" h"
+      + (a.reason?" · "+esc(a.reason):"");
+  }).join("<br>");
+  return '<div style="margin-top:2px"><span class="pill warn">edited</span>'
+    + '<div class="lbl" style="margin-top:2px">'+lines+'</div></div>';
+}
+function otReportPeopleHtml(rep){
+  const rows=otFormRows(rep);
+  if(!rows.length) return "—";
+  const signed=otReportSigned(rep);
+  return rows.map(r=>{
+    if(!r) return "";
+    const hrs=typeof hrOtRowConfirmedHours==="function" ? hrOtRowConfirmedHours(rep, r) : "";
+    const span=(r.timeFrom||r.timeTo) ? (esc(r.timeFrom||"—")+"–"+esc(r.timeTo||"—")+" · ") : "";
+    const btn=signed && r.empId
+      ? ' <button class="btn sm" type="button" data-ot-edit="'+esc(rep.id)+'" data-ot-emp="'+esc(r.empId)+'">Edit OT</button>'
+      : "";
+    return '<div style="margin:4px 0">'+esc(otReportPersonName(r)||"—")
+      + ' <span class="lbl">'+span+esc(String(hrs))+' h</span>'
+      + btn
+      + otReportEditLogHtml(r)
+      + '</div>';
+  }).join("");
+}
 function viewOtReports(){
   S.otreps=S.otreps||{};
   const reps=typeof hrOtReports==="function" ? hrOtReports().slice() : Object.values(S.otreps);
@@ -11786,16 +11840,13 @@ function viewOtReports(){
     + 'Mark one person or the whole plan No OT only with a reason: Weather, Materials/Equipment, or Other (Other needs a note). '
     + 'Someone who was not on the plan can be added only with a reason on that row. '
     + 'Confirmed hours are the reported OT. A plan’s hours do not count on their own. Payroll still pays Daily Manpower OT. '
-    + 'Print the form, have it signed, then Upload signed copy. The list shows Signed copy received / Confirmed, with who uploaded it and when.</div>';
+    + 'Print the form, have it signed, then Upload signed copy. The list shows Signed copy received / Confirmed, with who uploaded it and when. '
+    + 'On a signed report, <b>Edit OT</b> changes one person’s start, end, or hours. A reason is required. Both signatures stay, and that date is synced into Daily Manpower. An override already on the day still wins.</div>';
   h+='<div class="card"><div class="card-h"><h3>Reports</h3><span class="lbl">'+reps.length+' on file</span></div><div class="card-b">';
   if(!reps.length) h+='<div class="empty">No morning report yet.</div>';
   else{
     h+='<div class="tw"><table><thead><tr><th>OT date</th><th>Report date</th><th>Plan</th><th>People</th><th>Confirmed h</th><th>No OT</th><th>Signed copy</th><th></th></tr></thead><tbody>';
     reps.forEach(rep=>{
-      const names=otFormRows(rep).map(r=>{
-        const e=S.employees&&S.employees[r.empId];
-        return e ? (typeof flipName==="function"?flipName(e.name):e.name) : (r.name||r.empId||"");
-      }).filter(Boolean);
       let hours=0, cancelled=0;
       otFormRows(rep).forEach(r=>{
         if(!r) return;
@@ -11805,7 +11856,7 @@ function viewOtReports(){
       const plan=rep.noPlan||!rep.planId ? "No plan" : ("Linked");
       h+='<tr><td class="mono">'+esc(rep.otDate||"")+'</td><td class="mono">'+esc(rep.reportDate||"")+'</td>'
         + '<td>'+(rep.noPlan||!rep.planId?'<span class="pill warn">No plan</span>':esc(plan))+'</td>'
-        + '<td>'+esc(names.join(", ")||"—")+'</td><td class="num">'+esc(String(Math.round(hours*100)/100))+'</td>'
+        + '<td>'+otReportPeopleHtml(rep)+'</td><td class="num">'+esc(String(Math.round(hours*100)/100))+'</td>'
         + '<td>'+(cancelled?esc(String(cancelled)+" No OT"):"—")+'</td>'
         + '<td>'+otSignedCell(rep)+'</td>'
         + '<td style="white-space:nowrap"><button class="btn sm" type="button" data-otrprint="'+esc(rep.id)+'">Print</button> '
@@ -11860,7 +11911,7 @@ function openOtReportEditor(pre){
       const prev=rows[i]||{};
       const empId=g("[data-otr-emp]");
       const e=S.employees&&S.employees[empId];
-      return {
+      const out={
         empId:empId, empNo:e?(e.empNo||""):(prev.empNo||""), name:e?(e.name||""):(prev.name||""),
         description:g("[data-otr-desc]"), hours:g("[data-otr-hours]"),
         timeFrom:g("[data-otr-from]"), timeTo:g("[data-otr-to]"),
@@ -11869,6 +11920,8 @@ function openOtReportEditor(pre){
         notInPlanReason:g("[data-otr-extra]"),
         proof:prev.proof||[]
       };
+      if(Array.isArray(prev.otEditLog) && prev.otEditLog.length) out.otEditLog=prev.otEditLog.slice();
+      return out;
     });
   }
   function planIdNow(){ const el=$("#otr-plan"); return el?el.value:""; }
@@ -11876,6 +11929,8 @@ function openOtReportEditor(pre){
   function paint(){
     const box=$("#otr-rows"); if(!box) return;
     const probe={planId:planIdNow(), noPlan:noPlanNow()};
+    const locked=!!(existing && otReportPortalSigned(existing));
+    const ro=locked?' readonly title="Use Edit OT on the report list. Signatures stay."':'';
     if(!rows.length){ box.innerHTML='<tr><td colspan="9"><span class="lbl">No one added yet. Search above and tick several names.</span></td></tr>'; otCrewPaintHits("otr", rows); return; }
     box.innerHTML=rows.map((r,i)=>{
       const extra=typeof hrOtPersonNotOnPlan==="function" && r.empId && hrOtPersonNotOnPlan(probe, r.empId);
@@ -11883,9 +11938,9 @@ function openOtReportEditor(pre){
         + '<td>'+otRowEmpField("otr", i, r.empId, "data-otr-emp")
         + (extra?'<div class="lbl" style="color:var(--crit)">Not on the plan</div>':"")+'</td>'
         + '<td><input data-otr-desc value="'+esc(r.description||"")+'" placeholder="What happened" style="width:140px"></td>'
-        + '<td><input data-otr-hours type="number" step="0.5" min="0" value="'+esc(r.hours!=null?r.hours:"")+'" style="width:64px"></td>'
-        + '<td><input data-otr-from type="time" value="'+esc(r.timeFrom||"")+'"></td>'
-        + '<td><input data-otr-to type="time" value="'+esc(r.timeTo||"")+'"></td>'
+        + '<td><input data-otr-hours type="number" step="0.5" min="0" value="'+esc(r.hours!=null?r.hours:"")+'" style="width:64px"'+ro+'></td>'
+        + '<td><input data-otr-from type="time" value="'+esc(r.timeFrom||"")+'"'+ro+'></td>'
+        + '<td><input data-otr-to type="time" value="'+esc(r.timeTo||"")+'"'+ro+'></td>'
         + '<td><label><input type="checkbox" data-otr-noot'+(r.noOt?" checked":"")+'> No OT</label></td>'
         + '<td>'+reasonSelect(r.noOtReason,"data-otr-why")+'<input data-otr-note value="'+esc(r.noOtNote||"")+'" placeholder="Note if Other" style="width:110px;margin-top:4px"></td>'
         + '<td><input data-otr-extra value="'+esc(r.notInPlanReason||"")+'" placeholder="Required if not on the plan" style="width:150px"></td>'
@@ -11903,6 +11958,7 @@ function openOtReportEditor(pre){
       + esc((p.site||"Plan")+" · "+(p.deptHead||"")+" · "+(otFormRows(p).length)+" people")+'</option>').join("");
   }
   const am=(rec.amendments||[]).slice().reverse().map(a=>esc(String(a.at||"").slice(0,16).replace("T"," "))+" · "+esc(a.by||"")+" · "+esc(a.what||"")).join("<br>");
+  const signedLock=!!(existing && otReportPortalSigned(existing));
   openModal({ title: existing?"Edit morning OT report":"New morning OT report", wide:true,
     body:'<div class="stack">'
       + '<div class="row">'
@@ -11923,11 +11979,12 @@ function openOtReportEditor(pre){
       + ((rec.proofs||[]).length?'<div class="lbl">On file: '+esc((rec.proofs||[]).map(f=>f.title||"proof").join(", "))+'</div>':"")
       + '</div>'
       + '<div class="row">'
-      + '<label><input type="checkbox" id="otr-dsign"'+((rec.deptSign&&rec.deptSign.signed)?" checked":"")+'> Department head signed</label>'
-      + '<input id="otr-dsign-name" value="'+esc((rec.deptSign&&rec.deptSign.name)||rec.deptHead||"")+'" placeholder="Name">'
-      + '<label><input type="checkbox" id="otr-hrsign"'+((rec.hrSign&&rec.hrSign.signed)?" checked":"")+'> HR signed</label>'
-      + '<input id="otr-hrsign-name" value="'+esc((rec.hrSign&&rec.hrSign.name)||"")+'" placeholder="HR name">'
+      + '<label><input type="checkbox" id="otr-dsign"'+((rec.deptSign&&rec.deptSign.signed)?" checked":"")+(signedLock?" disabled":"")+'> Department head signed</label>'
+      + '<input id="otr-dsign-name" value="'+esc((rec.deptSign&&rec.deptSign.name)||rec.deptHead||"")+'" placeholder="Name"'+(signedLock?" readonly":"")+'>'
+      + '<label><input type="checkbox" id="otr-hrsign"'+((rec.hrSign&&rec.hrSign.signed)?" checked":"")+(signedLock?" disabled":"")+'> HR signed</label>'
+      + '<input id="otr-hrsign-name" value="'+esc((rec.hrSign&&rec.hrSign.name)||"")+'" placeholder="HR name"'+(signedLock?" readonly":"")+'>'
       + '</div>'
+      + (signedLock?'<div class="note">This report is signed. Start, end, and hours are not changed here. Use <b>Edit OT</b> on the report list for one person. A reason is required, and both signatures stay.</div>':"")
       + (am?'<div class="note"><b>Amendments</b><br>'+am+'</div>':"")
       + '<div class="note" id="otr-err" style="border-left-color:var(--crit)" hidden></div>'
       + '</div>',
@@ -12042,12 +12099,89 @@ function openOtReportEditor(pre){
     prepared.amendments=next.amendments;
     prepared.filedOn=next.filedOn;
     prepared.filedBy=next.filedBy;
+    if(existing && typeof hrOtSync!=="undefined" && hrOtSync.preserveSignedReport){
+      const kept=hrOtSync.preserveSignedReport(existing, prepared);
+      prepared.rows=kept.rows;
+      prepared.deptSign=kept.deptSign;
+      prepared.hrSign=kept.hrSign;
+      ["signedCopy","signedLink","signedBy","signedAt","signedOn","signedStatus","signedTitle"].forEach(function(k){
+        if(Object.prototype.hasOwnProperty.call(kept, k)) prepared[k]=kept[k];
+      });
+    }
     const saved=existing ? hrOtWithAmendment(prepared, existing, typeof whoEdits==="function"?whoEdits():"HR", new Date().toISOString()) : prepared;
     S.otreps[saved.id]=saved;
     await put("otreps", saved.id, saved);
     closeModal();
     toast("Morning OT report saved.","ok");
     render();
+  };
+}
+function otPatchReportRow(rec, empId, row){
+  if(!rec || !row) return;
+  const apply=r=>{
+    if(!r || String(r.empId||"")!==String(empId)) return false;
+    r.timeFrom=row.timeFrom!=null?row.timeFrom:"";
+    r.timeTo=row.timeTo!=null?row.timeTo:"";
+    if(Object.prototype.hasOwnProperty.call(row,"hours")) r.hours=row.hours;
+    if(Array.isArray(row.otEditLog)) r.otEditLog=row.otEditLog;
+    return true;
+  };
+  if(Array.isArray(rec.rows)){
+    if(rec.rows.some(apply)) return;
+  }else if(rec.rows && typeof rec.rows==="object"){
+    if(apply(rec.rows)) return;
+  }
+  apply(rec);
+}
+function openOtReportHourEdit(reportId, empId){
+  const rec=S.otreps&&S.otreps[reportId];
+  if(!rec){ toast("That Morning OT Report is not on file.","err"); return; }
+  if(!otReportSigned(rec)){ toast("Edit OT is for a signed Morning OT Report.","err"); return; }
+  const row=(otFormRows(rec)||[]).filter(r=>r && String(r.empId||"")===String(empId))[0];
+  if(!row){ toast("That person is not on this report.","err"); return; }
+  const who=otReportPersonName(row)||empId;
+  const typed=row.hours!=null && String(row.hours).trim()!=="" ? row.hours : "";
+  const noOt=!!(row.noOt || rec.noOt);
+  openModal({ title:"Edit OT — "+who, wide:true,
+    body:'<div class="stack">'
+      + '<div class="note">This changes OT for <b>'+esc(who)+'</b> on the signed Morning OT Report for <b>'+esc(rec.otDate||"")+'</b>. '
+      + 'A reason is required. The department head and HR signatures stay as they are. '
+      + 'Typed hours are used when they are more than 0. Otherwise the start and end are used, including overnight. '
+      + 'Daily Manpower for this date is updated from the report. An override already on that day still wins.</div>'
+      + (noOt?'<div class="note">This row is marked No OT, so these hours stay off Daily Manpower until No OT is cleared.</div>':"")
+      + '<div class="row">'
+      + '<div class="f" style="width:160px"><label>OT start</label><input id="ore-from" value="'+esc(row.timeFrom||"")+'" placeholder="18:00"></div>'
+      + '<div class="f" style="width:160px"><label>OT end</label><input id="ore-to" value="'+esc(row.timeTo||"")+'" placeholder="22:00"></div>'
+      + '<div class="f" style="width:120px"><label>Hours</label><input id="ore-hours" type="number" step="0.01" min="0" value="'+esc(typed)+'" placeholder="Clock"></div>'
+      + '</div>'
+      + '<div class="f"><label>Reason</label><input id="ore-reason" placeholder="Required"></div>'
+      + '</div>',
+    foot:'<button class="btn" type="button" id="ore-cancel">Cancel</button><button class="btn pri" type="button" id="ore-save">Save OT</button>' });
+  $("#ore-cancel").onclick=closeModal;
+  $("#ore-save").onclick=async()=>{
+    const reason=String(($("#ore-reason")||{}).value||"").trim();
+    if(!reason){ toast("A reason is required.","err"); return; }
+    const btn=$("#ore-save"); if(btn) btn.disabled=true;
+    try{
+      const json=await postOtSync({
+        op:"edit-report",
+        reportId:reportId,
+        empId:empId,
+        timeFrom:String(($("#ore-from")||{}).value||"").trim(),
+        timeTo:String(($("#ore-to")||{}).value||"").trim(),
+        hours:($("#ore-hours")||{}).value,
+        reason:reason
+      });
+      if(json.row) otPatchReportRow(rec, empId, json.row);
+      (json.manpower||[]).forEach(p=>{ if(p && p.empId) applyOtFields(json.date, p.empId, p); });
+      closeModal();
+      if(json.syncError) toast("OT saved on the report. Daily Manpower was not updated. "+json.syncError,"err");
+      else toast(json.changed===false ? "Those OT hours are already on the report." : "OT updated. Signatures are unchanged.","ok");
+      render();
+    }catch(err){
+      if(btn) btn.disabled=false;
+      toast((err&&err.message)||"OT was not saved.","err");
+    }
   };
 }
 function openOtHistory(id){
@@ -26026,7 +26160,7 @@ function openOtOverrideExport(){
   const d=(S.ui&&S.ui.dailyDate)||TODAY;
   const from=typeof addDays==="function" ? addDays(d,-6) : d;
   openModal({ title:"OT overrides",
-    body:'<div class="stack"><div class="note">Signed-in HR only. Current overrides and the append-only audit for these dates. This does not change hours.</div>'
+    body:'<div class="stack"><div class="note">Signed-in HR only. Daily Manpower overrides, Morning OT Report edits (type “report edit”), and the append-only audit for these dates. This does not change hours.</div>'
       + '<div class="row"><div class="f"><label>From</label><input id="oto-from" type="date" value="'+esc(from)+'"></div>'
       + '<div class="f"><label>To</label><input id="oto-to" type="date" value="'+esc(d)+'"></div></div></div>',
     foot:'<button class="btn" id="oto-x">Close</button>'
@@ -27191,6 +27325,7 @@ function wire(){
   });
   const otrNew=$("#otr-new",v); if(otrNew) otrNew.onclick=()=>openOtReportEditor(null);
   on("[data-otredit]","click",e=>openOtReportEditor({id:e.currentTarget.dataset.otredit}));
+  on("[data-ot-edit]","click",e=>openOtReportHourEdit(e.currentTarget.dataset.otEdit, e.currentTarget.dataset.otEmp));
   on("[data-otrprint]","click",e=>openOtFormPrint("report", e.currentTarget.dataset.otrprint));
   on("[data-otrpdf]","click",e=>saveOtFormPdf("report", e.currentTarget.dataset.otrpdf));
   on("[data-otrupload]","click",e=>pickOtSigned("report", e.currentTarget.dataset.otrupload));
