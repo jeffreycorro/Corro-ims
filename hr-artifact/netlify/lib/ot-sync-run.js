@@ -1,0 +1,224 @@
+"use strict";
+
+const sync = require("../../public/hr-ot-sync");
+const { formatManilaIso } = require("./manila");
+const { getDoc, listCollection, rest, setDoc } = require("./supabase");
+
+function actorLabel(session) {
+  if (!session || typeof session !== "object") return "HR";
+  const name = String(session.name || "").trim();
+  const email = String(session.email || "").trim();
+  if (name && email) return name + " <" + email + ">";
+  return email || name || String(session.sub || "HR");
+}
+
+async function reportsForDates(dates, io) {
+  const want = {};
+  (dates || []).forEach(function (d) {
+    want[d] = [];
+  });
+  const list = Object.keys(want);
+  if (!list.length) return want;
+  let rows;
+  try {
+    const or = list.map(function (d) {
+      return "data->>otDate.eq." + d;
+    }).join(",");
+    rows = await io.rest({
+      method: "GET",
+      path: "/rest/v1/docs",
+      query: "collection=eq.otreps&select=id,data&or=(" + or + ")",
+    });
+  } catch (err) {
+    rows = await io.listCollection("otreps");
+  }
+  (rows || []).forEach(function (row) {
+    const data = row && row.data && typeof row.data === "object" ? row.data : row;
+    if (!data || typeof data !== "object") return;
+    const day = sync.dayOf(data.otDate);
+    if (!want[day]) return;
+    want[day].push(Object.assign({ id: row.id || data.id || "" }, data));
+  });
+  return want;
+}
+
+async function writeBackup(io, sourceId, prior, meta) {
+  const stamp = new Date().toISOString().replace(/[-:.TZ]/g, "");
+  const id = sourceId + "-" + stamp;
+  const payload = {
+    sourceCollection: "daily",
+    sourceId: sourceId,
+    date: meta.date || "",
+    op: meta.op || "",
+    at: meta.at || formatManilaIso(),
+    by: meta.by || "",
+    prior: prior,
+  };
+  await io.setDoc("otbak", id, payload);
+  return { collection: "otbak", id: id };
+}
+
+async function loadSettings(io) {
+  if (!io || typeof io.getDoc !== "function") return {};
+  try {
+    const doc = await io.getDoc("meta", "settings");
+    return (doc && doc.data) || {};
+  } catch (err) {
+    return {};
+  }
+}
+
+async function commitPlan(io, date, reports, meta) {
+  const id = sync.dailyDocId(date);
+  const first = await io.getDoc("daily", id);
+  if (!first || !first.data) {
+    return { date: date, missing: true, changed: false, rows: [], backup: null };
+  }
+  const plan = sync.planDaySync(first.data, reports, date, meta.employees || {}, meta.settings || {});
+  if (!plan.changed) {
+    return { date: date, missing: false, changed: false, rows: plan.rows, backup: null };
+  }
+  const backup = await writeBackup(io, id, first.data, {
+    date: date,
+    op: meta.op || "sync",
+    by: meta.by || "",
+    at: meta.at,
+  });
+  const latest = await io.getDoc("daily", id);
+  const base = (latest && latest.data) || first.data;
+  const again = sync.planDaySync(base, reports, date, meta.employees || {}, meta.settings || {});
+  if (again.changed) await io.setDoc("daily", id, again.next);
+  return { date: date, missing: false, changed: true, rows: again.rows, backup: backup };
+}
+
+async function runDates(opts) {
+  opts = opts || {};
+  const dates = opts.dates || [];
+  const io = opts.io;
+  const by = opts.by || "";
+  const at = opts.at || formatManilaIso();
+  const reportsByDay = opts.reportsByDay || (await reportsForDates(dates, io));
+  const settings = Object.prototype.hasOwnProperty.call(opts, "settings")
+    ? (opts.settings || {})
+    : await loadSettings(io);
+  const rows = [];
+  const backups = [];
+  const missing = [];
+  for (let i = 0; i < dates.length; i++) {
+    const date = dates[i];
+    const reports = reportsByDay[date] || [];
+    if (opts.dryRun) {
+      const id = sync.dailyDocId(date);
+      const doc = await io.getDoc("daily", id);
+      if (!doc || !doc.data) {
+        missing.push(date);
+        continue;
+      }
+      const plan = sync.planDaySync(doc.data, reports, date, opts.employees || {}, settings);
+      plan.rows.forEach(function (row) { rows.push(row); });
+      continue;
+    }
+    const result = await commitPlan(io, date, reports, {
+      by: by,
+      at: at,
+      op: "sync",
+      employees: opts.employees || {},
+      settings: settings,
+    });
+    if (result.missing) missing.push(date);
+    (result.rows || []).forEach(function (row) { rows.push(row); });
+    if (result.backup) backups.push(Object.assign({ date: date, sourceId: sync.dailyDocId(date) }, result.backup));
+  }
+  return { dryRun: !!opts.dryRun, rows: rows, backups: backups, missing: missing };
+}
+
+async function commitMutation(io, date, spec, mutate) {
+  const id = sync.dailyDocId(date);
+  const first = await io.getDoc("daily", id);
+  if (!first || !first.data) {
+    return { error: "No Daily Manpower report for that date.", status: 404 };
+  }
+  const plan = mutate(first.data);
+  if (plan.error) return { error: plan.error, status: 400 };
+  if (!plan.changed) {
+    return { changed: false, date: date, empId: plan.empId, row: plan.row, backup: null };
+  }
+  const backup = await writeBackup(io, id, first.data, {
+    date: date,
+    op: spec.op || "override",
+    by: spec.by || "",
+    at: spec.at,
+  });
+  const latest = await io.getDoc("daily", id);
+  const again = mutate((latest && latest.data) || first.data);
+  if (again.error) return { error: again.error, status: 400 };
+  if (again.changed) await io.setDoc("daily", id, again.next);
+  return {
+    changed: true,
+    date: date,
+    empId: again.empId,
+    row: again.row,
+    backup: Object.assign({ date: date, sourceId: id }, backup),
+  };
+}
+
+async function runOverride(opts) {
+  opts = opts || {};
+  const at = opts.at || formatManilaIso();
+  return commitMutation(opts.io, opts.date, { op: "override", by: opts.by, at: at }, function (data) {
+    return sync.applyOverride(data, {
+      empId: opts.empId,
+      hours: opts.hours,
+      reason: opts.reason,
+      by: opts.by,
+      at: at,
+    });
+  });
+}
+
+async function runClear(opts) {
+  opts = opts || {};
+  const at = opts.at || formatManilaIso();
+  return commitMutation(opts.io, opts.date, { op: "clear-override", by: opts.by, at: at }, function (data) {
+    return sync.clearOverride(data, {
+      empId: opts.empId,
+      reason: opts.reason,
+      by: opts.by,
+      at: at,
+    });
+  });
+}
+
+async function listRange(opts) {
+  opts = opts || {};
+  const dates = opts.dates || [];
+  const io = opts.io;
+  const docs = [];
+  for (let i = 0; i < dates.length; i++) {
+    const id = sync.dailyDocId(dates[i]);
+    const doc = await io.getDoc("daily", id);
+    if (doc && doc.data) docs.push(Object.assign({ id: id }, doc.data, { date: doc.data.date || dates[i] }));
+  }
+  const listed = sync.listOverrides(docs);
+  return {
+    from: dates[0] || "",
+    to: dates[dates.length - 1] || "",
+    overrides: listed.overrides,
+    audit: listed.audit,
+    csv: sync.overridesCsv(listed),
+  };
+}
+
+function defaultIo() {
+  return { getDoc: getDoc, setDoc: setDoc, listCollection: listCollection, rest: rest };
+}
+
+module.exports = {
+  actorLabel: actorLabel,
+  defaultIo: defaultIo,
+  listRange: listRange,
+  reportsForDates: reportsForDates,
+  runClear: runClear,
+  runDates: runDates,
+  runOverride: runOverride,
+};

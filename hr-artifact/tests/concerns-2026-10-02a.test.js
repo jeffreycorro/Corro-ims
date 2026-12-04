@@ -86,7 +86,8 @@ describe("2026-10-02a overtime requests", () => {
     assert.match(html, /not used for pay or payroll review/);
     assert.match(html, /data-otfile=/);
     assert.match(html, /Pending Morning Report/);
-    assert.match(extractFunction(html, "dailyCollect"), /otHoursAllowed/);
+    assert.match(extractFunction(html, "dailyCollect"), /otSynced/);
+    assert.doesNotMatch(extractFunction(html, "dailyCollect"), /data-dmot/);
     assert.match(extractFunction(html, "payLine"), /otNoForm/);
     assert.match(html, /otreqs/);
     assert.match(html, /New OT requests are retired/);

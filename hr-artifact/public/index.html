@@ -10449,8 +10449,40 @@ function dailyRow(rec,e){
   if(typeof applyDailyLeave==="function") return applyDailyLeave(rec, e, r);
   return r;
 }
+/* Override wins, then the hours synced from a signed Morning OT Report,
+   then the stored cell. Keep this in step with public/hr-ot-sync.js effectiveOt. */
+function dailyOtEffective(row){
+  if(!row || typeof row!=="object") return {hours:0, kind:"none", synced:null, override:null};
+  let override=null;
+  const ov=row.otOverride;
+  if(ov && typeof ov==="object" && ov.hours!=null && String(ov.hours).trim()!==""){
+    const n=Number(ov.hours);
+    if(Number.isFinite(n) && n>=0) override=Math.round(n*100)/100;
+  }
+  let synced=null;
+  if(Object.prototype.hasOwnProperty.call(row,"otSynced") && row.otSynced!=null && String(row.otSynced).trim()!==""){
+    const n=Number(row.otSynced);
+    if(Number.isFinite(n) && n>=0) synced=Math.round(n*100)/100;
+  }
+  if(override!=null) return {hours:override, kind:"override", synced:synced, override:override};
+  if(synced!=null) return {hours:synced, kind:"synced", synced:synced, override:null};
+  const raw=row.ot!=null && String(row.ot).trim()!=="" ? row.ot
+    : row.otHours!=null && String(row.otHours).trim()!=="" ? row.otHours
+    : row.overtime!=null && String(row.overtime).trim()!=="" ? row.overtime
+    : null;
+  let hours=0;
+  if(raw!=null){
+    const n=Number(raw);
+    if(Number.isFinite(n) && n>=0) hours=Math.round(n*100)/100;
+  }
+  return {hours:hours, kind:"cell", synced:null, override:null};
+}
 function dailyOtHoursOf(row){
   if(!row) return 0;
+  if(typeof dailyOtEffective==="function"){
+    const eff=dailyOtEffective(row);
+    if(eff && (eff.kind==="override" || eff.kind==="synced")) return eff.hours;
+  }
   const raw=row.ot!=null && String(row.ot).trim()!=="" ? row.ot
     : row.otHours!=null && String(row.otHours).trim()!=="" ? row.otHours
     : row.overtime!=null && String(row.overtime).trim()!=="" ? row.overtime
@@ -10886,18 +10918,31 @@ function otPendingText(hours){
   if(!(n>0)) return "";
   return "OT pending: "+num(n,1)+" h";
 }
-function otEntryBox(empId, date, site, value, sty, attr){
-  const shown=value!=null && String(value).trim()!=="" ? value : "";
-  const title="Daily Manpower OT. The number in this box is what payroll pays, including 0. A blank box is 0. Time out is not overtime. Old OT requests are not used.";
-  let h='<input '+attr+' type="number" step="0.5" min="0" value="'+esc(shown)+'" placeholder="0" '
-    +'title="'+esc(title)+'" style="'+sty+';text-align:right">';
+function otEntryBox(empId, date, site, value, sty, attr, row){
+  const eff=(typeof dailyOtEffective==="function" && row) ? dailyOtEffective(row) : null;
+  let shown="";
+  if(eff && (eff.kind==="override" || eff.kind==="synced")) shown=eff.hours;
+  else if(value!=null && String(value).trim()!=="") shown=value;
+  const title="OT comes from signed Morning OT Reports. This box is read-only. Use Override, with a reason, to change it.";
+  let h='<input '+attr+' type="text" readonly tabindex="-1" value="'+esc(shown)+'" placeholder="0" '
+    +'title="'+esc(title)+'" style="'+sty+';text-align:right;background:var(--surface2)">';
+  if(eff && eff.kind==="override"){
+    const why=row && row.otOverride && row.otOverride.reason;
+    h+='<div class="lbl" style="margin-top:2px" title="'+esc((row.otOverride&&row.otOverride.by)||"")+'">Override'
+      +(eff.synced!=null?" · report "+esc(String(eff.synced)):"")
+      +(why?" · "+esc(why):"")+'</div>';
+  }else if(eff && eff.kind==="synced"){
+    h+='<div class="lbl" style="margin-top:2px">Signed Morning OT Report</div>';
+  }
+  h+='<div style="margin-top:3px"><button type="button" class="btn sm" data-otoverride="'+esc(empId)+'" data-otdate="'+esc(date)+'">Override</button></div>';
   h+='<div style="margin-top:3px"><button type="button" class="btn sm" data-otfile="'+esc(empId)+'" data-otdate="'+esc(date)+'" data-otsite="'+esc(site)+'">File the plan</button></div>';
   return h;
 }
-/* Badge only. It does not lock the OT box or the time boxes. */
+/* Badge only. It does not lock time in or time out. OT hours are read-only. */
 function otClockFlagHtml(empId, date, row){
   if(typeof payrollOtParts!=="function") return "";
   const parts=payrollOtParts({date:date}, empId, row||{});
+  if(parts.source==="synced" || parts.source==="override") return "";
   if(parts.source==="manual" && Math.abs((Number(parts.manual)||0)-(Number(parts.clock)||0))>0.009){
     const tip="Typed "+parts.manual+" h. Clock "+parts.clock+" h past "+(parts.scheduleEnd||"the schedule end")+". Payroll pays the typed number.";
     return '<div style="margin-top:3px"><span class="pill warn" title="'+esc(tip)+'">Differs from clock '+esc(String(parts.clock))+' h</span></div>';
@@ -12202,6 +12247,7 @@ function viewDaily(){
    + (hrSigSrc()||hrSigSrc(null,"cassie")||hrSigSrc(null,"approved")||hrSigSrc(null,"evaluated")||hrSigSrc(null,"signatory")?'Replace HR e-sigs':'Attach HR e-sigs')+'</button>'
    + hrSigPills()
    + '<button class="btn pri" id="dm-save">Save</button>'
+   + '<button class="btn" id="dm-ot-overrides" title="Download OT overrides for a date range">OT overrides</button>'
    + '<span class="lbl" id="dm-savestate" style="text-transform:none;letter-spacing:0"></span>'
    + '<button class="btn" id="dm-add">Add someone</button>'
    + '<button class="btn" id="dm-assign" title="Set the area for several people across a date range. The 201 project is not changed.">Assign area</button>'
@@ -12254,9 +12300,12 @@ function viewDaily(){
      + '</div></div>';
   }
 
-  h+='<div class="note" style="margin:14px 0"><b>OT hours save on their own</b> a moment after you type them — a slow page does not mean the number was lost. '
-   + 'Time in, time out, and the OT box stay open. Nothing here locks those boxes. Old OT requests are not required. '
-   + 'Payroll pays the number in <b>OT hrs</b>, including 0. A blank box is 0. Time out past the schedule end is not overtime. A badge is only a flag. '
+  h+='<div class="note" style="margin:14px 0"><b>OT hours come from Morning OT Reports signed in the portal by the department head and by HR.</b> '
+   + 'A scanned signed copy is required only when Settings has OT signed copy turned on. '
+   + 'The OT hrs column is read-only. A person with no signed report, or a report marked No OT, is 0. '
+   + 'Use <b>Override</b> on a row when the signed hours are wrong — a reason is required, and the nightly sync will not replace an override. '
+   + 'Payroll pays the override when there is one, otherwise the synced hours. '
+   + 'Absent, late, half day, undertime, time in, time out, day credit, holiday, reason, and area still edit and save as before. '
    + '<button class="btn sm" type="button" data-goto="otplan">Afternoon OT Plan</button> '
    + '<button class="btn sm" type="button" data-goto="otrep">Morning OT Report</button> '
    + 'Everyone starts as <b>Present</b> — mark <b>Has not yet arrived</b> for anyone still on the way, then change the other exceptions. '
@@ -12399,7 +12448,7 @@ function viewDaily(){
      + '<th style="width:66px">ID NO.</th>'
      + '<th>Last name</th><th>First name</th><th style="width:120px">Position</th><th style="width:150px">Status</th>'
      + '<th style="width:78px" title="Time in">In</th><th style="width:78px" title="Time out">Out</th>'
-     + '<th style="width:62px" title="Overtime hours — this is what payroll pays">OT hrs</th>'
+     + '<th style="width:62px" title="From signed Morning OT Reports. Payroll pays an override when there is one.">OT hrs</th>'
      + '<th style="width:56px" title="1 for a full day, 0.5 for a half day">Day</th>'
      + '<th style="width:86px" title="As is, +30% or +100% — chosen per person, never automatic">Holiday</th>'
      + '<th style="min-width:330px" title="Absent, late and undertime need a reason; each reason is already excused or not">Reason</th><th style="width:140px">Area</th><th style="width:34px"></th></tr></thead><tbody>';
@@ -12423,7 +12472,7 @@ function viewDaily(){
        + '<td><input data-dmout="'+esc(e.id)+'" value="'+esc(r.out||"")+'" placeholder="5:00 PM" title="Required for Undertime" style="'+sty
        +   ((r.s==="Undertime" && !String(r.out||"").trim())?';border-color:var(--crit)':'')+'"'
        +   (typeof dailyInOutInputAttr==="function"?dailyInOutInputAttr(typeof hrActor==="function"?hrActor():null):"")+'></td>'
-       + '<td>'+otEntryBox(e.id, rec.date, dailySiteOf(rec,e), r.ot, sty, 'data-dmot="'+esc(e.id)+'"')
+       + '<td>'+otEntryBox(e.id, rec.date, dailySiteOf(rec,e), r.ot, sty, 'data-dmot="'+esc(e.id)+'"', r)
        + (typeof otClockFlagHtml==="function"?otClockFlagHtml(e.id, rec.date, r):"")+'</td>'
        + '<td><input data-dmday="'+esc(e.id)+'" type="number" step="0.5" min="0" max="1" value="'+esc(r.day!=null?r.day:"")+'" placeholder="'+dayCredit(r)+'" style="'+sty+';text-align:right"></td>'
        + '<td'+(covered && holEligible(rec.date,r,e.id)?' style="background:var(--warn-soft)"':'')+'>'
@@ -12494,17 +12543,22 @@ function dailyCollect(){
     const clock=typeof applyDailyInOutGuard==="function"
       ? applyDailyInOutGuard(prevRow, {in:g("data-dmin"), out:g("data-dmout")}, typeof hrActor==="function"?hrActor():null)
       : {in:g("data-dmin"), out:g("data-dmout")};
-    rec.rows[id]={ s:sel.value||"Present", r:reason, site,
+    const lockedOt=(function(){
+      const src=prevRow&&typeof prevRow==="object"?prevRow:{};
+      const out={};
+      ["ot","otHours","overtime","otSynced","otOverride","otAudit"].forEach(function(k){
+        if(Object.prototype.hasOwnProperty.call(src,k)) out[k]=src[k];
+      });
+      if(!Object.prototype.hasOwnProperty.call(out,"ot")) out.ot=null;
+      return out;
+    })();
+    rec.rows[id]=Object.assign({ s:sel.value||"Present", r:reason, site,
       in:clock.in, out:clock.out,
-      ot:(function(){
-        const typed=parseOtHours(g("data-dmot"));
-        if(typeof otHoursAllowed!=="function") return typed;
-        return otHoursAllowed(id, d, site, prevRow.ot, typed);
-      })(), day:num(g("data-dmday")),
+      day:num(g("data-dmday")),
       hol:(function(){ const el=document.querySelector('[data-dmhol="'+id+'"]');
         if(el) return Number(el.value)||0;
         return prevRow.hol!=null ? holCode(prevRow) : null; })(),
-      rk, ex };
+      rk, ex }, lockedOt);
   });
   rec.order=$$("[data-dms]").map(sel=>sel.dataset.dms).filter(Boolean);
   rec.siteOrder=$$("[data-drop]").map(el=>el.dataset.drop).filter(Boolean);
@@ -23116,14 +23170,22 @@ function dailyRowForEmp(rec, empId){
   return hit;
 }
 /* What payroll reads off one Daily Manpower row.
-   The OT cell is the morning-report number, including an explicit 0.
-   A blank cell is 0. Time out past schedule end is not overtime, including
-   on an Undertime row. clockOtHours is still returned as clock so a typed
-   number can be compared with the clock; it is not paid.
-   A blank cell can still pay a figure that only survives in change history.
-   That figure was typed on the report. An explicit 0 does not. */
+   An override wins. Otherwise the hours synced from a signed Morning OT
+   Report win, including an explicit 0. A day that has not been synced yet
+   still pays the stored cell. A blank cell is 0. Time out past schedule end
+   is not overtime. clockOtHours is still returned as clock; it is not paid.
+   A blank cell can still pay a figure that only survives in change history
+   when nothing has been synced. An explicit 0 does not. */
 function payrollOtParts(rec, empId, row){
   const date=String((rec&&rec.date)||"").slice(0,10);
+  const emp=(typeof S!=="undefined" && S.employees && S.employees[empId]) || null;
+  const scheduleEnd=typeof scheduleEndFor==="function" ? scheduleEndFor(emp, date) : "17:00";
+  const clock=typeof clockOtHours==="function" ? (Number(clockOtHours(row&&row.in, row&&row.out, scheduleEnd))||0) : 0;
+  const eff=(typeof dailyOtEffective==="function") ? dailyOtEffective(row) : null;
+  if(eff && (eff.kind==="override" || eff.kind==="synced")){
+    return {hours:eff.hours, source:eff.kind, clock:clock, manual:eff.hours,
+      scheduleEnd:scheduleEnd, cellSet:true, synced:eff.synced, override:eff.override};
+  }
   const raw=row && row.ot!=null && String(row.ot).trim()!=="" ? row.ot
     : row && row.otHours!=null && String(row.otHours).trim()!=="" ? row.otHours
     : row && row.overtime!=null && String(row.overtime).trim()!=="" ? row.overtime
@@ -23133,9 +23195,6 @@ function payrollOtParts(rec, empId, row){
     const n=Number(raw);
     if(Number.isFinite(n) && n>=0) manual=n;
   }
-  const emp=(typeof S!=="undefined" && S.employees && S.employees[empId]) || null;
-  const scheduleEnd=typeof scheduleEndFor==="function" ? scheduleEndFor(emp, date) : "17:00";
-  const clock=typeof clockOtHours==="function" ? (Number(clockOtHours(row&&row.in, row&&row.out, scheduleEnd))||0) : 0;
   let hours=0, source="none";
   if(manual!=null){ hours=manual; source="manual"; }
   else if(raw==null && typeof recoverableDailyOt==="function" && rec){
@@ -24389,7 +24448,7 @@ function viewPayrollRun(){
    + '<div class="note" style="margin-bottom:12px">'+esc(payKind(kind).note)
    + ' <b>Days, overtime and the holiday premium are read off the daily manpower reports and cannot be typed here</b> — '
    + 'if one of them is wrong, the day itself is wrong, so fix it on the Daily Manpower screen and come back. '
-   + 'OT pay uses the Daily Manpower OT number, including 0. A blank OT cell is 0. Time out past the schedule end is not overtime. An old OT request does not set the hours and does not lock the time or OT boxes. '
+   + 'OT pay uses the Daily Manpower number: an override when one is on the row, otherwise the hours synced from a signed Morning OT Report, including 0. Time out past the schedule end is not overtime. Attendance is still edited on Daily Manpower. OT hours are not typed there. '
    + 'While the OT form pay gate is waived, those hours are paid without a Morning Report. '
    + 'A run is not locked when it is printed, so this wait applies to periods ending on or after October 1, 2026. Earlier periods still pay every saved hour. '
    + '<button class="btn sm" type="button" data-goto="otplan">Afternoon OT Plan</button> '
@@ -25849,30 +25908,31 @@ function dailyOtRestoreBanner(rec){
   if(!hits.length) return "";
   let h='<div class="note" id="dm-ot-recover" style="border-left-color:var(--warn);margin:14px 0">'
     + '<b>'+hits.length+' overtime figure'+(hits.length===1?' is':'s are')
-    + ' in Change History but the cell is blank.</b> Restore writes only those blank cells. '
-    + 'A number already on the sheet, including zero, stays. A cell whose last history line cleared the hours stays blank.'
+    + ' in Change History but the cell is blank.</b> '
+    + 'OT hours are filled from signed Morning OT Reports and are not typed or restored here. '
+    + 'Use Override on the row, with a reason, if the signed hours are wrong.'
     + '<ul style="margin:8px 0 0;padding-left:18px">';
   hits.forEach(hit=>{
     h+='<li>'+esc(dailyOtPersonLabel(hit.id))+' — <b>'+esc(String(hit.ot))+'</b>'
       + (hit.at?' <span class="lbl">'+esc(hit.at)+(hit.by?' · '+esc(hit.by):'')+'</span>':'')+'</li>';
   });
-  h+='</ul><div style="margin-top:8px"><button type="button" class="btn pri" data-dm-ot-restore="1">'
-    + 'Restore these overtime hours</button></div></div>';
+  h+='</ul><div style="margin-top:8px"><button type="button" class="btn" data-dm-ot-restore="1">'
+    + 'OT comes from signed reports</button></div></div>';
   return h;
 }
 function dailyOtHistoryPanel(rec){
   const events=dailyOtEvents(rec);
   if(!events.length){
     return '<div class="note" style="margin:0 0 10px"><b>No overtime amount is stored in this change history.</b> '
-      + 'Blank OT cells on this day cannot be restored from the log — type the hours back into the OT column. '
-      + 'The lines below are the other edits. New hours save on their own once this page is on the current build.</div>';
+      + 'Blank OT cells are filled from signed Morning OT Reports, not from this log. '
+      + 'Use Override on the row, with a reason, when the signed hours are wrong.</div>';
   }
   const latest={};
   events.forEach(ev=>{ latest[ev.id]=ev; });
   const recoverable={};
   recoverableDailyOt(rec).forEach(hit=>{ recoverable[hit.id]=hit; });
   let h='<div class="note" style="margin:0 0 10px"><b>Overtime in this history</b> — the last figure for each person. '
-    + 'Where Restore is not offered, type that figure back into the OT column.</div>'
+    + 'These hours are not typed back in. Use Override on the row, with a reason.</div>'
     + '<div class="tw" style="margin-bottom:10px"><table><thead><tr>'
     + '<th>Name</th><th style="width:130px">Last in history</th><th style="width:120px">On the sheet</th><th>When</th>'
     + '</tr></thead><tbody>';
@@ -25890,55 +25950,106 @@ function dailyOtHistoryPanel(rec){
   h+='</tbody></table></div>';
   const n=Object.keys(recoverable).length;
   if(n){
-    h+='<div style="margin-bottom:10px"><button type="button" class="btn pri" data-dm-ot-restore="1">Restore '
-      + n+' blank overtime '+(n===1?'cell':'cells')+' from history</button></div>';
+    h+='<div style="margin-bottom:10px"><button type="button" class="btn" data-dm-ot-restore="1">'
+      + 'OT comes from signed reports</button></div>';
   }
   return h;
 }
-async function restoreDailyOtFromHistory(){
-  if(DM_OT_RESTORE) return;
-  const d=S.ui.dailyDate||TODAY;
-  const stored=dailyGet(d);
-  const hits=recoverableDailyOt(stored||{rows:{}, log:[]});
-  if(!hits.length){
-    toast("No blank overtime cell has a number left in the change history.","err");
-    return;
+async function postOtSync(body){
+  const res=await fetch("/.netlify/functions/ot-sync",{
+    method:"POST", credentials:"include",
+    headers:{"content-type":"application/json", accept:"application/json"},
+    body:JSON.stringify(body||{})
+  });
+  const text=await res.text();
+  let json={};
+  if(text){ try{ json=JSON.parse(text); }catch(e){ json={error:text}; } }
+  if(!res.ok){
+    const err=new Error((json&&json.error)||"OT sync failed");
+    err.body=json;
+    throw err;
   }
-  const ok=await askConfirm(
-    hits.length+" overtime figure"+(hits.length===1?"":"s")+" will be written into blank cells on "+longDate(d)+".\n\nA cell that already has a number, including zero, is left alone. A cell whose last history line cleared the hours is left blank.",
-    {title:"Restore overtime from history", yes:"Restore", danger:false}
-  );
-  if(!ok) return;
-  DM_OT_RESTORE=true;
-  if(DM_AUTOSAVE_T){ clearTimeout(DM_AUTOSAVE_T); DM_AUTOSAVE_T=null; }
-  try{
-    hits.forEach(hit=>{
-      const el=document.querySelector('[data-dmot="'+hit.id+'"]');
-      if(el && String(el.value||"").trim()==="") el.value=String(hit.ot);
-    });
-    const rec=dailyCollect();
-    let applied=0;
-    hits.forEach(hit=>{
-      const row=rec.rows&&rec.rows[hit.id];
-      if(!row) return;
-      const live=row.ot;
-      if(live!=null && live!=="" && Number(live)===Number(hit.ot)){ applied++; return; }
-      if(live==null || live===""){ row.ot=hit.ot; applied++; }
-    });
-    if(!applied){
-      toast("Nothing was restored. Those cells already have a number, or they are not on this sheet.","err");
-      return;
+  return json;
+}
+function applyOtFields(date, empId, patch){
+  const rec=typeof dailyGet==="function" ? dailyGet(date) : null;
+  if(!rec || !rec.rows || !rec.rows[empId] || !patch) return;
+  ["ot","otHours","overtime","otSynced","otOverride","otAudit"].forEach(k=>{
+    if(Object.prototype.hasOwnProperty.call(patch,k)) rec.rows[empId][k]=patch[k];
+    else delete rec.rows[empId][k];
+  });
+}
+function openDailyOtOverride(empId, date){
+  date=String(date||"").slice(0,10);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) date=(S.ui&&S.ui.dailyDate)||TODAY;
+  const rec=typeof dailyGet==="function" ? dailyGet(date) : null;
+  const row=rec && rec.rows && rec.rows[empId];
+  if(!row){ toast("That person is not on the saved report for this day. Save the day first.","err"); return; }
+  const eff=typeof dailyOtEffective==="function" ? dailyOtEffective(row) : {hours:Number(row.ot)||0, kind:"cell", synced:null};
+  const e=S.employees&&S.employees[empId];
+  const who=e ? flipName(e.name) : empId;
+  const cur=eff.kind==="override" ? eff.hours : "";
+  openModal({ title:"Override OT — "+who, wide:true,
+    body:'<div class="stack">'
+      + '<div class="note">This changes OT for <b>'+esc(longDate(date))+'</b> only. '
+      + 'A reason is required. The nightly sync keeps this override and still stores the signed-report hours beside it. '
+      + (eff.synced!=null ? 'Signed report: <b>'+esc(String(eff.synced))+'</b> h. ' : 'No synced hours on this row yet. ')
+      + 'Payroll pays <b>'+esc(String(eff.hours))+'</b> h now.</div>'
+      + '<div class="row">'
+      + '<div class="f" style="width:140px"><label>Hours</label><input id="oto-hours" type="number" step="0.01" min="0" value="'+esc(cur)+'"></div>'
+      + '<div class="f" style="flex:1"><label>Reason</label><input id="oto-reason" placeholder="Required"></div>'
+      + '</div></div>',
+    foot:'<button class="btn" id="oto-cancel">Cancel</button>'
+      + (eff.kind==="override" ? '<button class="btn danger" id="oto-clear">Clear override</button>' : "")
+      + '<button class="btn pri" id="oto-save">Save override</button>'});
+  $("#oto-cancel").onclick=closeModal;
+  async function send(op){
+    const reason=String(($("#oto-reason")||{}).value||"").trim();
+    if(!reason){ toast("A reason is required.","err"); return; }
+    const hours=($("#oto-hours")||{}).value;
+    const btn=$("#oto-save"); if(btn) btn.disabled=true;
+    try{
+      const json=await postOtSync({op:op, date:date, empId:empId, hours:hours, reason:reason});
+      if(json.row) applyOtFields(date, empId, json.row);
+      closeModal();
+      toast(op==="clear-override" ? "Override cleared." : "Override saved.","ok");
+      render();
+    }catch(err){
+      if(btn) btn.disabled=false;
+      toast((err&&err.message)||"Override was not saved.","err");
     }
-    await dailySave(rec, "restored overtime hours from change history");
-    noteDailySave("Saved");
-    toast("Restored "+applied+" overtime figure"+(applied===1?"":"s")+".","ok");
-    render();
-  }catch(err){
-    noteDailySave("Not saved");
-    toast((err&&err.message)||"Overtime was not restored.","err");
-  }finally{
-    DM_OT_RESTORE=false;
   }
+  const save=$("#oto-save"); if(save) save.onclick=()=>send("override");
+  const clear=$("#oto-clear"); if(clear) clear.onclick=()=>send("clear-override");
+}
+function openOtOverrideExport(){
+  const d=(S.ui&&S.ui.dailyDate)||TODAY;
+  const from=typeof addDays==="function" ? addDays(d,-6) : d;
+  openModal({ title:"OT overrides",
+    body:'<div class="stack"><div class="note">Signed-in HR only. Current overrides and the append-only audit for these dates. This does not change hours.</div>'
+      + '<div class="row"><div class="f"><label>From</label><input id="oto-from" type="date" value="'+esc(from)+'"></div>'
+      + '<div class="f"><label>To</label><input id="oto-to" type="date" value="'+esc(d)+'"></div></div></div>',
+    foot:'<button class="btn" id="oto-x">Close</button>'
+      + '<button class="btn" id="oto-json">Download JSON</button>'
+      + '<button class="btn pri" id="oto-csv">Download CSV</button>'});
+  $("#oto-x").onclick=closeModal;
+  async function go(format){
+    const a=String(($("#oto-from")||{}).value||"");
+    const b=String(($("#oto-to")||{}).value||"");
+    try{
+      const json=await postOtSync({op:"list", from:a, to:b});
+      if(format==="csv") await saveFile("ot-overrides-"+a+"-"+b+".csv", json.csv||"");
+      else await saveFile("ot-overrides-"+a+"-"+b+".json", JSON.stringify(json,null,2));
+      toast("Downloaded.","ok");
+    }catch(err){
+      toast((err&&err.message)||"Could not download overrides.","err");
+    }
+  }
+  $("#oto-json").onclick=()=>go("json");
+  $("#oto-csv").onclick=()=>go("csv");
+}
+async function restoreDailyOtFromHistory(){
+  toast("OT hours come from signed Morning OT Reports. Use Override on the row and give a reason.","err");
 }
 /* The history panel under a day. */
 function dailyLogCard(rec){
@@ -26372,7 +26483,7 @@ function payPersonDays(empId){
       + '<td><input data-pd="out" value="'+esc(r.out||"")+'" placeholder="5:00 PM" style="'+sty+'"'
       + (typeof dailyInOutInputAttr==="function"?dailyInOutInputAttr(typeof hrActor==="function"?hrActor():null):"")+'></td>'
       + '<td class="num mono" data-latemin="1" title="'+esc(lateTip)+'">'+(lateMin?lateMin+" min":"—")+'</td>'
-      + '<td>'+otEntryBox(empId, d, (r.site||""), r.ot, sty, 'data-pd="ot"')
+      + '<td>'+otEntryBox(empId, d, (r.site||""), r.ot, sty, 'data-pd="ot"', r)
       + (typeof otClockFlagHtml==="function"?otClockFlagHtml(empId, d, r):"")+'</td>'
       + '<td>'+(elig ? holSelect("data-pd", "hol", holCode(r)) : '<span class="lbl">—</span>')+'</td>'
       + '<td><input data-pd="r" value="'+esc(r.r||"")+'" style="'+sty+'"></td></tr>';
@@ -26383,8 +26494,8 @@ function payPersonDays(empId){
       + '<div class="note">Present/Late needs <b>Time In</b>. Undertime needs <b>Time Out</b>. '
       + 'Late starts after <b>8:15</b>, counted from 8:00 at <b>₱1</b> per minute, or after <b>1:15</b> counted from 1:00. '
       + 'Undertime on a full day before 5:00 is ₱1 per minute up to 60, then the hourly rate times the nearest hour. An excused reason is 0. '
-      + 'Holiday is per day: <b>+30%</b>, <b>+100%</b> or <b>As is</b>. Each change is written onto that day’s '
-      + 'manpower report with its change history.</div>'
+      + 'Holiday is per day: <b>+30%</b>, <b>+100%</b> or <b>As is</b>. Each attendance change is written onto that day’s '
+      + 'manpower report with its change history. OT hours are not edited here — they come from signed Morning OT Reports, or from Override on Daily Manpower with a reason.</div>'
       + '<div class="tw"><table><thead><tr><th style="width:150px">Day</th><th style="width:130px">Status</th>'
       + '<th style="width:92px">Time in</th><th style="width:92px">Time out</th><th style="width:72px">Late</th><th style="width:74px">OT hrs</th>'
       + '<th style="width:90px">Holiday</th><th>Reason</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
@@ -26424,16 +26535,12 @@ function payPersonDays(empId){
     const bad=[], edits=[];
     $$("[data-pdrow]").forEach(tr=>{
       const d=tr.dataset.pdrow, g=k=>{ const el=tr.querySelector('[data-pd="'+k+'"]'); return el ? el.value : null; };
-      const typedOt=g("ot")==="" ? null : (parseFloat(g("ot"))||0);
       const prevRec=typeof dailyGet==="function" ? dailyGet(d) : null;
       const prevRow=prevRec && prevRec.rows ? prevRec.rows[empId] : null;
       const clock=typeof applyDailyInOutGuard==="function"
         ? applyDailyInOutGuard(prevRow, {in:g("in")||"", out:g("out")||""}, typeof hrActor==="function"?hrActor():null)
         : {in:g("in")||"", out:g("out")||""};
-      const next={ s:g("s"), in:clock.in, out:clock.out, r:g("r")||"",
-        ot: typeof otHoursAllowed==="function"
-          ? otHoursAllowed(empId, d, (prevRow&&prevRow.site)||"", prevRow?prevRow.ot:null, typedOt)
-          : typedOt };
+      const next={ s:g("s"), in:clock.in, out:clock.out, r:g("r")||"" };
       const hv=g("hol"); if(hv!=null) next.hol=Number(hv)||0;
       timeProblems(next).forEach(m=>bad.push(longDate(d)+": "+m));
       edits.push([d,next]);
@@ -26465,7 +26572,8 @@ function pasteManpowerDoor(){
   openModal({ title:"Paste manpower rows", wide:true,
     body:'<div class="stack"><div class="note">Paste the JSON read off the daily scans, or choose the file. '
       + 'Rows match on the <b>four-digit employee number</b> only. A day already in the portal is <b>merged</b> — '
-      + 'time in and out, overtime, day credit and holiday treatment already on it stay unless the JSON sets them. '
+      + 'time in and out, day credit and holiday treatment already on it stay unless the JSON sets them. '
+      + 'Overtime hours are not taken from this paste. They come from signed Morning OT Reports. '
       + 'Every change goes into that day’s change history.</div>'
       + '<div class="f"><label>JSON</label><textarea id="pm-json" style="min-height:200px;font-family:var(--f-mono);font-size:11.5px" placeholder="'+esc(sample)+'"></textarea></div>'
       + '<div class="row"><input type="file" id="pm-file" accept=".json,application/json,text/plain"><span class="lbl" id="pm-out" style="text-transform:none;letter-spacing:0"></span></div></div>',
@@ -26519,7 +26627,7 @@ function pasteManpowerDoor(){
         if(r.reason!=null) row.r=String(r.reason); else if(row.r==null) row.r="";
         row.site = r.site || prev.site || e.project || "ADMINS";
         ["in","out"].forEach(k=>{ if(r[k]!=null && r[k]!=="") row[k]=String(r[k]); });
-        ["ot","day"].forEach(k=>{ if(r[k]!=null && r[k]!=="") row[k]=Number(r[k])||0; });
+        if(r.day!=null && r.day!=="") row.day=Number(r.day)||0;
         if(r.hol!=null && r.hol!=="") row.hol=holCode({hol:r.hol});
         if(statusNeedsReason(row.s)) row.rk = prev.rk || matchReasonKey(row.s, row.r) || "";
         else { row.rk=""; row.ex=""; }
@@ -27029,6 +27137,12 @@ const DOC_ACTIONS = {
 };
 function wireDocument(){
   document.addEventListener("click", ev=>{
+    const ovBtn=ev.target && ev.target.closest && ev.target.closest("[data-otoverride]");
+    if(ovBtn){
+      ev.preventDefault();
+      openDailyOtOverride(ovBtn.getAttribute("data-otoverride"), ovBtn.getAttribute("data-otdate")||"");
+      return;
+    }
     const otBtn=ev.target && ev.target.closest && ev.target.closest("[data-otfile]");
     if(otBtn){
       ev.preventDefault();
@@ -27866,11 +27980,10 @@ function wire(){
   on("[data-dmexpick]","change",e=>syncReasonRow(e.currentTarget.dataset.dmexpick));
   on("[data-dmin]","input",e=>syncReasonRow(e.currentTarget.dataset.dmin));
   on("[data-dmout]","input",e=>syncReasonRow(e.currentTarget.dataset.dmout));
-  on("[data-dmot]","input", queueDailyAutosave);
-  on("[data-dmot]","change", queueDailyAutosave);
   on("[data-dm-ot-restore]","click", ()=>{ restoreDailyOtFromHistory(); });
   on("[data-dmday]","input", queueDailyAutosave);
   const dhs=$("#dm-hrsig",v); if(dhs) dhs.onclick=pickHrSig;
+  const dmo=$("#dm-ot-overrides",v); if(dmo) dmo.onclick=()=>openOtOverrideExport();
   const dms=$("#dm-save",v); if(dms) dms.onclick=async()=>{
     if(DM_AUTOSAVE_T){ clearTimeout(DM_AUTOSAVE_T); DM_AUTOSAVE_T=null; }
     const rec=dailyCollect();

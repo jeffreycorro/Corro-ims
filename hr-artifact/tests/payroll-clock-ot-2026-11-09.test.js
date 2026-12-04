@@ -104,7 +104,7 @@ describe("2026-11-09a clock OT and payroll review", () => {
     assert.match(doc, /KASABUTAN/);
     assert.match(doc, /no matching CAF/);
     assert.match(doc, /balance is already zero/);
-    assert.doesNotMatch(extractFunction(html, "otEntryBox"), /disabled|readonly/);
+    assert.match(extractFunction(html, "otEntryBox"), /readonly/);
     assert.match(extractFunction(html, "payAuditHtml"), /does not change pay/);
     assert.match(extractFunction(html, "payRecomputeFields"), /lateTouched/);
     assert.doesNotMatch(extractFunction(html, "payRecomputeFields"), /auditReviews/);

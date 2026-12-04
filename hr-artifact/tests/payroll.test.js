@@ -737,7 +737,7 @@ describe("acceptance helpers", () => {
     assert.equal(out.rows.e1.ot, 2.5);
   });
 
-  it("reads Hol/OT from the Daily Manpower inputs when they are on the page", () => {
+  it("reads holiday from Daily Manpower and keeps stored OT", () => {
     const rec = { rows: { e1: { s: "Present" } } };
     const q = function (sel) {
       if (sel.indexOf("data-dmhol") >= 0) return { checked: true };
@@ -746,7 +746,8 @@ describe("acceptance helpers", () => {
     };
     const out = P.applyHolOtFromUi(rec, { rows: { e1: { hol: 0, ot: 1 } } }, q);
     assert.equal(out.rows.e1.hol, 1);
-    assert.equal(out.rows.e1.ot, 3.5);
+    assert.equal(out.rows.e1.ot, 1);
+    assert.equal(out.rows.e1.s, "Present");
   });
 
   it("leaves a blank OT cell blank instead of writing 0 for every row", () => {

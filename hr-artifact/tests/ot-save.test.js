@@ -76,9 +76,10 @@ describe("Daily Manpower OT save", () => {
 
   it("saves OT from the cell without rebuilding the sheet", () => {
     assert.match(html, /function queueDailyAutosave\(/);
-    assert.match(html, /on\("\[data-dmot\]","input", queueDailyAutosave\)/);
+    assert.doesNotMatch(html, /on\("\[data-dmot\]","input", queueDailyAutosave\)/);
+    assert.match(html, /on\("\[data-dmin\]","input",e=>syncReasonRow/);
     assert.match(html, /id="dm-savestate"/);
-    assert.match(html, /OT hours save on their own/);
+    assert.match(html, /OT hours come from signed Morning OT Reports/);
     const saveAt = html.indexOf('const dms=$("#dm-save"');
     const saveEnd = html.indexOf('const dmp=$("#dm-print"', saveAt);
     assert.ok(saveAt > 0 && saveEnd > saveAt);
