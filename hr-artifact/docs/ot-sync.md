@@ -67,4 +67,30 @@ await fetch("/.netlify/functions/ot-sync", {
 
 Replace `dry-run` with `sync` to write.
 
-Override list for approval, JSON or CSV: Daily Manpower → **OT overrides**, or `POST` `{ "op": "list", "from": "2026-11-26", "to": "2026-12-02" }`. The JSON has current overrides and the append-only audit. `csv` is the same rows as text.
+Override list for approval, JSON or CSV: Daily Manpower → **OT overrides**, or `POST` `{ "op": "list", "from": "2026-11-26", "to": "2026-12-02" }`. The JSON has current overrides, Morning OT Report edits, and the append-only audit. `csv` is the same rows as text. A Daily Manpower override has type `Daily Manpower override`. A change made with Edit OT on a signed Morning OT Report has type `report edit`.
+
+## Edit one person on a signed Morning OT Report
+
+On Morning OT Report, each person on a signed report has **Edit OT**. That changes that person’s OT start, OT end, and/or hours. A reason is required. Typed hours are used when they are more than 0. Otherwise the clock span is used, including overnight.
+
+`POST /.netlify/functions/ot-sync` with the session cookie:
+
+```json
+{
+  "op": "edit-report",
+  "reportId": "otr…",
+  "empId": "e1",
+  "timeFrom": "18:00",
+  "timeTo": "22:00",
+  "hours": "",
+  "reason": "Clock was wrong"
+}
+```
+
+Leave `hours` blank to use the clock. The call is signed-in HR, the same session check as the other ops on this function.
+
+Before the report is written, the previous report document is copied to `otbak` with `sourceCollection` `otreps`. Only that person’s OT entry changes. An audit entry is appended on the row (`otEditLog`: who, when, old start/end/hours, new start/end/hours, reason). `deptSign` and `hrSign` are not cleared, and a later save of that signed report does not clear them or put the old hours back over this edit. The row shows **edited** and the log.
+
+The report’s OT date is then synced into Daily Manpower with the same rules as the nightly sync. `otSynced` becomes the new hours. An override already on the manpower row still wins.
+
+No further SQL is required. Report backups use the `otbak` collection from `supabase/migrations/20261204000001_hr_ot_backups.sql`. Apply that migration once if it is not already in the HR Supabase project. A new migration is not part of this change.

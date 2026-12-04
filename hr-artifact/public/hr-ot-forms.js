@@ -163,7 +163,8 @@ function hrOtRowsOf(doc) {
     noOtReason: doc.noOtReason || "",
     noOtNote: doc.noOtNote || "",
     notInPlanReason: doc.notInPlanReason || "",
-    proof: Array.isArray(doc.proof) ? doc.proof.slice() : []
+    proof: Array.isArray(doc.proof) ? doc.proof.slice() : [],
+    otEditLog: Array.isArray(doc.otEditLog) ? doc.otEditLog.slice() : []
   });
   return rows;
 }
