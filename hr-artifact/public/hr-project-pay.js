@@ -354,6 +354,9 @@ function payProjectSummary(lines, opts) {
     confirmed: opts.confirmed || {}
   };
   var sites = {};
+  /* each person's own split (2026-12-04, Jeffrey: "the hr portal payroll should have the split"): the same parts that
+     make the project totals, kept per person so the RFD and its disbursement vouchers name the project(s) paid for */
+  var byEmp = {};
   function bucket(name) {
     if (!sites[name]) {
       sites[name] = {
@@ -465,6 +468,10 @@ function payProjectSummary(lines, opts) {
       b.other = payRound2(b.other + otherParts[i]);
       b.ded = payRound2(b.ded + dedParts[i]);
       b.net = payRound2(b.net + netParts[i]);
+      var who = L.empId || L.empNo || L.name || "";
+      if (who && (Math.abs(netParts[i]) > 0.0001 || Math.abs(dayParts[i]) > 0.0001)) {
+        (byEmp[who] = byEmp[who] || []).push({ site: name, days: payRound2(dayParts[i]), net: payRound2(netParts[i]) });
+      }
     });
     if (!counted && L.empId) {
       var idle = bucket(names[0] || "Unassigned");
@@ -494,7 +501,28 @@ function payProjectSummary(lines, opts) {
     });
   });
   list.forEach(function (s) { delete s.emp; });
-  return { sites: list, totals: totals, rule: PAY_PROJECT_RULE };
+  return { sites: list, totals: totals, rule: PAY_PROJECT_RULE, byEmp: byEmp };
+}
+
+/* Each person's project split for a payroll, with the same settings the "Summary by project" card uses:
+   { empId: [{ site, days, net }] }, the nets adding up to the person's net. S is the HR state (settings). */
+function payPersonSplit(lines, S) {
+  S = S || {};
+  var settings = S.settings || {};
+  var extra = [];
+  try { if (typeof projectList === "function") extra = projectList().map(function (p) { return p && p.name; }).filter(Boolean); } catch (e) { extra = []; }
+  var lateForRow = null;
+  try {
+    if (typeof hrPaySheet !== "undefined" && hrPaySheet && typeof hrPaySheet.lateForRow === "function")
+      lateForRow = function (row, daily) { return hrPaySheet.lateForRow(row, daily); };
+  } catch (e2) { lateForRow = null; }
+  var summary = payProjectSummary(lines || [], {
+    confirmed: payAliasConfirmedMap(settings.projectAliasOn || settings),
+    extraProjects: extra,
+    otPolicy: Number(settings.otPolicy != null ? settings.otPolicy : 1) || 1,
+    lateForRow: lateForRow
+  });
+  return summary.byEmp || {};
 }
 
 function payProjectSummaryCsv(summary) {
