@@ -94,3 +94,11 @@ Before the report is written, the previous report document is copied to `otbak` 
 The report’s OT date is then synced into Daily Manpower with the same rules as the nightly sync. `otSynced` becomes the new hours. An override already on the manpower row still wins.
 
 No further SQL is required. Report backups use the `otbak` collection from `supabase/migrations/20261204000001_hr_ot_backups.sql`. Apply that migration once if it is not already in the HR Supabase project. A new migration is not part of this change.
+
+## Filing page
+
+Payroll → OT Reports files an Afternoon Plan (`otplans`) or a Morning Report (`otreps`) for one project and one date. The morning report uses the same document the sync already reads: `otDate`, `site`, `rows[].empId`, hours, `timeFrom`, `timeTo`, `noOt`, `deptSign`, and `hrSign`. Edit OT still changes one person on a signed report.
+
+`attachments` is a list of `{ url, title, on, by }` on that same document. Files are uploaded through the existing Drive `create_file` path (the private file bucket when Drive refuses). A Morning Report saved from this page needs at least one attachment. A report that has none shows “no attachment”. Attachments do not change which reports count. Both in-portal signatures still count, and the signed copy is still required only when `otSignedCopyRequired` is on.
+
+No new collection and no new SQL. `otplans` and `otreps` are already allowed.
