@@ -627,7 +627,17 @@
   }
 
   function rowOt(row) {
-    return Number(row && row.ot) || 0;
+    if (!row) return 0;
+    var ov = row.otOverride;
+    if (ov && typeof ov === "object" && ov.hours != null && String(ov.hours).trim() !== "") {
+      var oh = Number(ov.hours);
+      if (isFinite(oh) && oh >= 0) return oh;
+    }
+    if (row.otSynced != null && String(row.otSynced).trim() !== "") {
+      var sh = Number(row.otSynced);
+      if (isFinite(sh) && sh >= 0) return sh;
+    }
+    return Number(row.ot) || 0;
   }
 
   function rowHasEnteredData(row) {
@@ -3238,7 +3248,6 @@
       : function () { return null; });
     Object.keys(rec.rows).forEach(function (id) {
       var hol = query('[data-dmhol="' + id + '"]');
-      var ot = query('[data-dmot="' + id + '"]');
       var old = (prev.rows || {})[id] || {};
       if (hol) rec.rows[id].hol = holValueFromInput(hol);
       else if (old.hol != null) rec.rows[id].hol = old.hol;
@@ -3248,12 +3257,10 @@
       else if (old.in != null) rec.rows[id].in = old.in;
       if (tout) rec.rows[id].out = tout.value;
       else if (old.out != null) rec.rows[id].out = old.out;
-      if (ot) {
-        var otRaw = String(ot.value == null ? "" : ot.value).trim();
-        var otNum = otRaw === "" ? null : Number(otRaw);
-        rec.rows[id].ot = typeof otNum === "number" && !isNaN(otNum) ? otNum : null;
-      }
-      else if (old.ot != null) rec.rows[id].ot = old.ot;
+      ["ot", "otHours", "overtime", "otSynced", "otOverride", "otAudit"].forEach(function (k) {
+        if (Object.prototype.hasOwnProperty.call(old, k)) rec.rows[id][k] = old[k];
+        else delete rec.rows[id][k];
+      });
     });
     return rec;
   }

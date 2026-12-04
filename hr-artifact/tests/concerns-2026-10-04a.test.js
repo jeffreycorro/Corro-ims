@@ -151,7 +151,8 @@ describe("2026-10-04a reopen a saved day and show its OT total", () => {
     const open = extractFunction(html, "openDailyDate");
     assert.ok(open.indexOf("captureDailyForm()") < open.indexOf("S.ui.dailyDate=next"));
     assert.match(extractFunction(html, "dailyCollect"), /dailySheetDate\(\)/);
-    assert.match(extractFunction(html, "dailyCollect"), /parseOtHours\(g\("data-dmot"\)\)/);
+    assert.match(extractFunction(html, "dailyCollect"), /otSynced/);
+    assert.doesNotMatch(extractFunction(html, "dailyCollect"), /data-dmot/);
   });
 
   it("reads a saved late and OT by id, employee number, or printed name, and does not stamp Present", () => {

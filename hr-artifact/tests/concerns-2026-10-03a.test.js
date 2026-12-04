@@ -83,7 +83,7 @@ function loadPay() {
 }
 
 describe("2026-10-03a pending OT and late", () => {
-  it("is build 2026-10-05a and keeps the OT box editable", () => {
+  it("is build 2026-10-05a and keeps the OT box read-only", () => {
     assert.match(html, /const BUILD = "2026-12-02a"/);
     assert.match(html, /Pending Morning Report/);
     assert.match(html, /OT pending: /);
@@ -91,7 +91,8 @@ describe("2026-10-03a pending OT and late", () => {
     assert.match(html, /File the plan/);
     assert.match(html, /function otPendingApplies\(/);
     assert.match(html, /2026-10-01/);
-    assert.doesNotMatch(extractFunction(html, "otEntryBox"), /disabled/);
+    assert.match(extractFunction(html, "otEntryBox"), /readonly/);
+    assert.match(html, /data-dms=/);
     assert.match(extractFunction(html, "payLine"), /otPaidHours/);
     assert.match(extractFunction(html, "payLine"), /lateTouched/);
     assert.match(extractFunction(html, "payLine"), /payLateForDays/);

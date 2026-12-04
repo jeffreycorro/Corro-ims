@@ -100,18 +100,19 @@ describe("OT stays on the day it was typed", () => {
     assert.match(html, /dd\.onchange=\(\)=>\{ openDailyDate\(dd\.value\)/);
   });
 
-  it("writes the open grid's OT onto the stamped day when the picker has already moved", () => {
+  it("keeps stored OT on the stamped day and still collects attendance", () => {
     const ctx = sheetContext();
     const rec = ctx.dailyCollect();
     assert.equal(rec.date, "2026-09-12");
     assert.equal(rec.id, "d20260912");
-    assert.equal(rec.rows.e1.ot, 6);
+    assert.equal(rec.rows.e1.ot, null);
+    assert.equal(rec.rows.e1.s, "Present");
     assert.equal(rec.rows.e1.in, "8:00 AM");
     assert.equal(ctx.S.daily.d20260913.rows.e1.ot, null, "Sept 13 is not given Sept 12's OT");
     assert.equal(ctx.S.ui.dailyDate, "2026-09-13");
 
     ctx.captureDailyForm();
-    assert.equal(ctx.S.daily.d20260912.rows.e1.ot, 6);
+    assert.equal(ctx.S.daily.d20260912.rows.e1.ot, null);
     assert.equal(ctx.S.daily.d20260912._dmDirty, true);
     assert.equal(ctx.S.daily.d20260913.rows.e1.ot, null);
     assert.equal(ctx.S.daily.d20260913.rows.e1.site, "Tagba-o");

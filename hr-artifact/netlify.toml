@@ -35,6 +35,9 @@
 [functions.applicants-email]
   timeout = 20
 
+[functions.ot-sync-daily]
+  schedule = "0 14 * * *"
+
 [functions.hr-approve]
   timeout = 60
   included_files = [
