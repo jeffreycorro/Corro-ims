@@ -535,6 +535,7 @@ td.num .pay-break-btn{display:inline-flex;align-items:center;justify-content:fle
 <script src="/hr-project-pay.js"></script>
 <script src="/hr-ot-forms.js"></script>
 <script src="/hr-ot-sync.js"></script>
+<script src="/hr-ot-filing.js"></script>
 <script src="/hr-bot-approve.js"></script>
 <script>
 "use strict";
@@ -2270,7 +2271,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-12-02a";
+const BUILD = "2026-12-04a";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -11762,6 +11763,7 @@ function openOtPlanEditor(pre){
       filedOn:rec.filedOn||TODAY,
       filedBy:rec.filedBy||(typeof whoEdits==="function"?whoEdits():"HR")
     };
+    if(Array.isArray(rec.attachments)) next.attachments=rec.attachments.map(a=>Object.assign({}, a));
     const res=typeof hrOtValidatePlan==="function" ? hrOtValidatePlan(next) : {ok:true, errors:[]};
     const err=$("#otp-err");
     if(!res.ok){ err.hidden=false; err.textContent=res.errors.join(" "); return; }
@@ -12085,6 +12087,7 @@ function openOtReportEditor(pre){
       filedOn:rec.filedOn||TODAY,
       filedBy:rec.filedBy||(typeof whoEdits==="function"?whoEdits():"HR")
     };
+    if(Array.isArray(rec.attachments)) next.attachments=rec.attachments.map(a=>Object.assign({}, a));
     if(next.planId && S.otplans[next.planId]){
       next.site=S.otplans[next.planId].site||next.site;
       next.deptHead=S.otplans[next.planId].deptHead||next.deptHead;

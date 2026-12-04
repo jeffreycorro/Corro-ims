@@ -725,12 +725,27 @@
     });
   }
 
+  /* A later save that does not mention attachments keeps the files already
+     stored. Sending attachments, including an empty list, replaces them.
+     This does not change which reports count for OT. */
+  function keepListedAttachments(prev, next) {
+    if (!next || typeof next !== "object" || Array.isArray(next)) return next;
+    if (!prev || typeof prev !== "object" || Array.isArray(prev)) return next;
+    if (Object.prototype.hasOwnProperty.call(next, "attachments")) return next;
+    if (!Array.isArray(prev.attachments)) return next;
+    var copy = Object.assign({}, next);
+    copy.attachments = clone(prev.attachments);
+    return copy;
+  }
+
   /* A generic save of a signed Morning OT Report keeps both signatures and
      each existing person's OT entry. Edit OT writes those fields itself. */
   function preserveSignedReport(existing, incoming) {
     if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) return incoming;
     var prev = existing && typeof existing === "object" && !Array.isArray(existing) ? existing : null;
-    if (!prev || !signBlockOn(prev.deptSign) || !signBlockOn(prev.hrSign)) return incoming;
+    if (!prev || !signBlockOn(prev.deptSign) || !signBlockOn(prev.hrSign)) {
+      return keepListedAttachments(prev, incoming);
+    }
     var next = Object.assign({}, incoming);
     next.deptSign = clone(prev.deptSign);
     next.hrSign = clone(prev.hrSign);
@@ -754,7 +769,7 @@
     if (Array.isArray(next.rows)) next.rows = next.rows.map(restore);
     else if (next.rows && typeof next.rows === "object") next.rows = restore(next.rows);
     else if (prev.empId && String(next.empId || "") === String(prev.empId)) copyOwned(prev, next, ROW_OT_FIELDS);
-    return next;
+    return keepListedAttachments(prev, next);
   }
 
   function listReportEdits(reports) {
