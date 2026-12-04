@@ -58,13 +58,23 @@ async function writeBackup(io, sourceId, prior, meta) {
   return { collection: "otbak", id: id };
 }
 
+async function loadSettings(io) {
+  if (!io || typeof io.getDoc !== "function") return {};
+  try {
+    const doc = await io.getDoc("meta", "settings");
+    return (doc && doc.data) || {};
+  } catch (err) {
+    return {};
+  }
+}
+
 async function commitPlan(io, date, reports, meta) {
   const id = sync.dailyDocId(date);
   const first = await io.getDoc("daily", id);
   if (!first || !first.data) {
     return { date: date, missing: true, changed: false, rows: [], backup: null };
   }
-  const plan = sync.planDaySync(first.data, reports, date, meta.employees || {});
+  const plan = sync.planDaySync(first.data, reports, date, meta.employees || {}, meta.settings || {});
   if (!plan.changed) {
     return { date: date, missing: false, changed: false, rows: plan.rows, backup: null };
   }
@@ -76,7 +86,7 @@ async function commitPlan(io, date, reports, meta) {
   });
   const latest = await io.getDoc("daily", id);
   const base = (latest && latest.data) || first.data;
-  const again = sync.planDaySync(base, reports, date, meta.employees || {});
+  const again = sync.planDaySync(base, reports, date, meta.employees || {}, meta.settings || {});
   if (again.changed) await io.setDoc("daily", id, again.next);
   return { date: date, missing: false, changed: true, rows: again.rows, backup: backup };
 }
@@ -88,6 +98,9 @@ async function runDates(opts) {
   const by = opts.by || "";
   const at = opts.at || formatManilaIso();
   const reportsByDay = opts.reportsByDay || (await reportsForDates(dates, io));
+  const settings = Object.prototype.hasOwnProperty.call(opts, "settings")
+    ? (opts.settings || {})
+    : await loadSettings(io);
   const rows = [];
   const backups = [];
   const missing = [];
@@ -101,7 +114,7 @@ async function runDates(opts) {
         missing.push(date);
         continue;
       }
-      const plan = sync.planDaySync(doc.data, reports, date, opts.employees || {});
+      const plan = sync.planDaySync(doc.data, reports, date, opts.employees || {}, settings);
       plan.rows.forEach(function (row) { rows.push(row); });
       continue;
     }
@@ -110,6 +123,7 @@ async function runDates(opts) {
       at: at,
       op: "sync",
       employees: opts.employees || {},
+      settings: settings,
     });
     if (result.missing) missing.push(date);
     (result.rows || []).forEach(function (row) { rows.push(row); });

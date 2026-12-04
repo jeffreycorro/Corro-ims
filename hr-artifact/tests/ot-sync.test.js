@@ -37,7 +37,8 @@ function report(extra) {
     id: "r1",
     otDate: "2026-11-26",
     site: "Banawa",
-    signedLink: "https://drive.example/signed.pdf",
+    deptSign: { signed: true, name: "Dept Head", at: "2026-11-27T01:00:00.000Z", by: "Dept" },
+    hrSign: { signed: true, name: "HR", at: "2026-11-27T02:00:00.000Z", by: "HR" },
     rows: [{ empId: "e1", empNo: "1401", name: "Cruz, Ana", hours: 2 }],
   }, extra || {});
 }
@@ -85,27 +86,87 @@ describe("OT sync rules", () => {
     assert.equal(second.rows[0].newHours, 2);
   });
 
-  it("uses 0 when the report is unsigned, missing, or marked No OT", () => {
-    const unsigned = sync.planDaySync(daily(), [report({ signedLink: "", signedCopy: null })], "2026-11-26");
-    assert.equal(unsigned.rows[0].syncedHours, 0);
-    assert.equal(unsigned.next.rows.e1.ot, 0);
+  it("counts a report when both portal signatures are on, and ignores a scan unless the setting requires it", () => {
+    const both = sync.planDaySync(daily(), [report()], "2026-11-26");
+    assert.equal(both.rows[0].syncedHours, 2);
+
+    const hrOnly = sync.planDaySync(daily(), [report({ deptSign: { signed: false } })], "2026-11-26");
+    assert.equal(hrOnly.rows[0].syncedHours, 0);
+    const deptOnly = sync.planDaySync(daily(), [report({ hrSign: { signed: false } })], "2026-11-26");
+    assert.equal(deptOnly.rows[0].syncedHours, 0);
+
+    const noScan = sync.planDaySync(daily(), [report()], "2026-11-26", {}, {});
+    assert.equal(noScan.rows[0].syncedHours, 2);
+    const missingFlag = sync.planDaySync(daily(), [report()], "2026-11-26", {}, { otFormGateWaived: true });
+    assert.equal(missingFlag.rows[0].syncedHours, 2);
+
+    const required = { otSignedCopyRequired: true };
+    const blocked = sync.planDaySync(daily(), [report()], "2026-11-26", {}, required);
+    assert.equal(blocked.rows[0].syncedHours, 0);
+    const allowed = sync.planDaySync(
+      daily(),
+      [report({ signedLink: "https://drive.example/signed.pdf" })],
+      "2026-11-26",
+      {},
+      required
+    );
+    assert.equal(allowed.rows[0].syncedHours, 2);
 
     const none = sync.planDaySync(daily(), [], "2026-11-26");
     assert.equal(none.rows[0].newHours, 0);
-
     const noOt = sync.planDaySync(daily(), [report({ rows: [{ empId: "e1", hours: 4, noOt: true }] })], "2026-11-26");
     assert.equal(noOt.rows[0].syncedHours, 0);
     const whole = sync.planDaySync(daily(), [report({ noOt: true })], "2026-11-26");
     assert.equal(whole.rows[0].syncedHours, 0);
   });
 
+  it("counts one shift once and still adds a later separate span", () => {
+    const dup = sync.planDaySync(daily(), [
+      report({ id: "p1", rows: [{ empId: "e1", timeFrom: "18:00", timeTo: "22:00", hours: 4 }] }),
+      report({ id: "p2", rows: [{ empId: "e1", timeFrom: "18:00", timeTo: "22:00", hours: 4 }] }),
+    ], "2026-11-26");
+    assert.equal(dup.rows[0].syncedHours, 4);
+
+    const consecutive = sync.planDaySync(daily(), [
+      report({ id: "a", rows: [{ empId: "e1", timeFrom: "18:00", timeTo: "22:00", hours: 4 }] }),
+      report({ id: "b", rows: [{ empId: "e1", timeFrom: "22:00", timeTo: "23:00", hours: 1 }] }),
+    ], "2026-11-26");
+    assert.equal(consecutive.rows[0].syncedHours, 5);
+  });
+
+  it("matches by employee when that person is on the day at one site only", () => {
+    const oneSite = sync.planDaySync(
+      daily({ e1: { s: "Present", site: "Banawa", ot: 1 } }),
+      [report({ site: "Banawa phase 2" })],
+      "2026-11-26"
+    );
+    assert.equal(oneSite.rows[0].syncedHours, 2);
+
+    const twoSites = sync.planDaySync(
+      daily({
+        e1: { s: "Present", site: "Banawa", ot: 1 },
+        e1b: { empId: "e1", s: "Present", site: "Danlag", ot: 1 },
+      }),
+      [report({ site: "Danlag" })],
+      "2026-11-26"
+    );
+    const banawa = twoSites.rows.filter(function (r) { return r.empId === "e1"; })[0];
+    const danlag = twoSites.rows.filter(function (r) { return r.empId === "e1b"; })[0];
+    assert.equal(banawa.syncedHours, 0);
+    assert.equal(danlag.syncedHours, 2);
+  });
+
   it("matches employee and site, including a spaced site name", () => {
     const other = sync.planDaySync(
-      daily({ e1: { s: "Present", site: "Danlag", ot: 1 } }),
+      daily({
+        e1: { s: "Present", site: "Danlag", ot: 1 },
+        e1b: { empId: "e1", s: "Present", site: "Tawason", ot: 0 },
+      }),
       [report()],
       "2026-11-26"
     );
-    assert.equal(other.rows[0].syncedHours, 0);
+    const danlag = other.rows.filter(function (r) { return r.empId === "e1"; })[0];
+    assert.equal(danlag.syncedHours, 0);
 
     const spaced = sync.planDaySync(
       daily({ e1: { s: "Half Day", site: "DANAO  SPLPA", ot: null, in: "8:00 AM" } }),
@@ -274,7 +335,8 @@ describe("sync runner", () => {
       dryRun: false,
       by: "scheduled",
       io: {
-        async getDoc() {
+        async getDoc(collection) {
+          if (collection === "meta") return { data: {} };
           reads += 1;
           if (reads === 1) return { data: daily() };
           return {

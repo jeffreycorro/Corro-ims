@@ -95,11 +95,41 @@
     return String(v || "").replace(/\D/g, "").replace(/^0+/, "");
   }
 
-  function signed(doc) {
+  /* Same truthiness the portal uses for settings flags. A missing key stays off. */
+  function flagOn(v) {
+    return v === true || v === 1 || v === "1"
+      || String(v).toLowerCase() === "true"
+      || String(v).toLowerCase() === "on"
+      || String(v).toLowerCase() === "yes";
+  }
+
+  function signBlockOn(block) {
+    return !!(block && typeof block === "object" && flagOn(block.signed));
+  }
+
+  function signedCopyOnFile(doc) {
     if (!doc || typeof doc !== "object") return false;
     var pack = doc.signedCopy && typeof doc.signedCopy === "object" ? doc.signedCopy : null;
     var url = String((pack && pack.url) || doc.signedLink || "").trim();
     return !!url;
+  }
+
+  /* Settings otSignedCopyRequired. Missing or off means a scan is not required.
+     This matches hrOtSignedCopyRequired in the portal. */
+  function copyRequired(settings) {
+    if (!settings || typeof settings !== "object") return false;
+    if (!Object.prototype.hasOwnProperty.call(settings, "otSignedCopyRequired")) return false;
+    return flagOn(settings.otSignedCopyRequired);
+  }
+
+  /* A Morning OT Report counts when both in-portal signatures are on:
+     deptSign.signed (department head) and hrSign.signed (HR).
+     The uploaded scan is required only when otSignedCopyRequired is on. */
+  function reportCounts(doc, settings) {
+    if (!doc || typeof doc !== "object") return false;
+    if (!signBlockOn(doc.deptSign) || !signBlockOn(doc.hrSign)) return false;
+    if (copyRequired(settings) && !signedCopyOnFile(doc)) return false;
+    return true;
   }
 
   function clockMinutes(v) {
@@ -212,18 +242,59 @@
     return { hours: hours, kind: "cell", synced: null, override: null };
   }
 
-  function syncedHoursFor(reports, date, key, dailyRow) {
-    var n = 0;
+  function shiftOf(row) {
+    var from = clockMinutes(row && row.timeFrom);
+    var to = clockMinutes(row && row.timeTo);
+    var span = from != null && to != null && from !== to ? from + "-" + to : "";
+    return { span: span, hours: hoursOf(row) };
+  }
+
+  /* Two filings of one shift (two plan ids, same clock span or the same
+     hours when one filing has no clock) count once. Different spans add,
+     including 18:00–22:00 plus 22:00–23:00. */
+  function sameShift(a, b) {
+    if (a.span && b.span) return a.span === b.span;
+    if (!a.span && !b.span) return a.hours === b.hours;
+    return a.hours > 0 && a.hours === b.hours;
+  }
+
+  function personSiteKeys(allRows, targetKey, targetRow) {
+    var seen = {};
+    var probe = {
+      empId: (targetRow && targetRow.empId) || targetKey,
+      empNo: targetRow && targetRow.empNo,
+    };
+    Object.keys(allRows || {}).forEach(function (k) {
+      var row = allRows[k];
+      if (!row || typeof row !== "object" || Array.isArray(row)) return;
+      var same = String(k) === String(targetKey) || samePerson(probe, k, row) || samePerson(row, targetKey, targetRow);
+      if (!same) return;
+      seen[siteKey(row.site) || ""] = 1;
+    });
+    return Object.keys(seen);
+  }
+
+  function syncedHoursFor(reports, date, key, dailyRow, allRows, settings) {
     var day = dayOf(date);
+    var soleSite = personSiteKeys(allRows, key, dailyRow).length <= 1;
+    var shifts = [];
     (reports || []).forEach(function (rep) {
-      if (!rep || dayOf(rep.otDate) !== day || !signed(rep)) return;
+      if (!rep || dayOf(rep.otDate) !== day || !reportCounts(rep, settings)) return;
       rowsOf(rep).forEach(function (rr) {
         if (!rr || !samePerson(rr, key, dailyRow)) return;
-        if (!sitesMatch(rep.site, dailyRow && dailyRow.site)) return;
+        if (!soleSite && !sitesMatch(rep.site, dailyRow && dailyRow.site)) return;
         if (isNoOt(rep, rr)) return;
-        n += hoursOf(rr);
+        var shift = shiftOf(rr);
+        if (!(shift.hours > 0)) return;
+        var dup = false;
+        for (var i = 0; i < shifts.length; i++) {
+          if (sameShift(shifts[i], shift)) { dup = true; break; }
+        }
+        if (!dup) shifts.push(shift);
       });
     });
+    var n = 0;
+    shifts.forEach(function (s) { n += s.hours; });
     return round2(n);
   }
 
@@ -279,7 +350,7 @@
     };
   }
 
-  function planDaySync(daily, reports, date, employees) {
+  function planDaySync(daily, reports, date, employees, settings) {
     var day = dayOf(date);
     if (!daily || typeof daily !== "object") {
       return { missing: true, changed: false, next: null, rows: [], date: day };
@@ -291,7 +362,7 @@
     Object.keys(next.rows).forEach(function (key) {
       var row = next.rows[key];
       if (!row || typeof row !== "object" || Array.isArray(row)) return;
-      var synced = syncedHoursFor(reports, day, key, row);
+      var synced = syncedHoursFor(reports, day, key, row, next.rows, settings);
       var applied = applySynced(row, synced);
       if (applied.changed) changed = true;
       rows.push({
@@ -526,8 +597,8 @@
     overridesCsv: overridesCsv,
     planDaySync: planDaySync,
     preserveDailyOt: preserveDailyOt,
+    reportCounts: reportCounts,
     round2: round2,
-    signed: signed,
     siteKey: siteKey,
     sitesMatch: sitesMatch,
     syncedHoursFor: syncedHoursFor,

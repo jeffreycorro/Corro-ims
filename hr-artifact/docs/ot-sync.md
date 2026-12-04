@@ -8,11 +8,12 @@ A nightly job and a signed-in manual call write only the OT fields (`ot`, and `o
 
 For one date, each person already on that day's Daily Manpower document (`daily` / `dYYYYMMDD`):
 
-- Hours come from Morning OT Reports (`otreps`) whose OT date is that day and whose signed copy is on file (`signedCopy.url` or `signedLink`).
-- The report row matches the manpower row by employee id. A blank employee id can match the employee number. The report site and the manpower site must be the same area after spacing and hyphens are ignored. If either site is blank, the employee match is enough.
+- A report counts when both in-portal signatures are on: `deptSign.signed` (department head) and `hrSign.signed` (HR). Those are the checkboxes on the Morning OT Report. A scanned copy (`signedCopy.url` or `signedLink`) is required only when Settings `otSignedCopyRequired` is on. A missing flag stays off, which is the portal default, so a report with both signatures and no scan still counts.
+- The report row matches the manpower row by employee id. A blank employee id can match the employee number. The report site and the manpower site must be the same area after spacing and hyphens are ignored. If either site is blank, the employee match is enough. If that employee is on the day's manpower at exactly one site, the employee match is enough even when the site text differs.
+- Two filings of the same shift (same employee, same OT date, same clock span, or the same hours when one filing has no clock) count once. Separate spans still add, so 18:00–22:00 plus 22:00–23:00 is 5 hours.
 - Typed report hours win. Otherwise the clock span is used, including overnight. A row marked No OT, or a whole report marked No OT, contributes 0.
-- No signed report entry for that person and site means 0.
-- Unsigned reports are ignored.
+- No signed report entry for that person means 0.
+- A report missing either portal signature is ignored. When the signed-copy setting is on, a report with both signatures but no scan is ignored too.
 - People who are not already on the manpower day are not added.
 
 `otSynced` stores that number. `ot` stores the hours payroll pays.
