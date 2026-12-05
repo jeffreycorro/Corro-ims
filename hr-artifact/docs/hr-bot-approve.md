@@ -66,7 +66,7 @@ Anything without that header, or with the wrong secret, is **401**. A portal ses
 { "kind": "rfd", "id": "RFD2026-001", "dryRun": false }
 ```
 
-`kind` is `payrun`, `leave`, or `rfd`. A payrun id is `weekly|YYYY-MM-DD` or `semi|YYYY-MM-DD` (the saved run id). Both weekly and semi-monthly use that same payrun call. A leave id is the LRF number or the document id. An RFD id is the payrun id (one request per run) or the control number (`RFD2026-001`).
+`kind` is `payrun`, `leave`, `rfd`, or `rfd-regenerate`. A payrun id is `weekly|YYYY-MM-DD` or `semi|YYYY-MM-DD` (the saved run id). Both weekly and semi-monthly use that same payrun call. A leave id is the LRF number or the document id. An RFD id is the payrun id (one request per run) or the control number (`RFD2026-001`). `rfd-regenerate` uses that same id. It re-renders the PDF of a request that is already Approved and replaces the stored file. It does not change the status, the amounts, the approver, or the approval time. A request that is not Approved is refused. `dryRun: true` renders in memory and does not store the file.
 
 `dryRun: true` does not write the payrun, the leave, the request, or the PDF, and it does not change status. A payrun dry run and an RFD dry run still render the PDF in memory, so a character the PDF engine cannot draw fails the dry run. The response adds `rendered: true` and, for a payrun or a request, `net`, `cash`, `bdo`, and `other`. `approvedPdfUrl` stays null. For a leave it still fetches the signed scan and Jeffrey's e-signature and stamps them in memory, so a missing file fails the dry run. The call is still audited. A real leave approve returns the stored PDF URL.
 
@@ -178,4 +178,34 @@ curl -sS -X POST 'https://corcondev-hr.netlify.app/.netlify/functions/hr-approve
   -H 'Content-Type: application/json' \
   -H "Authorization: Bearer ${HR_BOT_SECRET}" \
   -d '{"kind":"rfd","id":"RFD2026-001"}'
+```
+
+Regenerate the PDF already stored for an approved request. Run the dry run first, then the same call without `dryRun`. One call per control number:
+
+```bash
+curl -sS -X POST 'https://corcondev-hr.netlify.app/.netlify/functions/hr-approve' \
+  -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer ${HR_BOT_SECRET}" \
+  -d '{"kind":"rfd-regenerate","id":"RFD2026-001","dryRun":true}'
+```
+
+```bash
+curl -sS -X POST 'https://corcondev-hr.netlify.app/.netlify/functions/hr-approve' \
+  -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer ${HR_BOT_SECRET}" \
+  -d '{"kind":"rfd-regenerate","id":"RFD2026-001"}'
+```
+
+```bash
+curl -sS -X POST 'https://corcondev-hr.netlify.app/.netlify/functions/hr-approve' \
+  -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer ${HR_BOT_SECRET}" \
+  -d '{"kind":"rfd-regenerate","id":"RFD2026-002"}'
+```
+
+```bash
+curl -sS -X POST 'https://corcondev-hr.netlify.app/.netlify/functions/hr-approve' \
+  -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer ${HR_BOT_SECRET}" \
+  -d '{"kind":"rfd-regenerate","id":"RFD2026-003"}'
 ```
