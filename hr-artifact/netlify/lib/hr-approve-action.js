@@ -726,6 +726,24 @@ async function findRfd(deps, id) {
   return { id: row.id, data: Object.assign({ id: row.id }, row.data || {}) };
 }
 
+/* Same settings load as leaveStore and payrollStore. Jeffrey's e-signature
+   lives on meta/settings in docs. An empty stand-in made every RFD approve
+   look like the signature was missing. */
+async function rfdStore(deps) {
+  if (deps.store) return deps.store;
+  const settingsRow = await deps.getDoc("meta", "settings");
+  const settings = Object.assign({}, (settingsRow && settingsRow.data) || {}, { signatory: APPROVER });
+  const employees = await loadMap(deps, "employees");
+  return {
+    rfds: {},
+    settings: settings,
+    employees: employees,
+    leaves: {},
+    advances: {},
+    ui: {},
+  };
+}
+
 async function approveRfd(body, deps, dryRun) {
   const hrDisburse = require("../../public/hr-disburse");
   const id = String(body.id || "").trim();
@@ -754,7 +772,7 @@ async function approveRfd(body, deps, dryRun) {
   if (!waiting) {
     throw fail(409, "That request is " + (rec.status || "not waiting") + ", not For approval.", "not_waiting");
   }
-  const store = deps.store || { rfds: {}, settings: {}, employees: {}, leaves: {}, advances: {}, ui: {} };
+  const store = await rfdStore(deps);
   store.rfds = Object.assign({}, store.rfds);
   store.rfds[found.id] = rec;
   store.settings = store.settings || {};

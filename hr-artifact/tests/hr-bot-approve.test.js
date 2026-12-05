@@ -686,13 +686,116 @@ describe("request for disbursement approval", function () {
     assert.equal(saved.data.pdfIncludesSignature, true);
     assert.equal(saved.data.approvedBy, "Jeffrey James M. Corro");
   });
+
+  function waitingRfd() {
+    return {
+      id: "weekly|2026-12-05",
+      payrunId: "weekly|2026-12-05",
+      no: "RFD2026-105",
+      kind: "rfd",
+      status: "For approval",
+      payKind: "weekly",
+      from: "2026-12-01",
+      to: "2026-12-05",
+      gross: 900,
+      ded: 0,
+      net: 900,
+      cash: 900,
+      bdo: 0,
+      other: 0,
+      byBank: {},
+      payees: [{
+        empId: "e9",
+        empNo: "90",
+        name: "Sample, Ada",
+        method: "cash",
+        methodLabel: "Cash",
+        cash: 900,
+        bdo: 0,
+        other: 0,
+        net: 900,
+        gross: 900,
+        ded: 0,
+      }],
+    };
+  }
+
+  function docsStore(settingsData) {
+    const rec = waitingRfd();
+    const reads = [];
+    return {
+      reads: reads,
+      getDoc: async function (collection, id) {
+        reads.push(collection + "/" + id);
+        if (collection === "meta" && id === "settings") {
+          return { id: "settings", collection: "meta", data: settingsData };
+        }
+        if (collection === "rfds" && (id === rec.id || id === rec.no)) {
+          return { id: rec.id, collection: "rfds", data: Object.assign({}, rec) };
+        }
+        return null;
+      },
+      listCollection: async function () { return []; },
+      store: null,
+    };
+  }
+
+  it("loads settings from the docs store and stamps the e-signature on the PDF", async function () {
+    const { renderPrintPdf } = require("../netlify/lib/print-pdf");
+    const docs = docsStore({
+      hrSigs: { signatory: { data: PNG, title: "jeffrey.png", name: "Jeffrey James M. Corro" } },
+    });
+    const rendered = [];
+    const { handler, writes, uploads } = harness(Object.assign({}, docs, {
+      renderPrintPdf: async function (html) {
+        rendered.push(html);
+        return renderPrintPdf(html, { preferChrome: false });
+      },
+    }));
+    const res = await handler(post({ kind: "rfd", id: "weekly|2026-12-05" }, SECRET));
+    assert.equal(res.statusCode, 200, res.body);
+    const body = JSON.parse(res.body);
+    assert.equal(body.kind, "rfd");
+    assert.equal(body.item, "RFD2026-105");
+    assert.equal(body.newStatus, "Approved");
+    assert.equal(body.dryRun, false);
+    assert.ok(docs.reads.indexOf("meta/settings") >= 0);
+    assert.equal(rendered.length, 1);
+    assert.match(rendered[0], /class="pay-approval-sig"/);
+    assert.match(rendered[0], /iVBORw0KGgo/);
+    assert.match(rendered[0], /APPROVED/);
+    assert.equal(uploads.length, 1);
+    assert.match(uploads[0].objectPath, /^bot-approve\/rfds\//);
+    const pdf = Buffer.from(uploads[0].bytes);
+    assert.equal(pdf.slice(0, 4).toString(), "%PDF");
+    assert.match(pdf.toString("latin1"), /\/Subtype\s*\/Image/);
+    const saved = writes.filter(function (w) { return w.collection === "rfds"; }).pop();
+    assert.ok(saved);
+    assert.equal(saved.data.status, "Approved");
+    assert.equal(saved.data.pdfIncludesSignature, true);
+    assert.equal(saved.data.signatureStamp, PNG);
+    assert.equal(saved.data.approvedBy, "Jeffrey James M. Corro");
+  });
+
+  it("returns 409 missing_signature when settings have no e-signature", async function () {
+    const docs = docsStore({ signatory: "Jeffrey James M. Corro", hrSigs: {} });
+    const { handler, writes, uploads } = harness(docs);
+    const res = await handler(post({ kind: "rfd", id: "RFD2026-105" }, SECRET));
+    assert.equal(res.statusCode, 409, res.body);
+    const body = JSON.parse(res.body);
+    assert.equal(body.code, "missing_signature");
+    assert.match(body.error, /e-signature/);
+    assert.ok(docs.reads.indexOf("meta/settings") >= 0);
+    assert.equal(uploads.length, 0);
+    assert.equal(writes.filter(function (w) { return w.collection === "rfds"; }).length, 0);
+  });
 });
 
 describe("build stamp", function () {
   it("is build 2026-12-02a", function () {
     const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
     const approver = fs.readFileSync(path.join(__dirname, "../public/hr-approver.js"), "utf8");
-    assert.match(html, /const BUILD = "2026-12-04a"/);
+    assert.match(html, /const BUILD = "2026-12-05a"/);
     assert.match(html, /hrBotApprove\.submitStep/);
     assert.match(html, /hrBotApprove\.approveStep/);
     assert.match(html, /hrBotApprove\.acknowledgeStep/);
