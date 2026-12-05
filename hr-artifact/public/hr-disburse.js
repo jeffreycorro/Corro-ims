@@ -365,9 +365,29 @@
     return str(rec.status) === "Approved";
   }
 
+  /* Each person's project split (2026-12-04): from the payroll's own "Summary by project" rule (hr-project-pay.js
+     payPersonSplit) when it is loaded; otherwise what the request already carried for that person. */
+  function splitOf(S, lines) {
+    try { if (typeof payPersonSplit === "function") return payPersonSplit(lines, S) || null; } catch (e) { return null; }
+    return null;
+  }
+  function withProjects(payees, split, prev) {
+    var had = {};
+    ((prev && prev.payees) || []).forEach(function (p) { if (p && p.projects && p.projects.length) had[p.empId || p.empNo || p.name] = p.projects; });
+    payees.forEach(function (p) {
+      var key = p.empId || p.empNo || p.name;
+      var parts = split ? (split[key] || split[p.empNo] || split[p.name]) : had[key];
+      p.projects = (parts || []).map(function (x) { return { site: str(x.site) || "Unassigned", days: Number(x.days) || 0, net: Number(x.net) || 0 }; });
+    });
+    return payees;
+  }
+  function projectsText(p) {
+    return (p.projects || []).map(function (x) { return x.site + " " + peso(x.net); }).join(" · ");
+  }
+
   function buildRecord(run, lines, existing, opts) {
     var id = str(run && (run.id || run.runId));
-    var payees = payeeRows(lines);
+    var payees = withProjects(payeeRows(lines), opts && opts.split, existing);
     var sum = totals(lines);
     var prev = existing || {};
     var rec = {
@@ -426,7 +446,7 @@
       var saved = run && run.lines ? run.lines[L.empId] : null;
       return applyLine(Object.assign({}, L), emp, saved);
     });
-    var rec = buildRecord(run, prepared, existing, opts);
+    var rec = buildRecord(run, prepared, existing, Object.assign({}, opts, { split: opts.split || splitOf(S, prepared) }));
     /* The request is filed on submit and stays a draft while the payrun can
        still change. Finalize is what puts it in the approver queue. */
     if (mode === "finalize") rec.status = FOR_APPROVAL;
@@ -451,7 +471,7 @@
   }
 
   function preview(run, lines) {
-    var rec = buildRecord(run || {}, lines || [], null, {});
+    var rec = buildRecord(run || {}, lines || [], null, { split: splitOf({}, lines || []) });
     rec.no = "";
     rec.status = "Draft";
     rec.preview = true;
@@ -510,14 +530,15 @@
       h += moneyRow(bank, rec.byBank[bank]);
     });
     h += "</tbody></table>";
-    h += "<table><thead><tr><th>Employee</th><th>Method</th><th class=\"num\">Cash</th><th class=\"num\">BDO</th><th class=\"num\">Other</th><th class=\"num\">Net</th></tr></thead><tbody>";
+    h += "<table><thead><tr><th>Employee</th><th>Method</th><th class=\"num\">Cash</th><th class=\"num\">BDO</th><th class=\"num\">Other</th><th class=\"num\">Net</th><th>Project(s)</th></tr></thead><tbody>";
     (rec.payees || []).forEach(function (p) {
       h += "<tr><td>" + esc(p.name || "—") + (p.empNo ? " · " + esc(p.empNo) : "") + "</td><td>"
         + esc(p.methodLabel || methodLabel(p.method)) + (p.bank ? " · " + esc(p.bank) : "") + "</td>"
         + '<td class="num">' + esc(peso(p.cash)) + "</td>"
         + '<td class="num">' + esc(peso(p.bdo)) + "</td>"
         + '<td class="num">' + esc(peso(p.other)) + "</td>"
-        + '<td class="num">' + esc(peso(p.net)) + "</td></tr>";
+        + '<td class="num">' + esc(peso(p.net)) + "</td>"
+        + "<td>" + esc(projectsText(p) || "—") + "</td></tr>";
     });
     h += "</tbody></table>";
     if (sig && rec.pdfIncludesSignature !== false && (rec.pdfIncludesSignature || opts.signature)) {

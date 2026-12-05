@@ -6801,7 +6801,7 @@ async function importAttendance(only){
       parsed.forEach(r=>{
         const e=byNo[normNo(r.empNo)];
         if(!e){ stats.unknown[r.empNo]=(stats.unknown[r.empNo]||0)+1; return; }
-        rec.rows[e.id]={ s:r.status||normStatus(r.reason)||"Present", r:r.reason||"", site:e.project||"ADMINS" };
+        rec.rows[e.id]={ s:r.status||normStatus(r.reason)||"Present", r:r.reason||"", site:e.project||"CORCONDEV Office" };
         rec.order=rec.order||[];
         rec.order.push(e.id);
         used++;
@@ -9762,7 +9762,7 @@ function dailySites(){
   const set=new Set(projectList().map(p=>p.name));
   Object.values(S.employees||{}).forEach(e=>{ if(e&&e.project) set.add(e.project); if(e&&e.site) set.add(e.site); });
   Object.values(S.daily||{}).forEach(r=>Object.values((r&&r.rows)||{}).forEach(x=>{ if(x&&x.site) set.add(x.site); }));
-  set.add("ADMINS");
+  set.add("CORCONDEV Office");
   DAILY_SITES_CACHE=[...set].filter(Boolean).sort((a,b)=>String(a).localeCompare(String(b),"en",{numeric:true,sensitivity:"variant"}));
   return DAILY_SITES_CACHE;
 }
@@ -9841,7 +9841,7 @@ function dailySiteOf(rec,e){
   /* A day not filed yet starts each person where they were last put, not back
      on the project their 201 file names — HR moved them for a reason, and
      resetting it every morning was the complaint. */
-  return lastSiteBefore(e.id, rec.date) || e.project || "ADMINS";
+  return lastSiteBefore(e.id, rec.date) || e.project || "CORCONDEV Office";
 }
 let LAST_SITE_IX=null;
 function lastSiteBefore(empId, date){
@@ -10137,7 +10137,7 @@ function persistRosterOnDay(rec){
     const saved=typeof savedAttendanceRow==="function" ? savedAttendanceRow(rec, e) : null;
     const prev=saved||rec.rows[e.id]||{};
     const existed=!!(rec.rows[e.id] || (saved && typeof attendanceRowBlank==="function" && !attendanceRowBlank(saved)));
-    const site=prev.site || dailySiteOf(rec,e) || e.project || "ADMINS";
+    const site=prev.site || dailySiteOf(rec,e) || e.project || "CORCONDEV Office";
     /* OT belongs to this document only. A row created for the day starts blank;
        yesterday's hours are never the seed. A saved late stays a late — the
        standing Present default is only for a row that was not already filed. */
@@ -10176,7 +10176,7 @@ function dailyGroups(rec){
     if(ai>=0 && bi>=0 && ai!==bi) return ai-bi;
     if(ai>=0 && bi<0) return -1;
     if(ai<0 && bi>=0) return 1;
-    if(a==="ADMINS") return 1; if(b==="ADMINS") return -1;
+    if(/^(admins( 2)?|corcondev office|main office \/ motorpool)$/i.test(String(a||"").trim())) return 1; if(/^(admins( 2)?|corcondev office|main office \/ motorpool)$/i.test(String(b||"").trim())) return -1;
     return a.localeCompare(b);
   });
   const byName=typeof cmpEmpAlpha==="function" ? cmpEmpAlpha : (a,b)=>String((a&&a.empNo)||"").localeCompare(String((b&&b.empNo)||""));
@@ -11011,7 +11011,7 @@ function otResolvedSite(empId, row, day, siteIx){
   const list=(siteIx && siteIx[empId])||[];
   for(let i=0;i<list.length;i++){ if(list[i][0]<day) prev=list[i][1]; else break; }
   if(prev) return prev;
-  return e.project || "ADMINS";
+  return e.project || "CORCONDEV Office";
 }
 function otSiteIndex(){
   const ix={};
@@ -11209,7 +11209,7 @@ function otTrack(opts){
       delete sg.emp;
       return sg;
     }).sort((a,c)=>{
-      const rank=s=>s==="(no area)"?2:String(s||"").toUpperCase()==="ADMINS"?1:0;
+      const rank=s=>s==="(no area)"?2:/^(admins( 2)?|corcondev office|main office \/ motorpool)$/i.test(String(s||"").trim())?1:0;
       const d=rank(a&&a.site)-rank(c&&c.site);
       return d || String((a&&a.site)||"").localeCompare(String((c&&c.site)||""));
     });
@@ -12762,7 +12762,7 @@ async function dailyApplyAssignments(){
   const rec=dailyCollect();
   const moves=dailyPeople(rec).filter(e=>{
     const site=dailySiteOf(rec,e);
-    return site!=="ADMINS" && site!==(e.project||"");
+    return !/^(admins( 2)?|corcondev office|main office \/ motorpool)$/i.test(String(site||"").trim()) && site!==(e.project||"");
   });
   if(!moves.length){ toast("Nothing to apply — everyone is already assigned where the report puts them."); return; }
   if(!await askConfirm(moves.length+" employee(s) will have their project assignment changed on their 201 record to match this report.")) return;
@@ -20083,7 +20083,7 @@ function projectUse(){
 function offMaster(){
   const known=new Set(projectList().map(p=>p.name.toLowerCase()));
   return [...projectUse().entries()]
-    .filter(([n])=>n && n.trim() && n.toUpperCase()!=="ADMINS" && !known.has(n.toLowerCase()))
+    .filter(([n])=>n && n.trim() && !/^(admins( 2)?|corcondev office|main office \/ motorpool)$/i.test(String(n||"").trim()) && !known.has(n.toLowerCase()))
     .sort((a,b)=>a[0].localeCompare(b[0]));
 }
 /* Rewrite one project name everywhere it appears. Records are rewritten, not
@@ -26762,7 +26762,7 @@ function pasteManpowerDoor(){
         const prev=rec.rows[e.id]||{}, row=Object.assign({}, prev);
         row.s = st || prev.s || "Present";
         if(r.reason!=null) row.r=String(r.reason); else if(row.r==null) row.r="";
-        row.site = r.site || prev.site || e.project || "ADMINS";
+        row.site = r.site || prev.site || e.project || "CORCONDEV Office";
         ["in","out"].forEach(k=>{ if(r[k]!=null && r[k]!=="") row[k]=String(r[k]); });
         if(r.day!=null && r.day!=="") row.day=Number(r.day)||0;
         if(r.hol!=null && r.hol!=="") row.hol=holCode({hol:r.hol});

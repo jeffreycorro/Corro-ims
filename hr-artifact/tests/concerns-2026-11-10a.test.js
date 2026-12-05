@@ -49,15 +49,18 @@ describe("2026-11-10a site list includes Admins 2", () => {
     assert.match(src, /employeeSites/);
   });
 
-  it("the canonical project list from PR #167 omits Admins 2 and Tawason Yard 2", () => {
+  it("the canonical project list is the one-name list (4 Dec 2026), and every old daily site has an alias onto it", () => {
     const ctx = load();
     const canonical = ctx.PAY_CANONICAL_PROJECTS.slice();
-    assert.ok(canonical.includes("ADMINS"));
-    assert.ok(canonical.includes("Tawason"));
+    assert.ok(canonical.includes("CORCONDEV Office"));
+    assert.ok(canonical.includes("Tawason Yard 2"));
+    assert.equal(canonical.includes("ADMINS"), false);
     assert.equal(canonical.includes("Admins 2"), false);
-    assert.equal(canonical.includes("Tawason Yard 2"), false);
-    const missing = DAILY_SITES.filter((name) => !canonical.includes(name));
-    assert.deepEqual(missing.sort(), ["Admins 2", "Tawason Yard 2"]);
+    const aliased = new Map(ctx.PAY_PROJECT_ALIASES.map((a) => [a.alias, a.to]));
+    for (const name of DAILY_SITES) {
+      const to = canonical.includes(name) ? name : aliased.get(name);
+      assert.ok(to && canonical.includes(to), name);
+    }
   });
 
   it("builds the union of configured projects, daily sites, and the 201 area, exactly", () => {
@@ -105,7 +108,7 @@ describe("2026-11-10a site list includes Admins 2", () => {
     assert.ok(on.includes("Tawason Yard 2"));
     assert.ok(on.includes("Tawason"));
     const row = { site: "Admins 2", s: "Present" };
-    assert.equal(ctx.payResolveSite(row.site, { confirmed: { "admins 2": true } }), "ADMINS");
+    assert.equal(ctx.payResolveSite(row.site, { confirmed: { "admins 2": true } }), "CORCONDEV Office");
     assert.equal(ctx.payResolveSite("Tawason Yard 2", { confirmed: { "admins 2": true } }), "Tawason Yard 2");
     assert.equal(row.site, "Admins 2");
     const line = {
@@ -175,7 +178,7 @@ describe("2026-11-10a site list includes Admins 2", () => {
     assert.ok(names.includes("Tawason Yard 2"));
     assert.ok(names.includes("Office Annex"));
     assert.ok(names.includes("Tagba-o"));
-    assert.ok(names.includes("ADMINS"));
+    assert.ok(names.includes("CORCONDEV Office"));
     const picked = ctx.dailyProjectSelectHtml("Tawason Yard 2");
     assert.match(picked, /<option selected>Tawason Yard 2<\/option>/);
     assert.match(picked, /<option>Admins 2<\/option>/);

@@ -154,20 +154,20 @@ describe("2026-11-09a project assignment and payroll summary", () => {
       late: 0, ca: 0, uniform: 0, sss: 0, phic: 0, hdmf: 0, sssLoan: 0, hdmfLoan: 0,
       ded: 0, net: 1500, daily: 500, hourly: 62.5,
       rows: [
-        { date: "2026-11-02", site: "ADMINS", day: 1, ot: 0 },
+        { date: "2026-11-02", site: "CORCONDEV Office", day: 1, ot: 0 },
         { date: "2026-11-03", site: "Admins 2", day: 1, ot: 0 },
         { date: "2026-11-04", site: "", day: 1, ot: 0 }
       ]
     };
     const before = JSON.stringify(line);
     const open = ctx.payProjectSummary([line], {});
-    assert.equal(open.sites.map((s) => s.site).join("|"), "ADMINS|Admins 2|Unassigned");
-    assert.equal(open.sites.find((s) => s.site === "ADMINS").days, 1);
+    assert.equal(open.sites.map((s) => s.site).join("|"), "Admins 2|CORCONDEV Office|Unassigned");
+    assert.equal(open.sites.find((s) => s.site === "CORCONDEV Office").days, 1);
     assert.equal(open.sites.find((s) => s.site === "Admins 2").days, 1);
     assert.equal(open.sites.find((s) => s.site === "Unassigned").days, 1);
     assert.equal(JSON.stringify(line), before);
     const confirmed = ctx.payProjectSummary([line], { confirmed: { "admins 2": true } });
-    assert.equal(confirmed.sites.find((s) => s.site === "ADMINS").days, 2);
+    assert.equal(confirmed.sites.find((s) => s.site === "CORCONDEV Office").days, 2);
     assert.equal(confirmed.sites.find((s) => s.site === "Admins 2"), undefined);
     assert.equal(confirmed.sites.find((s) => s.site === "Unassigned").days, 1);
     assert.equal(line.rows[1].site, "Admins 2");
@@ -184,11 +184,11 @@ describe("2026-11-09a project assignment and payroll summary", () => {
     assert.equal(next.rows.e1.ot, 2);
     assert.equal(next.rows.e1.siteBy, "Cassie");
     assert.equal(next.rows.e1.siteAt, "2026-11-09 09:00");
-    const htmlOpts = ctx.dailyProjectSelectHtml("Tagba-o", {
+    const htmlOpts = ctx.dailyProjectSelectHtml("26HH0078 Tagbao FMR P3", {
       dailySites: ["Admins 2", "Tawason Yard 2"],
       employeeSites: ["Admins 2"]
     });
-    assert.match(htmlOpts, /<option selected>Tagba-o<\/option>/);
+    assert.match(htmlOpts, /<option selected>26HH0078 Tagbao FMR P3<\/option>/);
     assert.match(htmlOpts, /<option>Admins 2<\/option>/);
     assert.match(htmlOpts, /<option>Tawason Yard 2<\/option>/);
     assert.match(htmlOpts, /<option value="__new">\+ new area…<\/option>/);

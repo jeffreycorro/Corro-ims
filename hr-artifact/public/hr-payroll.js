@@ -1745,7 +1745,7 @@
       empId: e.id,
       name: e.name,
       empNo: e.empNo,
-      project: e.project || "ADMINS",
+      project: e.project || (typeof HR_OFFICE_SITE !== "undefined" ? HR_OFFICE_SITE : "CORCONDEV Office"),
       days: tally.days,
       ot: tally.ot,
       hol: tally.hol,
@@ -2465,7 +2465,7 @@
         if (!rec) continue;
         var next = JSON.parse(JSON.stringify(rec));
         next.rows = next.rows || {};
-        next.rows[empId] = Object.assign({}, next.rows[empId] || { site: e.project || "ADMINS" }, byDate[d]);
+        next.rows[empId] = Object.assign({}, next.rows[empId] || { site: e.project || (typeof HR_OFFICE_SITE !== "undefined" ? HR_OFFICE_SITE : "CORCONDEV Office") }, byDate[d]);
         if (typeof root.put === "function") await root.put("daily", next.id, next);
       }
       if (root.closeModal) root.closeModal();

@@ -1117,7 +1117,7 @@
     var next = {
       s: incoming.status || incoming.s || prev.s || "Present",
       r: incoming.reason != null ? incoming.reason : incoming.r != null ? incoming.r : prev.r || "",
-      site: incoming.site || prev.site || (emp && emp.project) || "ADMINS",
+      site: incoming.site || prev.site || (emp && emp.project) || (typeof HR_OFFICE_SITE !== "undefined" ? HR_OFFICE_SITE : "CORCONDEV Office"),
     };
     if (incoming.in != null) next.in = incoming.in;
     else if (prev.in != null) next.in = prev.in;

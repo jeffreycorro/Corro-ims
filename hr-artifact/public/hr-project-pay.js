@@ -1,6 +1,7 @@
 /**
  * Project assignment on Daily Manpower and the per-project payroll summary.
- * Loaded before the in-page engine. Does not rewrite stored site strings.
+ * Loaded before the in-page engine. Does not rewrite stored site strings (the one-name rename of 4 Dec 2026 was a
+ * one-time data change, not done by this file).
  *
  * The area dropdown is every configured project, every site already written
  * on a daily report, and the 201 project (or site) — same spelling, sorted.
@@ -13,50 +14,75 @@
  */
 "use strict";
 
+/* One project name end to end (Jeffrey, 4 Dec 2026: "starting now we edit project names in HR portal and QBO to
+   match end to end"). These are the names on the portal's project list and on the QuickBooks projects; the
+   daily rows and each 201 project were renamed to them the same night (backup kept). The office is one site. */
+var HR_OFFICE_SITE = "CORCONDEV Office";
+function hrIsOffice(s) { return /^(admins( 2)?|corcondev office|main office \/ motorpool)$/i.test(String(s || "").trim()); }
+
 var PAY_CANONICAL_PROJECTS = [
-  "ADMINS",
+  "CORCONDEV Office",
   "UP She Shelter",
-  "CTU Barili",
-  "CTU Dumanjug (HM P2)",
-  "CTU Dumanjug P3",
-  "Tagba-o",
-  "Labangon Chapel",
-  "Tawason",
-  "Danao SPLPA",
+  "CTU Barili Dormitory P2",
+  "CTU Barili Vet Med",
+  "CTU Dumanjug HM P3",
+  "26HH0078 Tagbao FMR P3",
+  "24HH0142 Labangon Chapel (Package B)",
+  "Tawason Yard 2",
   "Danao Guinacot",
-  "Banawa",
-  "Danlag",
-  "Balaga"
+  "Banawa Pickleball & Tennis Court",
+  "Danlag Yard",
+  "Balaga Project",
+  "Pagsabungan Yard",
+  "CTU Mandaue MPB P1",
+  "CTU Main Kitchen P2",
+  "CTU Main Solar Power System",
+  "26HH0073 CCDEO Building",
+  "26HH0083 Labangon Road",
+  "UP Data Center & IT Hub",
+  "Talamban MJU Project"
 ];
 
-/* Suspected pairs only. confirmed stays false until HR ticks the setting.
-   Nothing here is written back onto daily rows or employee.project. */
+/* Old spellings still found on filed forms, OT papers, the company weekly sheet and motorpool, and the one name
+   each now means (decided by Jeffrey, 4 Dec 2026). */
 var PAY_PROJECT_ALIASES = [
-  { alias: "Admins 2", to: "ADMINS", note: "Second admin label on daily rows (333). Same cost center as ADMINS only if HR confirms." },
-  { alias: "Admins", to: "ADMINS", note: "Capitalization of ADMINS." },
-  { alias: "UP SHE SHELTER", to: "UP She Shelter", note: "Company weekly sheet spells the shelter in capitals." },
-  { alias: "UP- She Shelter", to: "UP She Shelter", note: "Motorpool project alias target." },
-  { alias: "CTU BARILI", to: "CTU Barili", note: "Paste sample and attendance notes use capitals." },
-  { alias: "CTU BARILI (VET MED)", to: "CTU Barili", note: "Company weekly sheet. May be the vet-med package, not the whole Barili site." },
-  { alias: "CTU Barili Vet Med", to: "CTU Barili", note: "Settings seed project. May be a different package from CTU Barili." },
-  { alias: "CTU Barili Dormitory", to: "CTU Barili", note: "Settings seed project. May be the dorm, not the same package." },
-  { alias: "CTU BARILI DORM P2", to: "CTU Barili", note: "Company weekly sheet dorm package." },
-  { alias: "CTU DUMANJUG P3", to: "CTU Dumanjug P3", note: "Company weekly sheet capitals for the P3 name." },
-  { alias: "CTU Dumanjug HM Bldg.", to: "CTU Dumanjug (HM P2)", note: "Settings seed. HM building vs the daily HM P2 label — may be a different phase." },
-  { alias: "CTU Dumanjug", to: "CTU Dumanjug P3", note: "Motorpool short name, mapped there to CTU-Dumanjug HM3." },
-  { alias: "CTU-Dumanjug HM3", to: "CTU Dumanjug P3", note: "Motorpool project name. P3 and HM3 may be different phases." },
-  { alias: "TAWASON", to: "Tawason", note: "Company weekly sheet capitals." },
-  { alias: "Tawason Yard 2", to: "Tawason", note: "Daily rows (192). Yard versus the Tawason site." },
-  { alias: "DANAO GUINACOT RD.", to: "Danao Guinacot", note: "Company weekly sheet. Danao Guinacot itself is already on the project list." },
-  { alias: "Danao-SPLPA", to: "Danao SPLPA", note: "OT matching already treats the hyphen as the same area. Stored text is not rewritten." },
-  { alias: "DANAO  SPLPA", to: "Danao SPLPA", note: "OT matching already folds the extra space and capitals." },
-  { alias: "24HH0142 Labangon Chapel (Package B)", to: "Labangon Chapel", note: "Official project code versus the short name on daily rows." },
-  { alias: "24HH0147 Labangon Road", to: "Labangon Chapel", note: "Settings seed. A different Labangon package — confirm before charging it to the chapel." },
-  { alias: "Labangon - LP Balaga", to: "Labangon Chapel", note: "Motorpool fuel nickname. May belong to Balaga instead of the chapel." },
-  { alias: "26HH0083 - Labangon", to: "Labangon Chapel", note: "Motorpool ledger name for the Labangon nickname." },
-  { alias: "26HH0078 Tagbao FMR P3", to: "Tagba-o", note: "Company weekly sheet. Tagbao FMR P3 may not be the Tagba-o daily site." },
-  { alias: "Tagbao FMR P3", to: "Tagba-o", note: "Motorpool short name for 26HH0078." },
-  { alias: "25HH0023 Tagbao 3", to: "Tagba-o", note: "Settings seed. An earlier Tagbao package." }
+  { alias: "ADMINS", to: "CORCONDEV Office", note: "Old office label." },
+  { alias: "Admins 2", to: "CORCONDEV Office", note: "Second office label; office, motorpool and warehouse staff." },
+  { alias: "Admins", to: "CORCONDEV Office", note: "Old office label." },
+  { alias: "Main Office / Motorpool", to: "CORCONDEV Office", note: "Old project-list name." },
+  { alias: "UP SHE SHELTER", to: "UP She Shelter", note: "Company weekly sheet capitals." },
+  { alias: "UP- She Shelter", to: "UP She Shelter", note: "Motorpool name." },
+  { alias: "UP FEMALE DORMITORY", to: "UP She Shelter", note: "Old materials name." },
+  { alias: "CTU Barili", to: "CTU Barili Dormitory P2", note: "Old daily-row name." },
+  { alias: "CTU BARILI", to: "CTU Barili Dormitory P2", note: "Capitals." },
+  { alias: "CTU Barili Dormitory", to: "CTU Barili Dormitory P2", note: "Old project-list name." },
+  { alias: "CTU BARILI DORM P2", to: "CTU Barili Dormitory P2", note: "Company weekly sheet." },
+  { alias: "CTU BARILI (VET MED)", to: "CTU Barili Vet Med", note: "Company weekly sheet." },
+  { alias: "CTU Dumanjug (HM P2)", to: "CTU Dumanjug HM P3", note: "Old daily-row name; the job now running is P3." },
+  { alias: "CTU Dumanjug HM Bldg.", to: "CTU Dumanjug HM P3", note: "Old project-list name." },
+  { alias: "CTU DUMANJUG P3", to: "CTU Dumanjug HM P3", note: "Company weekly sheet." },
+  { alias: "CTU Dumanjug P3", to: "CTU Dumanjug HM P3", note: "Old canonical name." },
+  { alias: "CTU Dumanjug", to: "CTU Dumanjug HM P3", note: "Motorpool short name." },
+  { alias: "CTU-Dumanjug HM3", to: "CTU Dumanjug HM P3", note: "Motorpool name." },
+  { alias: "Tagba-o", to: "26HH0078 Tagbao FMR P3", note: "Old daily-row name." },
+  { alias: "Tagbao FMR P3", to: "26HH0078 Tagbao FMR P3", note: "Motorpool short name." },
+  { alias: "25HH0023 Tagbao 3", to: "26HH0078 Tagbao FMR P3", note: "Old project-list name." },
+  { alias: "Labangon Chapel", to: "24HH0142 Labangon Chapel (Package B)", note: "Old daily-row name." },
+  { alias: "LABANGON CHAPEL 1, 2 & 3", to: "24HH0142 Labangon Chapel (Package B)", note: "Old materials name." },
+  { alias: "Labangon - LP Balaga", to: "Balaga Project", note: "Motorpool fuel nickname." },
+  { alias: "26HH0083 - Labangon", to: "26HH0083 Labangon Road", note: "Motorpool ledger name." },
+  { alias: "Tawason", to: "Tawason Yard 2", note: "Old daily-row name." },
+  { alias: "TAWASON", to: "Tawason Yard 2", note: "Company weekly sheet capitals." },
+  { alias: "Danao SPLPA", to: "Danao Guinacot", note: "Old daily-row name." },
+  { alias: "Danao-SPLPA", to: "Danao Guinacot", note: "Hyphen spelling." },
+  { alias: "DANAO  SPLPA", to: "Danao Guinacot", note: "Extra space and capitals." },
+  { alias: "DANAO GUINACOT RD.", to: "Danao Guinacot", note: "Company weekly sheet." },
+  { alias: "GUINACOT DANAO", to: "Danao Guinacot", note: "Old materials name." },
+  { alias: "Banawa", to: "Banawa Pickleball & Tennis Court", note: "Old daily-row name." },
+  { alias: "Danlag", to: "Danlag Yard", note: "Old daily-row name." },
+  { alias: "Balaga", to: "Balaga Project", note: "Old daily-row name." },
+  { alias: "Pagsabongan", to: "Pagsabungan Yard", note: "Old project-list spelling." },
+  { alias: "CTU Mandaue", to: "CTU Mandaue MPB P1", note: "Old daily-row name." }
 ];
 
 var PAY_PROJECT_RULE = "Basic pay, overtime pay, holiday premium, and late or undertime follow the site on that day’s Daily Manpower row. Cash advance, uniform, loans, and government deductions (SSS, PhilHealth, Pag-IBIG) are split across the sites that person worked, in proportion to man-days. If they have no paid day, the split follows overtime hours. A blank site is Unassigned. Any other name stays as it was written, unless that alias is ticked in Settings. Ticking an alias groups the summary only and does not rewrite stored rows or the 201 project. Net is each person’s rounded net, split by the same weights, so the project totals match the payroll totals.";
@@ -354,6 +380,9 @@ function payProjectSummary(lines, opts) {
     confirmed: opts.confirmed || {}
   };
   var sites = {};
+  /* each person's own split (2026-12-04, Jeffrey: "the hr portal payroll should have the split"): the same parts that
+     make the project totals, kept per person so the RFD and its disbursement vouchers name the project(s) paid for */
+  var byEmp = {};
   function bucket(name) {
     if (!sites[name]) {
       sites[name] = {
@@ -465,6 +494,10 @@ function payProjectSummary(lines, opts) {
       b.other = payRound2(b.other + otherParts[i]);
       b.ded = payRound2(b.ded + dedParts[i]);
       b.net = payRound2(b.net + netParts[i]);
+      var who = L.empId || L.empNo || L.name || "";
+      if (who && (Math.abs(netParts[i]) > 0.0001 || Math.abs(dayParts[i]) > 0.0001)) {
+        (byEmp[who] = byEmp[who] || []).push({ site: name, days: payRound2(dayParts[i]), net: payRound2(netParts[i]) });
+      }
     });
     if (!counted && L.empId) {
       var idle = bucket(names[0] || "Unassigned");
@@ -494,7 +527,28 @@ function payProjectSummary(lines, opts) {
     });
   });
   list.forEach(function (s) { delete s.emp; });
-  return { sites: list, totals: totals, rule: PAY_PROJECT_RULE };
+  return { sites: list, totals: totals, rule: PAY_PROJECT_RULE, byEmp: byEmp };
+}
+
+/* Each person's project split for a payroll, with the same settings the "Summary by project" card uses:
+   { empId: [{ site, days, net }] }, the nets adding up to the person's net. S is the HR state (settings). */
+function payPersonSplit(lines, S) {
+  S = S || {};
+  var settings = S.settings || {};
+  var extra = [];
+  try { if (typeof projectList === "function") extra = projectList().map(function (p) { return p && p.name; }).filter(Boolean); } catch (e) { extra = []; }
+  var lateForRow = null;
+  try {
+    if (typeof hrPaySheet !== "undefined" && hrPaySheet && typeof hrPaySheet.lateForRow === "function")
+      lateForRow = function (row, daily) { return hrPaySheet.lateForRow(row, daily); };
+  } catch (e2) { lateForRow = null; }
+  var summary = payProjectSummary(lines || [], {
+    confirmed: payAliasConfirmedMap(settings.projectAliasOn || settings),
+    extraProjects: extra,
+    otPolicy: Number(settings.otPolicy != null ? settings.otPolicy : 1) || 1,
+    lateForRow: lateForRow
+  });
+  return summary.byEmp || {};
 }
 
 function payProjectSummaryCsv(summary) {
