@@ -101,7 +101,7 @@ A leave that is not `For approval` is refused. One that is already approved is r
 - the request must already be `For approval`. Submitting the payrun files it as a draft and keeps the figures in step if the run goes back to draft. Finalizing the payrun (on screen, or this endpoint with kind `payrun`) sets that same request to `For approval`. Approving the payrun does not approve the disbursement.
 - status becomes `Approved`
 - `approvedBy` is Jeffrey James M. Corro
-- Jeffrey's e-signature is drawn on the Request for Disbursement PDF (control number, period, gross, deductions, net, Cash, BDO, other banks, and each payee)
+- Jeffrey's e-signature is read from Settings (`meta/settings` in `docs`), the same document leave and payrun approval use, and drawn on the Request for Disbursement PDF (control number, period, gross, deductions, net, Cash, BDO, other banks, and each payee). The call returns 409 `missing_signature` only when that settings document has no signature
 - that PDF is stored in the private `hr-uploads` bucket. `approvedPdfUrl` is a signed link that lasts 7 days
 
 A request that is still `Draft` is refused. One that is already approved is returned as it is, with a fresh link. `dryRun: true` builds the PDF in memory and does not write it.
