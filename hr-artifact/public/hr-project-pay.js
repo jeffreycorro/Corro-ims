@@ -85,7 +85,7 @@ var PAY_PROJECT_ALIASES = [
   { alias: "CTU Mandaue", to: "CTU Mandaue MPB P1", note: "Old daily-row name." }
 ];
 
-var PAY_PROJECT_RULE = "Basic pay, overtime pay, holiday premium, and late or undertime follow the site on that day’s Daily Manpower row. Cash advance, uniform, loans, and government deductions (SSS, PhilHealth, Pag-IBIG) are split across the sites that person worked, in proportion to man-days. If they have no paid day, the split follows overtime hours. A blank site is Unassigned. Any other name stays as it was written, unless that alias is ticked in Settings. Ticking an alias groups the summary only and does not rewrite stored rows or the 201 project. Net is each person’s rounded net, split by the same weights, so the project totals match the payroll totals.";
+var PAY_PROJECT_RULE = "Basic pay, overtime pay, holiday premium, and late or undertime follow the site on that day’s Daily Manpower row. Cash advance, uniform, loans, and government deductions (SSS, PhilHealth, Pag-IBIG) are split across the sites that person worked, in proportion to man-days. If they have no paid day, the split follows overtime hours. A blank site is Unassigned. Any other name stays as it was written, unless that alias is ticked in Settings. Ticking an alias groups the summary only and does not rewrite stored rows or the 201 project. Net is each person’s rounded net, split by the same weights, so the project totals match the payroll totals. A day on CORCONDEV Office goes to the person’s own project on the 201 when it names one, otherwise it is shared across the projects by that period’s site man-days. Each part is Admin (staff, office days, all semi-monthly) or Labor (laborers and trades by position).";
 
 var PAY_PERIOD_DEDS = ["ca", "uniform", "sss", "phic", "hdmf", "sssLoan", "hdmfLoan"];
 
@@ -372,6 +372,60 @@ function payDayLateRaw(row, daily, opts) {
   return Number(row && row.lateMin) || 0;
 }
 
+/* Office days go to projects (6 Dec 2026, Jeffrey: "its better to bill bi-monthly to a specific project", office staff
+   "also split to projects", "split should be exact with the DV voucher" for QuickBooks). A day on CORCONDEV Office goes to
+   the person's own project on the 201 (employee.project) when it names one; otherwise it is shared across the projects in
+   proportion to that period's site man-days on the Daily Manpower. Each part is Admin or Labor (Jeffrey: "by position";
+   "admin budget, opex is part there"): laborers and trades on the weekly payroll are Labor; everyone else, every
+   semi-monthly person and every office day is Admin. Settings officeSpread:false turns the sharing off. */
+var PAY_LABOR_WORDS = /\b(LABOU?R(ER)?S?|HELPERS?|MASONS?|CARPENTERS?|STEEL ?MAN|STEELMEN|STEEL ?WORKERS?|WELDERS?|PAINTERS?|ELECTRICIANS?|PLUMBERS?|TILE ?SETTERS?|FOREMAN|LEADMAN|SKILLED|RIGGERS?|FABRICATORS?|ROOFERS?|FINISHERS?)\b/i;
+
+function payCostType(L) {
+  if (!L) return "admin";
+  if (L.monthly || /semi/i.test(String(L.payType || ""))) return "admin";
+  return PAY_LABOR_WORDS.test(String(L.position || "")) ? "labor" : "admin";
+}
+
+function payOfficeSpreadAuto(lines, resolveOpts) {
+  var G = null;
+  try { G = (typeof S !== "undefined" && S) ? S : null; } catch (e) { G = null; }
+  if (!G || (G.settings && G.settings.officeSpread === false)) return null;
+  var from = "", to = "";
+  (lines || []).forEach(function (L) {
+    ((L && L.rows) || []).forEach(function (r) {
+      var d = r && r.date;
+      if (!d) return;
+      if (!from || d < from) from = d;
+      if (!to || d > to) to = d;
+    });
+  });
+  if (!from) return null;
+  var weights = {};
+  Object.keys(G.daily || {}).forEach(function (k) {
+    var rec = G.daily[k];
+    var d = rec && (rec.date || rec.on);
+    if (!d || d < from || d > to) return;
+    Object.keys(rec.rows || {}).forEach(function (id) {
+      var r = rec.rows[id];
+      if (!r || typeof r !== "object") return;
+      var st = String(r.s || "");
+      var units = /^present/i.test(st) ? 1 : (/half/i.test(st) ? 0.5 : 0);
+      if (!units || !r.site) return;
+      var site = payResolveSite(r.site, resolveOpts);
+      if (!site || site === HR_OFFICE_SITE || site === "Unassigned") return;
+      weights[site] = (weights[site] || 0) + units;
+    });
+  });
+  var home = {};
+  Object.keys(G.employees || {}).forEach(function (id) {
+    var e = G.employees[id];
+    if (!e || !e.project) return;
+    var p = payResolveSite(e.project, resolveOpts);
+    if (p && p !== HR_OFFICE_SITE && p !== "Unassigned") home[id] = p;
+  });
+  return { weights: weights, home: home, from: from, to: to };
+}
+
 function payProjectSummary(lines, opts) {
   opts = opts || {};
   var resolveOpts = {
@@ -383,6 +437,8 @@ function payProjectSummary(lines, opts) {
   /* each person's own split (2026-12-04, Jeffrey: "the hr portal payroll should have the split"): the same parts that
      make the project totals, kept per person so the RFD and its disbursement vouchers name the project(s) paid for */
   var byEmp = {};
+  var spread = opts.officeSpread !== undefined ? opts.officeSpread : payOfficeSpreadAuto(lines, resolveOpts);
+  var PART = "\u0001";
   function bucket(name) {
     if (!sites[name]) {
       sites[name] = {
@@ -417,10 +473,29 @@ function payProjectSummary(lines, opts) {
         bag.hol += (Number(row && row.holRate) || 0) * (Number(L.daily) || 0);
       });
     }
+    var cost = payCostType(L);
+    var keyed = {};
+    function put(site, c, a, share) {
+      var k = site + PART + c;
+      var t = keyed[k] || (keyed[k] = { days: 0, ot: 0, late: 0, hol: 0 });
+      t.days += a.days * share; t.ot += a.ot * share; t.late += a.late * share; t.hol += a.hol * share;
+    }
+    Object.keys(acc).forEach(function (site) {
+      var a = acc[site];
+      if (site === HR_OFFICE_SITE && spread) {
+        var home = spread.home && (spread.home[L.empId] || spread.home[L.empNo]);
+        if (home) { put(home, "admin", a, 1); return; }
+        var ws = Object.keys(spread.weights || {}).filter(function (k) { return spread.weights[k] > 0; }).sort();
+        var tw = ws.reduce(function (n, k) { return n + spread.weights[k]; }, 0);
+        if (tw > 0) { ws.forEach(function (k) { put(k, "admin", a, spread.weights[k] / tw); }); return; }
+      }
+      put(site, site === HR_OFFICE_SITE ? "admin" : cost, a, 1);
+    });
+    acc = keyed;
     var names = Object.keys(acc);
     if (!names.length) {
-      names = ["Unassigned"];
-      acc["Unassigned"] = { days: 0, ot: 0, late: 0, hol: 0 };
+      names = ["Unassigned" + PART + cost];
+      acc[names[0]] = { days: 0, ot: 0, late: 0, hol: 0 };
     }
     var dayW = names.map(function (n) { return acc[n].days; });
     var otW = names.map(function (n) { return acc[n].ot; });
@@ -474,7 +549,9 @@ function payProjectSummary(lines, opts) {
     var netTarget = L.net != null ? Number(L.net) : 0;
     var netParts = splitMoney(netTarget, netWeights);
     var counted = false;
-    names.forEach(function (name, i) {
+    names.forEach(function (key, i) {
+      var name = key.split(PART)[0];
+      var costOf = key.split(PART)[1] || cost;
       var b = bucket(name);
       var active = Math.abs(dayW[i]) > 0.0001 || Math.abs(otParts[i]) > 0.0001
         || Math.abs(grossParts[i]) > 0.0001 || Math.abs(lateParts[i]) > 0.0001
@@ -496,11 +573,12 @@ function payProjectSummary(lines, opts) {
       b.net = payRound2(b.net + netParts[i]);
       var who = L.empId || L.empNo || L.name || "";
       if (who && (Math.abs(netParts[i]) > 0.0001 || Math.abs(dayParts[i]) > 0.0001)) {
-        (byEmp[who] = byEmp[who] || []).push({ site: name, days: payRound2(dayParts[i]), net: payRound2(netParts[i]) });
+        (byEmp[who] = byEmp[who] || []).push({ site: name, cost: costOf, days: payRound2(dayParts[i]),
+          gross: payRound2(grossParts[i]), net: payRound2(netParts[i]) });
       }
     });
     if (!counted && L.empId) {
-      var idle = bucket(names[0] || "Unassigned");
+      var idle = bucket(String(names[0] || "Unassigned").split(PART)[0]);
       if (!idle.emp[L.empId]) { idle.emp[L.empId] = 1; idle.headcount++; }
     }
   });

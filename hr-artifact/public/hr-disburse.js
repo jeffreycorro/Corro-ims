@@ -377,7 +377,12 @@
     payees.forEach(function (p) {
       var key = p.empId || p.empNo || p.name;
       var parts = split ? (split[key] || split[p.empNo] || split[p.name]) : had[key];
-      p.projects = (parts || []).map(function (x) { return { site: str(x.site) || "Unassigned", days: Number(x.days) || 0, net: Number(x.net) || 0 }; });
+      p.projects = (parts || []).map(function (x) {
+        var o = { site: str(x.site) || "Unassigned", days: Number(x.days) || 0, net: Number(x.net) || 0 };
+        if (x.cost) o.cost = str(x.cost);
+        if (x.gross != null) o.gross = Number(x.gross) || 0;
+        return o;
+      });
     });
     return payees;
   }
