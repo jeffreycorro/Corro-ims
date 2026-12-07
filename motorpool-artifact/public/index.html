@@ -375,6 +375,23 @@ svg text{font-family:var(--font-body)}
     bottom:10mm!important;display:flex!important;z-index:50;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   body:has(#pvPreview):not(.printing) #pvPreview .vph .vmark.preview{display:flex!important;position:absolute;inset:0;z-index:50;
     -webkit-print-color-adjust:exact;print-color-adjust:exact}
+  /* A withdrawal or movement slip stays the only thing that prints while its
+     sheet is open, even when body.printing was already cleared. iOS snapshots
+     the page after print() returns. */
+  body:has(#slipSheet):not(.printing)>*:not(#slipSheet){display:none!important}
+  body:has(#slipSheet):not(.printing) #slipSheet{position:static!important;display:block!important;
+    inset:auto!important;background:#fff!important;overflow:visible!important;padding:0!important;z-index:auto!important}
+  body:has(#slipSheet):not(.printing) #slipSheet .sheet{max-width:none!important;box-shadow:none!important;
+    border:0!important;overflow:visible!important;background:#fff!important}
+  body:has(#slipSheet):not(.printing) #slipSheet .pv-scroll{background:#fff!important;padding:0!important}
+  body:has(#slipSheet):not(.printing) #slipSheet .vrfdoc{overflow:visible!important;box-shadow:none!important;max-width:none!important}
+  body:has(#moveSlipSheet):not(.printing)>*:not(#moveSlipSheet){display:none!important}
+  body:has(#moveSlipSheet):not(.printing) #moveSlipSheet{position:static!important;display:block!important;
+    inset:auto!important;background:#fff!important;overflow:visible!important;padding:0!important;z-index:auto!important}
+  body:has(#moveSlipSheet):not(.printing) #moveSlipSheet .sheet{max-width:none!important;box-shadow:none!important;
+    border:0!important;overflow:visible!important;background:#fff!important}
+  body:has(#moveSlipSheet):not(.printing) #moveSlipSheet .pv-scroll{background:#fff!important;padding:0!important}
+  body:has(#moveSlipSheet):not(.printing) #moveSlipSheet .vrfdoc{overflow:visible!important;box-shadow:none!important;max-width:none!important}
   @page{size:A4;margin:0}
   #app{display:block}
   body{background:#fff;font-size:11pt}
@@ -450,7 +467,7 @@ var CONTAINER_L = 20, REORDER_L = 200, CRITICAL_L = 80;
    This label is inside the page function. The shim reads window.BUILD when it
    sends a save. Without that copy every save goes out with an empty build and
    the server answers "Reload the page". */
-var BUILD = "2026-12-03 a";
+var BUILD = "2026-12-07 b";
 try { window.BUILD = BUILD; } catch (e) {}
 var DAY = 86400000, MO = 30.44;
 
@@ -13387,6 +13404,64 @@ function showMovementBlocked(message){
   m.addEventListener("click",function(e){ if(e.target===m) m.remove(); });
   document.body.appendChild(m);
 }
+function slipPrintFileName(model){
+  var ws=String(model&&model.wsNo||"").trim();
+  if(!/^WS-\d+$/i.test(ws)) ws="WS";
+  else ws=ws.toUpperCase();
+  var vrf=String(model&&model.vrf||"").replace(/[^A-Za-z0-9.-]+/g,"");
+  if(!vrf) vrf="VRF";
+  return ws+"-VRF-"+vrf+".html";
+}
+function ensurePrintArea(){
+  var area=document.getElementById("printArea");
+  if(!area){ area=el("div"); area.id="printArea"; document.body.appendChild(area); }
+  return area;
+}
+/* Copy the on-screen slip into #printArea as pictures arrive.
+   Print then only marks the page and calls print() inside the tap. */
+function mountPrintArea(root, prepare){
+  var area=ensurePrintArea();
+  area.innerHTML="";
+  var doc=null;
+  if(root){
+    if(root.classList&&root.classList.contains("vrfdoc")) doc=root;
+    else if(root.querySelector) doc=root.querySelector(".vrfdoc");
+  }
+  if(!doc) return area;
+  var copy=doc.cloneNode(true);
+  if(typeof prepare==="function") prepare(copy);
+  area.appendChild(copy);
+  return area;
+}
+var slipPrintMedia=null;
+function endSlipPrint(){
+  document.body.classList.remove("printing");
+  window.removeEventListener("afterprint", endSlipPrint);
+  if(slipPrintMedia){
+    try{ slipPrintMedia.removeEventListener("change", onSlipPrintMedia); }catch(e){}
+    slipPrintMedia=null;
+  }
+}
+function onSlipPrintMedia(ev){
+  if(!ev||ev.matches===false) endSlipPrint();
+}
+function armSlipPrint(){
+  window.removeEventListener("afterprint", endSlipPrint);
+  window.addEventListener("afterprint", endSlipPrint);
+  try{
+    if(slipPrintMedia) slipPrintMedia.removeEventListener("change", onSlipPrintMedia);
+    slipPrintMedia=window.matchMedia("print");
+    if(slipPrintMedia&&slipPrintMedia.addEventListener)
+      slipPrintMedia.addEventListener("change", onSlipPrintMedia);
+  }catch(e){}
+}
+function slipStandalone(){
+  try{
+    if(navigator.standalone) return true;
+    if(window.matchMedia("(display-mode: standalone)").matches) return true;
+  }catch(e){}
+  return false;
+}
 function openMovementSlip(series, entry){
   var api=movementSlipApi();
   if(!api) return;
@@ -13408,18 +13483,35 @@ function openMovementSlip(series, entry){
   bar.style.cssText="display:flex;gap:var(--space-2);align-items:center;padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--rule);position:sticky;top:0;background:var(--surface);z-index:6;flex-wrap:wrap";
   bar.appendChild(el("strong",null, model.docTitle+" · "+model.slipText));
   bar.appendChild(el("span", model.voided?"chip crit":"chip ok", model.voided?"VOID":"READY"));
+  var hint=el("span","hint","Ready to print.");
+  bar.appendChild(hint);
   var sp=el("div"); sp.style.flex="1"; bar.appendChild(sp);
   var printb=el("button","btn pri","Print");
-  printb.addEventListener("click",function(){ window.print(); });
+  printb.type="button";
   var closeb=el("button","btn","Close");
-  closeb.addEventListener("click",function(){ m.remove(); });
+  closeb.type="button";
+  function closeMoveSlip(){ endSlipPrint(); m.remove(); }
+  closeb.addEventListener("click", closeMoveSlip);
   bar.appendChild(printb); bar.appendChild(closeb);
-  var host=el("div");
+  var host=el("div","pv-scroll");
   host.style.cssText="background:#e9eaeb;padding:var(--space-4)";
   host.innerHTML=api.slipInner(series, model);
   sheet.appendChild(bar); sheet.appendChild(host);
+  mountPrintArea(host);
+  printb.addEventListener("click", function(){
+    var before=Date.now();
+    try{ window.print(); }catch(e2){}
+    armSlipPrint();
+    if(Date.now()-before<250){
+      hint.textContent="Print did not open on this phone.";
+      printb.textContent="Print again";
+      toast("This page is not allowed to open the print dialog.");
+    }else{
+      hint.textContent="Print dialog opened.";
+    }
+  });
   m.appendChild(sheet);
-  m.addEventListener("click",function(e){ if(e.target===m) m.remove(); });
+  m.addEventListener("click",function(e){ if(e.target===m) closeMoveSlip(); });
   document.body.appendChild(m);
 }
 function appendMovementSlipButtons(parent, entryOrFn, small){
@@ -15947,7 +16039,9 @@ function openWithdrawalSlip(entry){
   }
   showWithdrawalSlipSheet(entry, subject, api.slipModel(subject));
 }
-/* A picture that never answers must not keep Print disabled. */
+/* A picture that never answers must not keep Print disabled.
+   #printArea is filled as each picture arrives, so the Print tap only
+   marks the page and calls print() — nothing is awaited inside the gesture. */
 function showWithdrawalSlipSheet(entry, subject, model){
   var SLIP_PRINT_WAIT_MS=8000;
   var api=withdrawalSlipApi();
@@ -15964,8 +16058,16 @@ function showWithdrawalSlipSheet(entry, subject, model){
   var hint=el("span","hint","Opening the slip…");
   bar.appendChild(hint);
   var sp=el("div"); sp.style.flex="1"; bar.appendChild(sp);
+  var saveb=el("button","btn","Save / share printable file");
+  saveb.type="button";
   var printb=el("button","btn pri","Print");
+  printb.type="button";
+  /* Hidden until the pictures are already on the slip. A Print tap must not
+     wait, and a disabled Print tap looks like nothing happened. */
+  printb.hidden=true;
+  printb.disabled=true;
   var closeb=el("button","btn","Close");
+  closeb.type="button";
   var host=el("div","pv-scroll");
   host.style.cssText="background:#e9eaeb;padding:var(--space-4)";
   var livePhotos=[];
@@ -15974,12 +16076,24 @@ function showWithdrawalSlipSheet(entry, subject, model){
   function stopPhotoWait(){
     if(waitTimer){ clearTimeout(waitTimer); waitTimer=null; }
   }
-  closeb.addEventListener("click",function(){ stopPhotoWait(); m.remove(); });
-  function paint(){
+  function closeSlipSheet(){
+    stopPhotoWait();
+    endSlipPrint();
+    m.remove();
+  }
+  closeb.addEventListener("click", closeSlipSheet);
+  function rememberPhotos(){
     model.photos=livePhotos.map(function(x){
       return {id:x.id, caption:x.caption||"Photo", data:inlinePrintPhotoSrc(x.data)||"", kind:x.kind, mime:x.mime, bytes:x.bytes, w:x.w, h:x.h};
     });
+  }
+  function publishPrintArea(){
+    mountPrintArea(host, skipUnloadedFigures);
+  }
+  function paint(){
+    rememberPhotos();
     host.innerHTML=api.slipInner(model);
+    publishPrintArea();
   }
   function slipFiles(){
     livePhotos=dedupeSlipPhotos(printPhotoFiles(livePhotos));
@@ -15988,30 +16102,32 @@ function showWithdrawalSlipSheet(entry, subject, model){
   function syncBar(){
     if(!m.isConnected) return;
     var files=slipFiles();
+    rememberPhotos();
+    publishPrintArea();
     var ready=files.filter(function(x){ return inlinePrintPhotoSrc(x.data); }).length;
     var failed=files.filter(function(x){ return x._failed&&!inlinePrintPhotoSrc(x.data); }).length;
     var pending=files.length-ready-failed;
     if(pending===0) stopPhotoWait();
+    function showPrint(on){
+      printb.hidden=!on;
+      printb.disabled=!on;
+      if(on) printb.textContent="Print";
+    }
     if(!files.length){
       hint.textContent="No photos on file";
-      printb.disabled=false;
-      printb.textContent="Print";
+      showPrint(true);
     }else if(pending>0 && !photoWaitOver){
-      hint.textContent=ready+" of "+files.length+" pictures ready";
-      printb.disabled=true;
-      printb.textContent="Waiting for pictures ("+ready+"/"+files.length+")";
+      hint.textContent="Waiting for pictures ("+ready+"/"+files.length+"). Print appears when they are ready.";
+      showPrint(false);
     }else if(pending>0){
       hint.textContent=ready+" of "+files.length+" pictures ready. Printing the ones that loaded.";
-      printb.disabled=false;
-      printb.textContent="Print";
+      showPrint(true);
     }else if(failed>0){
       hint.textContent=failed+" picture"+(failed>1?"s":"")+" failed. Print keeps the rest.";
-      printb.disabled=false;
-      printb.textContent="Print";
+      showPrint(true);
     }else{
       hint.textContent=files.length+" photo"+(files.length>1?"s":"")+" on the slip";
-      printb.disabled=false;
-      printb.textContent="Print";
+      showPrint(true);
     }
   }
   function skipUnloadedFigures(root){
@@ -16028,27 +16144,75 @@ function showWithdrawalSlipSheet(entry, subject, model){
       if(block) block.remove();
     }
   }
-  printb.addEventListener("click", async function(){
-    if(printb.disabled) return;
-    var area=document.getElementById("printArea");
-    if(!area){ area=el("div"); area.id="printArea"; document.body.appendChild(area); }
-    area.innerHTML="";
-    var doc=host.querySelector(".vrfdoc");
-    if(doc){
-      var copy=doc.cloneNode(true);
-      skipUnloadedFigures(copy);
-      area.appendChild(copy);
+  function offerSlipFile(){
+    rememberPhotos();
+    var kept=model.photos;
+    model.photos=(kept||[]).filter(function(p){ return p&&inlinePrintPhotoSrc(p.data); });
+    var htmlDoc="";
+    try{ htmlDoc=api.slipDocument(model); }
+    finally{ model.photos=kept; }
+    var name=slipPrintFileName(model);
+    hint.textContent="Opening "+name+"…";
+    var file=null;
+    try{ file=new File([htmlDoc], name, {type:"text/html"}); }catch(e){ file=null; }
+    var nav=navigator;
+    if(file&&nav&&typeof nav.share==="function"){
+      var can=false;
+      try{ can=typeof nav.canShare!=="function"||!!nav.canShare({files:[file]}); }catch(e2){ can=false; }
+      if(can){
+        try{
+          var pending=nav.share({files:[file], title:name});
+          if(pending&&typeof pending.then==="function") pending.then(function(){}, function(){});
+          hint.textContent="Share sheet opened for "+name+".";
+          return;
+        }catch(e3){}
+      }
     }
-    var imgs=area.querySelectorAll("img");
-    var waitImgs=Promise.all(Array.prototype.map.call(imgs, whenImgReady));
-    var giveUp=new Promise(function(resolve){ setTimeout(resolve, SLIP_PRINT_WAIT_MS); });
-    try{ await Promise.race([waitImgs, giveUp]); }catch(e){}
-    document.body.classList.add("printing");
-    var done=function(){ document.body.classList.remove("printing"); window.removeEventListener("afterprint", done); };
-    window.addEventListener("afterprint", done);
+    /* Blank window first, still inside this tap. iOS drops a popup that is
+       opened after an await, and it drops one that never opens with no note. */
+    var opened=null;
+    try{ opened=window.open("", "_blank"); }catch(e4){ opened=null; }
+    if(opened&&opened.document){
+      try{ opened.document.open(); opened.document.write(htmlDoc); opened.document.close(); }catch(e5){}
+      hint.textContent="Printable file opened in a new tab: "+name+".";
+      return;
+    }
+    try{
+      var blob=new Blob([htmlDoc], {type:"text/html"});
+      var url=URL.createObjectURL(blob);
+      var a=document.createElement("a");
+      a.href=url;
+      a.download=name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      hint.textContent="Saving "+name+".";
+      setTimeout(function(){ try{ URL.revokeObjectURL(url); }catch(e6){} }, 60000);
+    }catch(e7){
+      hint.textContent="Could not open the printable file.";
+      toast("Could not open the printable file.");
+    }
+  }
+  /* print() is the first action of the tap. The slip is already on this page,
+     and @media print shows only #slipSheet. No await and no DOM work before it. */
+  printb.addEventListener("click", function(){
+    if(printb.disabled||printb.hidden) return;
+    var before=Date.now();
     try{ window.print(); }catch(e2){}
-    setTimeout(done, 900);
+    armSlipPrint();
+    if(Date.now()-before<250||slipStandalone()){
+      hint.textContent="Print did not open on this phone. Tap Save / share printable file.";
+      printb.textContent="Print again";
+      toast("This page is not allowed to open the print dialog — use Save / share printable file instead.");
+    }else{
+      hint.textContent="Print dialog opened.";
+    }
   });
+  saveb.addEventListener("click", function(){
+    if(saveb.disabled) return;
+    offerSlipFile();
+  });
+  bar.appendChild(saveb);
   bar.appendChild(printb);
   bar.appendChild(closeb);
   sheet.appendChild(bar);
@@ -16056,7 +16220,7 @@ function showWithdrawalSlipSheet(entry, subject, model){
   paint();
   syncBar();
   m.appendChild(sheet);
-  m.addEventListener("click",function(e){ if(e.target===m){ stopPhotoWait(); m.remove(); } });
+  m.addEventListener("click",function(e){ if(e.target===m) closeSlipSheet(); });
   document.body.appendChild(m);
   var owners=slipPhotoOwners(entry);
   if(!owners.length) return;
@@ -16087,6 +16251,7 @@ function showWithdrawalSlipSheet(entry, subject, model){
     stopPhotoWait();
     photoWaitOver=true;
     hint.textContent="Photos did not load. The slip still prints the readings.";
+    printb.hidden=false;
     printb.disabled=false;
     printb.textContent="Print";
   });

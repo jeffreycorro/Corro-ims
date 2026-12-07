@@ -70,6 +70,25 @@ Anything without that header, or with the wrong secret, is **401**. A portal ses
 
 `dryRun: true` does not write the payrun, the leave, the request, or the PDF, and it does not change status. A payrun dry run and an RFD dry run still render the PDF in memory, so a character the PDF engine cannot draw fails the dry run. The response adds `rendered: true` and, for a payrun or a request, `net`, `cash`, `bdo`, and `other`. `approvedPdfUrl` stays null. For a leave it still fetches the signed scan and Jeffrey's e-signature and stamps them in memory, so a missing file fails the dry run. The call is still audited. A real leave approve returns the stored PDF URL.
 
+## List what waits (`kind: "list"`)
+
+```json
+{ "kind": "list" }
+```
+
+Read-only, same bearer secret. Nothing is written and no audit row is made. Answers:
+
+- `items[]` of kind `payrun`: runs HR has **submitted** (Finalize / Approve waits for Jeffrey). Drafts and approved runs are left out. Each carries `label`, `from`, `to`, `submittedBy`, `submittedAt`, and, from the request HR filed at submit, `rfdNo`, `gross`, `ded`, `net`, `cash`, `bdo`, `other` and `people`.
+- the Approver tab's own queue (`hrApprover.queueItems`): `leave`, `ca`, `contract` and `rfd`, with `no`, `employee`, `detail`, `evaluator`, `when`; a leave adds `reason`, a request adds its money and `payrunId`.
+- `botCanApprove` is false for `ca` and `contract`: this endpoint approves payrun, leave and rfd only.
+- A `pdf` link is passed on only when it opens without the HR sign-in.
+
+## Options for a caller acting for Jeffrey elsewhere (the Corro connector)
+
+- `"requireSubmitted": true` on a payrun refuses a run that is still a draft (409 `not_submitted`), so only HR's submitted runs are approved.
+- A payrun answer (dry run or real) adds `people`, `acknowledged`, `openExceptionCount` and the first 40 `openExceptions` (`name`, `text`, `date`), so the exceptions the approve will acknowledge can be shown first.
+- `"client": "<name>"` (60 characters, plain) is written into the audit row's `detail.client`. The row's `detail.key` is the id of the `hr_bot_secrets` row that matched, so each key's calls can be told apart.
+
 ## What a payrun call does
 
 The same three Payroll Maker actions, in order, for the whole run (not a site filter on one screen):
