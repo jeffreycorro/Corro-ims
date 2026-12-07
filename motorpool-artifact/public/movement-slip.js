@@ -17,8 +17,17 @@
   if (typeof module === "object" && module.exports) module.exports = api;
   if (root) root.MovementSlip = api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  /* Logo, ISO badge and control footer, shared with the VRF (print-brand.js). */
+  function brand() {
+    var lib = typeof globalThis !== "undefined" ? globalThis.PrintBrand : null;
+    if (!lib && typeof require === "function") {
+      try { lib = require("./print-brand.js"); } catch (e) { lib = null; }
+    }
+    return lib;
+  }
   var COMPANY = "CORRO CONST. DEVELOPMENT AND TRADE CORPORATION";
-  var ADDRESS = "15 1st St., La Guardia, Lahug, Cebu City";
+  var ADDRESS = (brand() && brand().ADDRESS_LINE) ||
+    "15 First Street, La Guardia, Lahug, Cebu City, Cebu 6000 \u00b7 (032) 324 1790 \u00b7 0917 323 4915 \u00b7 admin@corcondev.com";
   var BLOCKED = {
     IWS: "Not approved — inventory withdrawal slip cannot print. The slip is available only after this VRF is approved.",
     RS: "Not approved — receiving slip cannot print. The slip is available only after this receipt is approved.",
@@ -285,6 +294,20 @@
     return "<div><div class=\"cap\">" + esc(cap) + "</div><div class=\"line\">" + img + "</div>" +
       "<div class=\"nm\">" + esc(name || " ") + "</div><div class=\"rl\">" + esc(role) + "</div></div>";
   }
+  function headLeft(model) {
+    var b = brand();
+    if (b && b.brandHtml) return b.brandHtml();
+    return "<div><div class=\"vco\">" + esc(model.company || COMPANY) + "</div>" +
+      "<div class=\"vaddr\">" + esc(model.address || ADDRESS) + "</div></div>";
+  }
+  function headBadge() {
+    var b = brand();
+    return b && b.badgeHtml ? b.badgeHtml() : "";
+  }
+  function headControl(key) {
+    var b = brand();
+    return b && b.controlHtml ? b.controlHtml(key) : "";
+  }
   function slipInner(kind, entryOrModel) {
     var model = entryOrModel && entryOrModel.company && entryOrModel.series
       ? entryOrModel
@@ -312,12 +335,11 @@
     var link = model.docLink ? "<div class=\"vfoot\">Document: " + esc(model.docLink) + "</div>" : "";
     return "<div class=\"vrfdoc vslip\">" +
       (model.voided ? "<div class=\"vvoid\">VOID</div>" : "") +
-      "<div class=\"vhead\"><div><div class=\"vco\">" + esc(model.company || COMPANY) + "</div>" +
-      "<div class=\"vaddr\">" + esc(model.address || ADDRESS) + "</div></div>" +
-      "<div><div class=\"vtitle\">" + model.title + "</div>" +
+      "<div class=\"vhead\">" + headLeft(model) +
+      "<div class=\"vright\">" + headBadge() + "<div><div class=\"vtitle\">" + model.title + "</div>" +
       (model.voided ? "<div class=\"vvoidtag\">VOID</div>" : "") +
       "<div class=\"vno\"><small>" + esc(model.numberLabel) + "</small>" + esc(model.slipText) + "</div>" +
-      "<div class=\"vvrf\">" + esc(model.reference && model.reference !== "—" ? model.reference : "") + "</div></div></div>" +
+      "<div class=\"vvrf\">" + esc(model.reference && model.reference !== "—" ? model.reference : "") + "</div></div></div></div>" +
       "<div class=\"vmeta\">" +
       field("Date", model.date) +
       field(model.receiving ? "Supplier" : "Issued to", model.receiving ? model.supplier : (model.issuedTo || "—")) +
@@ -331,6 +353,7 @@
       "<div class=\"vtot\"><span>AMOUNT</span><span>" + esc(model.amountText) + "</span></div>" +
       "<div class=\"vsig\">" + sigs + "</div>" +
       notes + link +
+      headControl(model.series) +
       "<div class=\"vfoot\">Printed from the Corcondev Motorpool portal. " + esc(model.foot) +
       " " + esc(model.slipText) + ". Laid out for A4.</div></div>";
   }

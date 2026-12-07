@@ -1974,6 +1974,7 @@
       + ".pay-rpt-head,.pay-rpt-foot,.pay-rpt-body{position:relative;z-index:1}"
       + ".pay-rpt-head{display:flex;gap:12px;align-items:flex-start;padding-bottom:6px;border-bottom:2px solid #1f3a5f;margin-bottom:8px}"
       + ".pay-rpt-logo{height:36px;width:auto;max-width:150px;object-fit:contain;display:block}"
+      + ".pay-rpt-iso{height:36px;width:auto;flex:0 0 auto;object-fit:contain;display:block}"
       + ".pay-rpt-head-main{flex:1;min-width:0}"
       + ".pay-rpt-title{font-size:16px;font-weight:800;color:#1f3a5f;line-height:1.2}"
       + ".pay-rpt-sub{font-size:10px;margin-top:2px;color:#243044}"
@@ -2014,6 +2015,7 @@
       + ".pay-rpt-paid{font-size:9px;color:#6b7280;margin-top:8px}"
       + ".pay-rpt-foot{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:8px;padding-top:4px;border-top:1px solid #d5dbe3;font-size:9px;color:#6b7280}"
       + ".pay-rpt-foot-ok{color:#1e6b4f;font-weight:800}"
+      + ".pay-rpt-ctl{font-size:7.5px;color:#374151;margin-top:1px;letter-spacing:.02em}"
       + ".pay-rpt-methods{margin-top:10px}"
       + ".pay-rpt-methods h3{margin:0 0 4px;font-size:12px;color:#1f3a5f}"
       + ".pay-rpt-methods table{max-width:320px}"
@@ -2051,17 +2053,37 @@
       + '<div class="pay-rpt-meta">' + esc(meta) + "</div>"
       + "</div>"
       + "<div>" + pill + "</div>"
+      + (run.isoBadge ? '<img class="pay-rpt-iso" src="' + esc(run.isoBadge) + '" alt="ISO 9001:2015 certified, QAS International Cert. PH1504">' : "")
       + "</header>";
+  }
+
+  /* The controlled-form facts for the footer. The page passes them from its
+     form master (R72 weekly, R73 semi-monthly); a caller that does not still
+     prints the right number. */
+  var CONTROL_LINE = "Controlled form \u00b7 Corro Const. Development & Trade Corporation \u00b7 ISO 9001:2015 Cert. PH1504";
+  function reportControl(run) {
+    var c = (run && run.control) || {};
+    var semi = reportKindWord(run) === "semi-monthly";
+    return {
+      no: String(c.no || "").trim() || (semi ? "R73" : "R72"),
+      rev: String(c.rev || "").trim() || "1.0",
+      eff: String(c.eff || "").trim() || "December 7, 2026",
+      line: String(c.line || "").trim() || CONTROL_LINE
+    };
   }
 
   function reportFooter(run, approved, status, when, pageNo, pageCount) {
     var kindWord = reportKindWord(run);
+    var ctl = reportControl(run);
     var left = (approved ? "Approved " : status === "submitted" ? "Submitted " : "Draft ")
       + kindWord + " payroll report · Confidential";
     var mid = approved
       ? '<span class="pay-rpt-foot-ok">APPROVED by Jeffrey James Corro' + (when ? ", " + esc(when.day) : "") + "</span>"
       : "<span></span>";
-    return '<footer class="pay-rpt-foot"><span>' + esc(left) + "</span>" + mid
+    return '<footer class="pay-rpt-foot"><span>' + esc(left)
+      + '<span class="pay-rpt-ctl" data-pay-control="1" style="display:block">Form No. ' + esc(ctl.no)
+      + " \u00b7 Rev. " + esc(ctl.rev) + " \u00b7 Effective " + esc(ctl.eff) + " \u00b7 " + esc(ctl.line) + "</span>"
+      + "</span>" + mid
       + "<span>Page " + pageNo + " of " + pageCount + "</span></footer>";
   }
 
