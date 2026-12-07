@@ -919,6 +919,94 @@ async function approveRfd(body, deps, dryRun) {
   });
 }
 
+async function regenerateRfd(body, deps, dryRun) {
+  const hrDisburse = require("../../public/hr-disburse");
+  const id = String(body.id || "").trim();
+  if (!id || id.length > 80) throw fail(400, "An RFD id, payrun id, or control number is required.", "bad_request");
+  const found = deps.rfd || await findRfd(deps, id);
+  if (!found) throw fail(404, "That request for disbursement was not found.", "not_found");
+  const rec = found.data;
+  if (strStatus(rec) !== "Approved") {
+    throw fail(409, "That request is not approved, so its PDF was not regenerated.", "not_approved");
+  }
+  const store = await rfdStore(deps);
+  store.settings = store.settings || {};
+  let sig = String(rec.signatureStamp || "").trim() || hrApprover.signatureSrc(store);
+  if (!sig) {
+    throw fail(409, "Attach Jeffrey's e-signature in Settings → HR e-signatures (filename jeffrey, corro, ceo, or signatory) before approving.", "missing_signature");
+  }
+  const fetchUploadBytes = makeFetchUploadBytes(deps);
+  try {
+    sig = await signatureDataUrl(sig, fetchUploadBytes);
+  } catch (err) {
+    throw fail(409, (err && err.message) || "Jeffrey's e-signature could not be read.", "missing_signature");
+  }
+  const html = hrDisburse.printHtml(rec, { signature: sig });
+  const render = deps.renderPrintPdf || require("./print-pdf").renderPrintPdf;
+  const bytes = await render(html);
+  if (!bytes || !Buffer.from(bytes).length) throw fail(409, "The disbursement form could not be built.", "not_approved");
+  const sums = moneyTotals(rec);
+  if (dryRun) {
+    return responseBody({
+      item: rec.no || found.id,
+      kind: "rfd-regenerate",
+      newStatus: "Approved",
+      approvedAt: rec.approvedAt || "",
+      approvedPdfUrl: null,
+      dryRun: true,
+      steps: ["render"],
+      already: false,
+      rendered: true,
+      net: sums.net,
+      cash: sums.cash,
+      bdo: sums.bdo,
+      other: sums.other,
+    });
+  }
+  const previous = JSON.parse(JSON.stringify(rec));
+  const objectPath = "bot-approve/rfds/" + safeSegment(rec.no || found.id) + ".pdf";
+  const pdfUrl = await storePdf(deps, objectPath, bytes);
+  const next = Object.assign({}, rec, {
+    approvedPdfPath: objectPath,
+    approvedPdfLink: pdfUrl,
+    signedLink: pdfUrl,
+  });
+  await deps.setDoc("rfds", found.id, next);
+  try {
+    await writeAudit(deps, {
+      itemId: rec.no || found.id,
+      kind: "rfd-regenerate",
+      dryRun: false,
+      ok: true,
+      newStatus: "Approved",
+      action: "regenerate",
+      detail: { id: found.id, steps: ["render"] },
+    });
+  } catch (err) {
+    await deps.setDoc("rfds", found.id, previous);
+    throw err;
+  }
+  return responseBody({
+    item: rec.no || found.id,
+    kind: "rfd-regenerate",
+    newStatus: "Approved",
+    approvedAt: rec.approvedAt || "",
+    approvedPdfUrl: pdfUrl,
+    dryRun: false,
+    steps: ["render"],
+    already: false,
+    rendered: true,
+    net: sums.net,
+    cash: sums.cash,
+    bdo: sums.bdo,
+    other: sums.other,
+  });
+}
+
+function strStatus(rec) {
+  return String((rec && rec.status) || "").trim();
+}
+
 /* ------------------------------------------------------------------
    What waits for Jeffrey (kind "list"), for the Corro connector.
    Payruns HR has submitted (Finalize / Approve is Jeffrey's), and the
@@ -1147,8 +1235,8 @@ async function perform(event, deps) {
   const kind = String(body.kind || "").trim().toLowerCase();
   const dryRun = body.dryRun === true || body.dryRun === "true" || body.dryRun === 1;
   if (kind === "list") return json(200, await listWaiting(deps));
-  if (kind !== "payrun" && kind !== "leave" && kind !== "rfd" && kind !== "doc") {
-    throw fail(400, "kind must be list, payrun, leave, rfd, or doc.", "bad_request");
+  if (kind !== "payrun" && kind !== "leave" && kind !== "rfd" && kind !== "rfd-regenerate" && kind !== "doc") {
+    throw fail(400, "kind must be list, payrun, leave, rfd, rfd-regenerate, or doc.", "bad_request");
   }
   /* which key and which caller, for the audit row (never the secret) */
   const client = String(body.client || "").replace(/[^\w .()@:-]/g, "").slice(0, 60);
@@ -1158,9 +1246,11 @@ async function perform(event, deps) {
       ? await approvePayrun(body, deps, dryRun)
       : kind === "rfd"
         ? await approveRfd(body, deps, dryRun)
-        : kind === "doc"
-          ? await approveDoc(body, deps, dryRun)
-          : await approveLeave(body, deps, dryRun);
+        : kind === "rfd-regenerate"
+          ? await regenerateRfd(body, deps, dryRun)
+          : kind === "doc"
+            ? await approveDoc(body, deps, dryRun)
+            : await approveLeave(body, deps, dryRun);
     if (dryRun) {
       await writeAudit(deps, {
         itemId: result.item,
