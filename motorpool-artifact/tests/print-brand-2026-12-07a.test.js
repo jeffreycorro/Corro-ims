@@ -50,4 +50,20 @@ describe("2026-12-07 a letterhead, ISO badge and form numbers on motorpool forms
     assert.match(html, /\.vrfdoc img\.vlogo\{/);
     assert.match(html, /PrintBrand\.CSS\?"\\n"\+PrintBrand\.CSS:""\);/);
   });
+
+  it("puts the letterhead, badge and certificate line on the monthly VRF report, without a form number", () => {
+    const start = html.indexOf("function vrfReportView(");
+    const body = html.slice(start, html.indexOf("\n}\n", start));
+    assert.match(body, /rb\.brandHtml\(\)/);
+    assert.match(body, /rb\.badgeHtml\(\)/);
+    assert.match(body, /el\("div","rpt-ctlline", rb\.CONTROL_LINE\)/);
+    assert.doesNotMatch(body, /controlHtml\(/);
+    assert.match(html, /\.vrfreport img\.viso\{/);
+  });
+
+  it("prints the signature sample through the VRF print, so it carries R58", () => {
+    const start = html.indexOf("function printSigSample(");
+    const body = html.slice(start, html.indexOf("\n}\n", start));
+    assert.match(body, /return printVrf\(entry,\[\]\);/);
+  });
 });

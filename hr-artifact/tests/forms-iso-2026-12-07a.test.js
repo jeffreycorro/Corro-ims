@@ -142,6 +142,45 @@ describe("2026-12-07a ISO badge and form numbers on every printed form", () => {
     assert.equal(api.decoratePaperHtml(withBadge, {}, null), withBadge);
   });
 
+  it("prints the Role Training Record (R87) from the enrollment on the employee record", () => {
+    const ctx = load();
+    ["pfTitle", "pfBand", "pfRows", "pfNote", "pfSign", "trainingRecordBody", "pfControlLine"].forEach((n) => {
+      vm.runInContext(extractFunction(html, n), ctx);
+    });
+    vm.runInContext('function flipName(n){ return n; }', ctx);
+    ctx.S.settings = { hrHead: "HR Head", hrTitle: "HR Officer" };
+    const e = { id: "e1", name: "Juan Dela Cruz", empNo: "1001", position: "Purchaser", dept: "Purchasing", project: "Office" };
+    const enr = { pgId: "pg", started: "2026-11-02", by: "Rica Santos",
+      done: { 1: { on: "2026-11-03", score: "8/10", pass: true }, 2: { on: "2026-11-10", note: "on the Google Form" } } };
+    const st = { pg: { title: "Purchaser / Procurement", materials: [{ n: "Orientation deck" }] }, finished: 2, total: 3, overdue: 1, complete: false,
+      rows: [{ w: 1, n: "The role", due: "2026-11-02", done: true, on: "2026-11-03", score: "8/10" },
+             { w: 2, n: "Stages", due: "2026-11-09", done: true, on: "2026-11-10" },
+             { w: 3, n: "Canvassing", due: "2026-11-16", done: false, late: true }] };
+    const out = ctx.trainingRecordBody(e, enr, st);
+    assert.match(out, /pf-iso-cert/);
+    assert.match(out, /ROLE TRAINING RECORD/);
+    assert.match(out, /Juan Dela Cruz/);
+    assert.match(out, /Rica Santos/);
+    assert.match(out, /Orientation deck/);
+    assert.match(out, /Passed/);
+    assert.match(out, /on the Google Form/);
+    assert.match(out, /Overdue/);
+    assert.match(out, />Trainee</);
+    assert.match(out, />Trainer \/ Supervisor</);
+    assert.match(out, /R87/);
+    assert.match(out, /ISO 9001:2015 Cert\. PH1504/);
+    assert.match(html, /"data-trprint": el=>\{ const \[id,pg\]=el\.dataset\.trprint\.split\("\|"\); printTrainingRecord\(id,pg\); \}/);
+    assert.equal((html.match(/data-trprint="'\+esc\(/g) || []).length, 3, "training sheet, people list and employee file");
+    assert.match(ctx.pfControlLine(), /Controlled form/);
+  });
+
+  it("puts the letterhead and the certificate line on the overtime tracking printout", () => {
+    const at = html.indexOf('const otPrintBtn=$("#ot-print",v)');
+    const block = html.slice(at, html.indexOf('$("#otp-print")', at));
+    assert.match(block, /pfHead\(\)\+pfTitle\("OVERTIME TRACKING"/);
+    assert.match(block, /body\+=pfControlLine\(\);/);
+  });
+
   it("carries the badge and the form number on the payroll report", () => {
     const ctx = { console, TextEncoder, Intl };
     vm.runInNewContext(sheetSrc, ctx);

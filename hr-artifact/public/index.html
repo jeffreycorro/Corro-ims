@@ -13595,7 +13595,7 @@ function trainingBlock(e){
   let h='<div class="sect-h" style="margin:6px 0 0"><h2 style="font-size:13px">Training</h2>'
    + '<span class="rule"></span><span class="lbl">'+list.length+'</span></div>'
    + '<div class="tw"><table><thead><tr><th>Programme</th><th style="width:110px">Started</th>'
-   + '<th style="width:150px">Progress</th><th style="width:86px">Overdue</th><th style="width:80px"></th>'
+   + '<th style="width:150px">Progress</th><th style="width:86px">Overdue</th><th style="width:150px"></th>'
    + '</tr></thead><tbody>';
   list.forEach(enr=>{
     const st=trainingState(e,enr); if(!st) return;
@@ -13603,7 +13603,8 @@ function trainingBlock(e){
      + '<td class="mono">'+esc(enr.started)+'</td>'
      + '<td>'+meterBar(st.pct)+'<span class="lbl">'+st.finished+' of '+st.total+'</span></td>'
      + '<td class="mono">'+(st.overdue?'<span class="pill crit">'+st.overdue+'</span>':'0')+'</td>'
-     + '<td><button class="btn sm" data-tropen="'+esc(e.id)+'|'+esc(enr.pgId)+'">Open</button></td></tr>';
+     + '<td><div class="row"><button class="btn sm" data-tropen="'+esc(e.id)+'|'+esc(enr.pgId)+'">Open</button>'
+     + '<button class="btn sm" data-trprint="'+esc(e.id)+'|'+esc(enr.pgId)+'">Print</button></div></td></tr>';
   });
   h+='</tbody></table></div>';
   return h;
@@ -14633,6 +14634,10 @@ function formMaster(k){
 }
 function formList(){
   return FORM_MASTER_SEED.map(f=>formMerge(f, (S.forms||{})[f.k]));
+}
+/* The certificate line alone, for printed reports that are not numbered forms. */
+function pfControlLine(){
+  return '<div class="pf-ctl" style="margin-top:8px">'+esc(PF_CONTROL_LINE)+'</div>';
 }
 /* Which controlled form a composed document is printed on. Every template
    used to fall back to "contract" (or to no number at all for the notices), so
@@ -17086,14 +17091,15 @@ function viewTraining(){
     }
     h+='<div class="card"><div class="tw"><table><thead><tr><th>Employee</th><th>Programme</th>'
      + '<th style="width:120px">Started</th><th style="width:150px">Progress</th>'
-     + '<th style="width:96px">Overdue</th><th style="width:130px"></th></tr></thead><tbody>'
+     + '<th style="width:96px">Overdue</th><th style="width:180px"></th></tr></thead><tbody>'
      + enrolled.map(({e,enr,st})=>'<tr><td><b>'+esc(flipName(e.name))+'</b> <span class="mono lbl">'+esc(e.empNo||"")+'</span>'
         + '<div class="lbl" style="text-transform:none;letter-spacing:0;font-family:var(--f-ui);font-size:11px">'+esc(e.position||"")+'</div></td>'
         + '<td>'+esc(st.pg.title)+'</td>'
         + '<td class="mono">'+esc(enr.started)+'</td>'
         + '<td>'+meterBar(st.pct)+'<span class="lbl">'+st.finished+' of '+st.total+'</span></td>'
         + '<td class="mono">'+(st.overdue?'<span class="pill crit">'+st.overdue+'</span>':'0')+'</td>'
-        + '<td><button class="btn sm pri" data-tropen="'+esc(e.id)+'|'+esc(enr.pgId)+'">Open</button></td></tr>').join("")
+        + '<td><div class="row"><button class="btn sm pri" data-tropen="'+esc(e.id)+'|'+esc(enr.pgId)+'">Open</button>'
+        + '<button class="btn sm" data-trprint="'+esc(e.id)+'|'+esc(enr.pgId)+'">Print</button></div></td></tr>').join("")
      + '</tbody></table></div></div>';
     return h;
   }
@@ -17170,8 +17176,71 @@ function trainingSheet(empId, pgId){
           + '</div></div>' : "")
       + '</div>',
     foot:'<button class="btn danger" data-trdrop="'+esc(empId)+'|'+esc(pgId)+'">Take them off</button>'
+      + '<button class="btn" data-trprint="'+esc(empId)+'|'+esc(pgId)+'">Print record (R87)</button>'
       + '<button class="btn pri" id="tr-close">Close</button>'});
   $("#tr-close").onclick=()=>{ closeModal(); render(); };
+}
+/* R87 Role Training Record: the enrollment as the portal keeps it on the
+   employee record — programme, start date, supervisor, and each week's paper
+   with its due date, the date it was recorded, the score and the note. The
+   trainee and the trainer sign on paper; HR's line takes the Settings
+   signature the way the other forms' "Noted by" does. */
+function trainingRecordBody(e, enr, st){
+  const wkResult=r=>{
+    if(r.done){
+      const d=(enr.done||{})[r.w]||{};
+      if(d.pass===true) return "Passed";
+      if(d.pass===false) return "Below passing mark";
+      return "Recorded";
+    }
+    return r.late ? "Overdue" : "Not yet";
+  };
+  const rows=st.rows.map(r=>{
+    const d=(enr.done||{})[r.w]||{};
+    return '<tr><td class="c">'+esc(r.w)+'</td><td>'+esc(r.n||"")+'</td>'
+      + '<td class="c">'+esc(r.due?longDate(r.due):"")+'</td>'
+      + '<td class="c">'+esc(r.done&&r.on?longDate(r.on):"")+'</td>'
+      + '<td class="c">'+esc(r.score||"")+'</td>'
+      + '<td>'+esc(wkResult(r))+(d.note?'<small style="display:block">'+esc(d.note)+'</small>':"")+'</td></tr>';
+  }).join("");
+  const st8=S.settings||{};
+  return pfHead()
+   + pfTitle("ROLE TRAINING RECORD", st.pg.title||"")
+   + pfBand("TRAINEE")
+   + pfRows([["Name of Employee",flipName(e.name||"")],["Employee No.",e.empNo||""],
+             ["Position",e.position||""],["Department",e.dept||""],["Project / Site",e.project||""]])
+   + pfBand("PROGRAMME")
+   + pfRows([["Programme",st.pg.title||""],["Started",enr.started?longDate(enr.started):""],
+             ["Supervisor / Trainer",enr.by||""],
+             ["Progress",st.finished+" of "+st.total+" weeks recorded"+(st.overdue?" · "+st.overdue+" overdue":"")
+               +(st.complete?" · COMPLETED":"")],
+             ["Orientation material",(st.pg.materials||[]).map(m=>m.n).join(" · ")]])
+   + (st.total
+      ? pfBand("WEEKLY PAPERS")
+        + '<table class="pf-t reg"><tr><td class="hd" style="width:7%">Week</td><td class="hd">Paper / topic</td>'
+        + '<td class="hd" style="width:15%">Due</td><td class="hd" style="width:15%">Recorded</td>'
+        + '<td class="hd" style="width:10%">Score</td><td class="hd" style="width:19%">Result</td></tr>'
+        + rows + '</table>'
+      : pfNote("This programme has orientation material but no weekly papers."))
+   + pfSign([{who:"Trainee", name:flipName(e.name||""), role:"Employee signature over printed name"},
+             {who:"Trainer / Supervisor", name:enr.by||"", role:"Signature over printed name", missing:"name not recorded"},
+             {who:"Noted by", name:st8.hrHead||"", role:st8.hrTitle||"HR Officer"}])
+   + pfISO("training");
+}
+function printTrainingRecord(empId, pgId){
+  const e=S.employees[empId]; if(!e) return;
+  const enr=enrolmentOf(e,pgId); if(!enr) return;
+  const st=trainingState(e,enr); if(!st) return;
+  if(blockCompanyPrint(["dept"])) return;
+  const body=trainingRecordBody(e, enr, st);
+  const no="Training record — "+flipName(e.name||"")+" — "+(st.pg.title||"");
+  openModal({ title:no, wide:true, body:pfWrap(body),
+    foot:'<button class="btn" id="trp-back">Back</button>'
+      + '<button class="btn" id="trp-pdf"><svg><use href="#i-dl"/></svg> Save as PDF</button>'
+      + '<button class="btn pri" id="trp-print">Print</button>'});
+  $("#trp-back").onclick=()=>trainingSheet(empId,pgId);
+  $("#trp-print").onclick=()=>printDoc(no, body);
+  $("#trp-pdf").onclick=()=>savePDF((e.empNo||"")+"-TRAINING-"+pgId, body);
 }
 function enrolEditor(presetEmp){
   const pgOpts=PROGRAMMES.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.title)
@@ -27246,6 +27315,7 @@ const DOC_ACTIONS = {
     pickSigned(coll, el.dataset.signedid);
   },
   "data-tropen": el=>{ const [id,pg]=el.dataset.tropen.split("|"); trainingSheet(id,pg); },
+  "data-trprint": el=>{ const [id,pg]=el.dataset.trprint.split("|"); printTrainingRecord(id,pg); },
   "data-trdone": el=>{ const [id,pg,w]=el.dataset.trdone.split("|"); recordWeek(id,pg,+w); },
   "data-trundo": async el=>{
     const [id,pg,w]=el.dataset.trundo.split("|");
@@ -27437,7 +27507,10 @@ function wire(){
     const ui=S.ui||{};
     const week=weekStart(ui.otFrom||TODAY);
     const report=otTrack({from:ui.otFrom||week, to:ui.otTo||addDays(week,6), site:ui.otSite||"", empId:ui.otEmp||"", mode:ui.otMode||"week"});
-    let body='<h1 style="font-size:16px">Overtime tracking</h1><p>'+esc((report.from||"")+" to "+(report.to||""))
+    /* A report, not a controlled form: letterhead with the ISO badge and the
+       certificate line, no form number. */
+    let body=pfHead()+pfTitle("OVERTIME TRACKING", (report.from||"")+" to "+(report.to||""))
+      +'<p>'+esc((report.from||"")+" to "+(report.to||""))
       +' · '+report.requests+' OT request'+(report.requests===1?"":"s")+'</p>';
     (report.buckets||[]).forEach(b=>{
       body+='<h2 style="font-size:13px">'+esc(b.label)+'</h2><p>Approved '+esc(num(b.approvedHours,1))
@@ -27453,6 +27526,7 @@ function wire(){
       body+='</table>';
       body+=otBySitePrint(b, otBySiteDates(b, report));
     });
+    body+=pfControlLine();
     openModal({ title:"Overtime tracking", wide:true, body:pfWrap(body,{land:true}),
       foot:'<button class="btn" id="otp-back">Back</button><button class="btn pri" id="otp-print">Print</button>'});
     $("#otp-back").onclick=closeModal;
