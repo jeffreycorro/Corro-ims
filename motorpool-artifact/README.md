@@ -312,7 +312,7 @@ motorpool-artifact/
   public/pwa.css
   public/print-brand.js     ← logo, ISO 9001:2015 badge (QAS Cert. PH1504), form numbers and control footer for
                                every printed form: VRF R58, fuel withdrawal slip R59, inventory withdrawal R94,
-                               receiving R95, fuel receiving R96 (Rev. 1.0, effective 07 Dec 2026; build 2026-12-07 a)
+                               receiving R95, fuel receiving R96 (Rev. 1.0, effective 07 Dec 2026; build 2026-12-07 c)
   public/motorpool-tts.js    ← ElevenLabs readback; Stop talking cuts playback (loaded by the shim)
   public/motorpool-ask-voice.js ← hold-to-talk STT (loaded by the shim)
   public/motorpool-ask-attach.js ← Ask photo/file attach (loaded by the shim)

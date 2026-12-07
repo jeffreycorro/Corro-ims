@@ -175,6 +175,9 @@ function responseBody(extra) {
     already: !!extra.already,
   };
   if (extra.rendered) body.rendered = true;
+  ["people", "acknowledged", "openExceptionCount", "openExceptions"].forEach(function (key) {
+    if (extra[key] != null) body[key] = extra[key];
+  });
   ["net", "cash", "bdo", "other"].forEach(function (key) {
     if (extra[key] != null && extra[key] !== "") body[key] = extra[key];
   });
@@ -230,13 +233,13 @@ function migrationHint() {
   return "Apply hr-artifact/supabase/migrations/20261128000001_hr_bot_approve.sql in the Supabase SQL editor, then insert only the SHA-256 hash of the bearer secret. This deploy does not apply that migration.";
 }
 
-async function secretHashes(deps) {
+async function secretRows(deps) {
   let rows;
   try {
     rows = await deps.rest({
       method: "GET",
       path: "/rest/v1/hr_bot_secrets",
-      query: "select=secret_sha256",
+      query: "select=id,secret_sha256",
     });
   } catch (err) {
     const missing = /hr_bot_secrets|does not exist|schema cache|PGRST/i.test(String(err && err.message));
@@ -245,22 +248,29 @@ async function secretHashes(deps) {
     }
     throw err;
   }
-  const hashes = (Array.isArray(rows) ? rows : [])
-    .map(function (row) { return String(row && row.secret_sha256 || "").trim().toLowerCase(); })
-    .filter(Boolean);
-  if (!hashes.length) {
+  const keys = (Array.isArray(rows) ? rows : [])
+    .map(function (row) {
+      return { id: String(row && row.id || ""), hash: String(row && row.secret_sha256 || "").trim().toLowerCase() };
+    })
+    .filter(function (row) { return row.hash; });
+  if (!keys.length) {
     throw fail(503, "No bot secret is stored yet. " + migrationHint(), "not_provisioned");
   }
-  return hashes;
+  return keys;
 }
 
 async function authorize(event, deps) {
   const token = bearer(event);
   if (!token) throw fail(401, "Unauthorized.", "unauthorized");
-  const hashes = await secretHashes(deps);
+  const keys = await secretRows(deps);
   const digest = sha256(token);
-  const ok = hashes.some(function (stored) { return sameHash(digest, stored); });
-  if (!ok) throw fail(401, "Unauthorized.", "unauthorized");
+  /* every row is compared; the id of the matching row goes into the audit */
+  let keyId = null;
+  keys.forEach(function (row) {
+    if (sameHash(digest, row.hash) && keyId === null) keyId = row.id;
+  });
+  if (keyId === null) throw fail(401, "Unauthorized.", "unauthorized");
+  return keyId;
 }
 
 async function writeAudit(deps, row) {
@@ -279,7 +289,7 @@ async function writeAudit(deps, row) {
         dry_run: !!row.dryRun,
         ok: !!row.ok,
         new_status: row.newStatus || "",
-        detail: row.detail || {},
+        detail: Object.assign({}, row.detail || {}, deps.auditExtra || {}),
       },
     });
   } catch (err) {
@@ -384,6 +394,17 @@ async function approvePayrun(body, deps, dryRun) {
       already: true,
     });
   }
+  if (body.requireSubmitted === true && current === "draft") {
+    throw fail(409, "HR has not submitted this payroll yet. It is still a draft in Payroll Maker.", "not_submitted");
+  }
+  const openNow = engine.hrPaySheet.openExceptions(lines, (saved && saved.exceptionsAck) || {}) || [];
+  const exceptionInfo = {
+    people: lines.length,
+    openExceptionCount: openNow.length,
+    openExceptions: openNow.slice(0, 40).map(function (ex) {
+      return { name: ex.name || ex.empId || "", text: ex.text || "", date: ex.date || "" };
+    }),
+  };
   const summary = hrBotApprove.projectSummary(lines, {
     settings: store.settings || {},
     extraProjects: projectNames(store.projects),
@@ -456,7 +477,7 @@ async function approvePayrun(body, deps, dryRun) {
       throw err;
     }
   }
-  return responseBody({
+  return responseBody(Object.assign({
     item: id,
     kind: "payrun",
     newStatus: "approved",
@@ -466,11 +487,12 @@ async function approvePayrun(body, deps, dryRun) {
     steps: result.steps,
     already: false,
     rendered: true,
+    acknowledged: result.acknowledged || 0,
     net: sums.net,
     cash: sums.cash,
     bdo: sums.bdo,
     other: sums.other,
-  });
+  }, exceptionInfo));
 }
 
 async function leaveStore(deps, rec) {
@@ -897,6 +919,196 @@ async function approveRfd(body, deps, dryRun) {
   });
 }
 
+async function regenerateRfd(body, deps, dryRun) {
+  const hrDisburse = require("../../public/hr-disburse");
+  const id = String(body.id || "").trim();
+  if (!id || id.length > 80) throw fail(400, "An RFD id, payrun id, or control number is required.", "bad_request");
+  const found = deps.rfd || await findRfd(deps, id);
+  if (!found) throw fail(404, "That request for disbursement was not found.", "not_found");
+  const rec = found.data;
+  if (strStatus(rec) !== "Approved") {
+    throw fail(409, "That request is not approved, so its PDF was not regenerated.", "not_approved");
+  }
+  const store = await rfdStore(deps);
+  store.settings = store.settings || {};
+  let sig = String(rec.signatureStamp || "").trim() || hrApprover.signatureSrc(store);
+  if (!sig) {
+    throw fail(409, "Attach Jeffrey's e-signature in Settings → HR e-signatures (filename jeffrey, corro, ceo, or signatory) before approving.", "missing_signature");
+  }
+  const fetchUploadBytes = makeFetchUploadBytes(deps);
+  try {
+    sig = await signatureDataUrl(sig, fetchUploadBytes);
+  } catch (err) {
+    throw fail(409, (err && err.message) || "Jeffrey's e-signature could not be read.", "missing_signature");
+  }
+  const html = hrDisburse.printHtml(rec, { signature: sig });
+  const render = deps.renderPrintPdf || require("./print-pdf").renderPrintPdf;
+  const bytes = await render(html);
+  if (!bytes || !Buffer.from(bytes).length) throw fail(409, "The disbursement form could not be built.", "not_approved");
+  const sums = moneyTotals(rec);
+  if (dryRun) {
+    return responseBody({
+      item: rec.no || found.id,
+      kind: "rfd-regenerate",
+      newStatus: "Approved",
+      approvedAt: rec.approvedAt || "",
+      approvedPdfUrl: null,
+      dryRun: true,
+      steps: ["render"],
+      already: false,
+      rendered: true,
+      net: sums.net,
+      cash: sums.cash,
+      bdo: sums.bdo,
+      other: sums.other,
+    });
+  }
+  const previous = JSON.parse(JSON.stringify(rec));
+  const objectPath = "bot-approve/rfds/" + safeSegment(rec.no || found.id) + ".pdf";
+  const pdfUrl = await storePdf(deps, objectPath, bytes);
+  const next = Object.assign({}, rec, {
+    approvedPdfPath: objectPath,
+    approvedPdfLink: pdfUrl,
+    signedLink: pdfUrl,
+  });
+  await deps.setDoc("rfds", found.id, next);
+  try {
+    await writeAudit(deps, {
+      itemId: rec.no || found.id,
+      kind: "rfd-regenerate",
+      dryRun: false,
+      ok: true,
+      newStatus: "Approved",
+      action: "regenerate",
+      detail: { id: found.id, steps: ["render"] },
+    });
+  } catch (err) {
+    await deps.setDoc("rfds", found.id, previous);
+    throw err;
+  }
+  return responseBody({
+    item: rec.no || found.id,
+    kind: "rfd-regenerate",
+    newStatus: "Approved",
+    approvedAt: rec.approvedAt || "",
+    approvedPdfUrl: pdfUrl,
+    dryRun: false,
+    steps: ["render"],
+    already: false,
+    rendered: true,
+    net: sums.net,
+    cash: sums.cash,
+    bdo: sums.bdo,
+    other: sums.other,
+  });
+}
+
+function strStatus(rec) {
+  return String((rec && rec.status) || "").trim();
+}
+
+/* ------------------------------------------------------------------
+   What waits for Jeffrey (kind "list"), for the Corro connector.
+   Payruns HR has submitted (Finalize / Approve is Jeffrey's), and the
+   Approver tab's own queue: leaves, cash advances, contracts and requests
+   for disbursement. Read-only; nothing is written and nothing is audited.
+   This bot approves payrun, leave and rfd only: a cash advance or a
+   contract is listed with botCanApprove false.
+   ------------------------------------------------------------------ */
+const PAYRUN_HEADS = "id,status:data->>status,kind:data->>kind,from:data->>from,to:data->>to," +
+  "submittedBy:data->>submittedBy,submittedAt:data->>submittedAt,rfdNo:data->>rfdNo";
+
+/* payRunStatusOf (hr-project-pay.js) without loading the payroll engine */
+function payrunSubmitted(status) {
+  const s = String(status || "").trim().toLowerCase();
+  return s === "submitted" || s === "submitted for approval";
+}
+
+function payLabel(kind, from, to) {
+  const name = kind === "semi" ? "Semi-monthly" : kind === "weekly" ? "Weekly" : String(kind || "");
+  return (name + " payroll " + [from, to].filter(Boolean).join(" to ")).trim();
+}
+
+function moneyOf(rec) {
+  const out = {};
+  if (!rec) return out;
+  ["gross", "ded", "net", "cash", "bdo", "other"].forEach(function (key) {
+    if (rec[key] != null && rec[key] !== "" && isFinite(Number(rec[key]))) out[key] = Number(rec[key]);
+  });
+  if (Array.isArray(rec.payees)) out.people = rec.payees.length;
+  return out;
+}
+
+/* a link the phone can open; the files function and data URLs need the HR sign-in */
+function openableLink(url) {
+  const u = String(url || "").trim();
+  return /^https:\/\//i.test(u) && u.indexOf("/.netlify/functions/files") < 0 ? u : "";
+}
+
+async function listWaiting(deps) {
+  const settingsRow = await deps.getDoc("meta", "settings");
+  const settings = (settingsRow && settingsRow.data) || {};
+  const [employees, leaves, advances, rfds, docreg, heads] = await Promise.all([
+    loadMap(deps, "employees"),
+    loadMap(deps, "leaves"),
+    loadMap(deps, "advances"),
+    loadMap(deps, "rfds"),
+    loadMap(deps, "docreg"),
+    deps.rest({
+      method: "GET",
+      path: "/rest/v1/docs",
+      query: "collection=eq.payruns&select=" + PAYRUN_HEADS + "&order=id.asc",
+    }),
+  ]);
+  const items = [];
+  (Array.isArray(heads) ? heads : []).forEach(function (h) {
+    if (!h || !h.id || !payrunSubmitted(h.status)) return;
+    const rfd = rfds[h.id] || null;
+    items.push(Object.assign({
+      kind: "payrun",
+      id: h.id,
+      label: payLabel(h.kind, h.from, h.to),
+      payKind: h.kind || "",
+      from: h.from || "",
+      to: h.to || "",
+      status: "Submitted",
+      submittedBy: h.submittedBy || "",
+      submittedAt: h.submittedAt || "",
+      rfdNo: (rfd && rfd.no) || h.rfdNo || "",
+      when: h.submittedAt || h.from || "",
+      botCanApprove: true,
+    }, moneyOf(rfd)));
+  });
+  const S = { employees: employees, leaves: leaves, advances: advances, rfds: rfds, docreg: docreg, settings: settings, ui: {} };
+  hrApprover.queueItems(S).forEach(function (row) {
+    const item = {
+      kind: row.kind,
+      id: row.id,
+      no: row.no || "",
+      employee: row.employee || "",
+      detail: row.detail || "",
+      evaluator: row.evaluator || "",
+      when: row.when || "",
+      botCanApprove: row.kind === "leave" || row.kind === "rfd",
+    };
+    if (row.kind === "rfd") {
+      const r = rfds[row.id] || {};
+      Object.assign(item, { label: "Request for Disbursement " + (r.no || "") + " · " + payLabel(r.payKind, r.from, r.to), payrunId: r.payrunId || r.id || "" }, moneyOf(r));
+    }
+    if (row.kind === "leave") {
+      const l = leaves[row.id] || {};
+      if (l.reason) item.reason = String(l.reason).slice(0, 300);
+    }
+    const link = openableLink(row.pdf);
+    if (link) item.pdf = link;
+    if (!item.botCanApprove) item.note = "Approve this one in the HR portal, Approver tab.";
+    items.push(item);
+  });
+  const counts = {};
+  items.forEach(function (it) { counts[it.kind] = (counts[it.kind] || 0) + 1; });
+  return { kind: "list", at: formatManilaIso(), counts: counts, items: items };
+}
+
 function parseBody(event) {
   if (!event || event.body == null || event.body === "") return {};
   try {
@@ -913,19 +1125,25 @@ function parseBody(event) {
 
 async function perform(event, deps) {
   checkLimit(event);
-  await authorize(event, deps);
+  const keyId = await authorize(event, deps);
   const body = parseBody(event);
   const kind = String(body.kind || "").trim().toLowerCase();
   const dryRun = body.dryRun === true || body.dryRun === "true" || body.dryRun === 1;
-  if (kind !== "payrun" && kind !== "leave" && kind !== "rfd") {
-    throw fail(400, "kind must be payrun, leave, or rfd.", "bad_request");
+  if (kind === "list") return json(200, await listWaiting(deps));
+  if (kind !== "payrun" && kind !== "leave" && kind !== "rfd" && kind !== "rfd-regenerate") {
+    throw fail(400, "kind must be list, payrun, leave, rfd, or rfd-regenerate.", "bad_request");
   }
+  /* which key and which caller, for the audit row (never the secret) */
+  const client = String(body.client || "").replace(/[^\w .()@:-]/g, "").slice(0, 60);
+  deps = Object.assign({}, deps, { auditExtra: Object.assign(keyId ? { key: keyId } : {}, client ? { client: client } : {}) });
   try {
     const result = kind === "payrun"
       ? await approvePayrun(body, deps, dryRun)
       : kind === "rfd"
         ? await approveRfd(body, deps, dryRun)
-        : await approveLeave(body, deps, dryRun);
+        : kind === "rfd-regenerate"
+          ? await regenerateRfd(body, deps, dryRun)
+          : await approveLeave(body, deps, dryRun);
     if (dryRun) {
       await writeAudit(deps, {
         itemId: result.item,

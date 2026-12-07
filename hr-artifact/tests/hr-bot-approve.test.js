@@ -791,6 +791,123 @@ describe("request for disbursement approval", function () {
   });
 });
 
+describe("HR bot list and connector guards (2026-12-07)", function () {
+  function listHarness(extra) {
+    const audits = [];
+    const writes = [];
+    const collections = {
+      employees: [{ id: "e1", data: { name: "Santos, Ben" } }, { id: "e2", data: { name: "Cruz, Ana" } }],
+      leaves: [
+        { id: "L1", data: { no: "LRF2026-0207", empId: "e2", type: "Sick", from: "2026-12-01", to: "2026-12-02", days: 2, status: "For approval", reason: "Fever", evaluatedBy: "HR", signedLink: "/.netlify/functions/files?path=x.pdf" } },
+        { id: "L2", data: { no: "LRF2026-0208", empId: "e1", status: "Approved", pdfIncludesSignature: true } },
+      ],
+      advances: [{ id: "A1", data: { no: "CA2026-0050", empId: "e1", amount: 1000, status: "For approval" } }],
+      rfds: [
+        { id: "weekly|2026-11-26", data: { no: "RFD2026-014", payrunId: "weekly|2026-11-26", payKind: "weekly", from: "2026-11-26", to: "2026-12-02", status: "Draft", gross: 1200, ded: 200, net: 1000, cash: 400, bdo: 600, other: 0, payees: [{}, {}] } },
+        { id: "semi|2026-11-13", data: { no: "RFD2026-013", payrunId: "semi|2026-11-13", payKind: "semi", from: "2026-11-13", to: "2026-11-27", status: "For approval", net: 5000, cash: 0, bdo: 5000, other: 0, payees: [{}] } },
+      ],
+      docreg: [],
+    };
+    const heads = [
+      { id: "weekly|2026-11-19", status: "approved", kind: "weekly", from: "2026-11-19", to: "2026-11-25" },
+      { id: "weekly|2026-11-26", status: "submitted", kind: "weekly", from: "2026-11-26", to: "2026-12-02", submittedBy: "hr@corcondev.com", submittedAt: "2026-12-03 10:00" },
+      { id: "weekly|2026-12-03", status: "", kind: "weekly", from: "2026-12-03", to: "2026-12-09" },
+    ];
+    const queries = [];
+    const handler = createHandler(Object.assign({
+      rest: async function (req) {
+        if (String(req.path).indexOf("hr_bot_secrets") >= 0) return [{ id: "hr-bot-connector", secret_sha256: HASH }];
+        if (String(req.path).indexOf("hr_bot_audit") >= 0) { audits.push(req.body); return null; }
+        if (String(req.path) === "/rest/v1/docs") { queries.push(req.query); return heads; }
+        return [];
+      },
+      getDoc: async function (coll, id) { return coll === "meta" && id === "settings" ? { id: "settings", data: {} } : null; },
+      setDoc: async function (collection, id, data) { writes.push({ collection, id, data }); return { id, data }; },
+      deleteDoc: async function () {},
+      listCollection: async function (name) { return collections[name] || []; },
+      drive: false,
+    }, extra || {}));
+    return { handler, audits, writes, queries };
+  }
+
+  it("lists what waits for Jeffrey and writes nothing", async function () {
+    const { handler, audits, writes, queries } = listHarness();
+    const res = await handler(post({ kind: "list" }, SECRET));
+    assert.equal(res.statusCode, 200, res.body);
+    const body = JSON.parse(res.body);
+    assert.equal(body.kind, "list");
+    assert.deepEqual(body.counts, { payrun: 1, leave: 1, ca: 1, rfd: 1 });
+    const pay = body.items.find(function (i) { return i.kind === "payrun"; });
+    assert.equal(pay.id, "weekly|2026-11-26", "only the submitted run; approved and draft runs stay out");
+    assert.equal(pay.label, "Weekly payroll 2026-11-26 to 2026-12-02");
+    assert.equal(pay.rfdNo, "RFD2026-014");
+    assert.equal(pay.net, 1000);
+    assert.equal(pay.people, 2);
+    assert.equal(pay.botCanApprove, true);
+    const leave = body.items.find(function (i) { return i.kind === "leave"; });
+    assert.equal(leave.no, "LRF2026-0207");
+    assert.equal(leave.employee, "Cruz, Ana");
+    assert.equal(leave.reason, "Fever");
+    assert.equal(leave.pdf, undefined, "a link that needs the HR sign-in is not passed on");
+    const rfd = body.items.find(function (i) { return i.kind === "rfd"; });
+    assert.equal(rfd.no, "RFD2026-013");
+    assert.equal(rfd.net, 5000);
+    assert.equal(rfd.payrunId, "semi|2026-11-13");
+    const ca = body.items.find(function (i) { return i.kind === "ca"; });
+    assert.equal(ca.botCanApprove, false);
+    assert.match(ca.note, /HR portal/);
+    assert.equal(writes.length, 0);
+    assert.equal(audits.length, 0);
+    assert.match(queries[0], /collection=eq\.payruns/);
+    assert.doesNotMatch(queries[0], /select=[^&]*\bdata\b(?!->)/, "only the head fields of each run are read");
+  });
+
+  it("still needs the bearer secret to list", async function () {
+    const { handler } = listHarness();
+    const res = await handler(post({ kind: "list" }, "not-the-secret"));
+    assert.equal(res.statusCode, 401);
+  });
+
+  it("refuses a draft payrun when requireSubmitted is set", async function () {
+    const { handler, writes, uploads } = harness();
+    const res = await handler(post({ kind: "payrun", id: "weekly|2026-11-19", requireSubmitted: true }, SECRET));
+    assert.equal(res.statusCode, 409, res.body);
+    assert.match(JSON.parse(res.body).error, /not submitted/);
+    assert.equal(writes.length, 0);
+    assert.equal(uploads.length, 0);
+  });
+
+  it("a payrun dry run names the exceptions it would acknowledge", async function () {
+    const { handler, writes } = harness();
+    const res = await handler(post({ kind: "payrun", id: "weekly|2026-11-19", dryRun: true }, SECRET));
+    assert.equal(res.statusCode, 200, res.body);
+    const body = JSON.parse(res.body);
+    assert.equal(body.people, 1);
+    assert.equal(body.acknowledged, 1);
+    assert.equal(body.openExceptionCount, 1);
+    assert.equal(body.openExceptions[0].name, "Santos, Ben");
+    assert.match(body.openExceptions[0].text, /No daily manpower record/);
+    assert.equal(writes.length, 0);
+  });
+
+  it("the audit row names the key and the caller, never the secret", async function () {
+    const { handler, audits } = harness({
+      rest: async function (req) {
+        if (String(req.path).indexOf("hr_bot_secrets") >= 0) {
+          return [{ id: "hr-bot", secret_sha256: sha256("another-secret") }, { id: "hr-bot-connector", secret_sha256: HASH }];
+        }
+        if (String(req.path).indexOf("hr_bot_audit") >= 0) { audits.push(req.body); return null; }
+        return [];
+      },
+    });
+    const res = await handler(post({ kind: "payrun", id: "weekly|2026-11-19", dryRun: true, client: "Corro connector (via Claude)<script>" }, SECRET));
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal(audits[0].detail.key, "hr-bot-connector");
+    assert.equal(audits[0].detail.client, "Corro connector (via Claude)script");
+    assert.ok(JSON.stringify(audits).indexOf(SECRET) < 0);
+  });
+});
+
 describe("build stamp", function () {
   it("is build 2026-12-02a", function () {
     const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");

@@ -101,8 +101,8 @@ function apply(api, row, spec) {
 }
 
 describe("edit item and part category before approval", () => {
-  it("is build 2026-12-07 a", () => {
-    assert.match(html, /var BUILD = "2026-12-07 a"/);
+  it("is build 2026-12-07 c", () => {
+    assert.match(html, /var BUILD = "2026-12-07 c"/);
   });
 
   it("offers Edit item while a VRF is still for approval and locks it after", () => {
