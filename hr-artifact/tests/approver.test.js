@@ -278,6 +278,8 @@ describe("Jeffrey signature stamp", () => {
     const done = appr.approveRecord(waiting, {
       kind: "contract",
       signature: SIG,
+      adminSignature: "data:image/png;base64,MARIAN",
+      adminBy: "Marian U. Corro",
       by: "Jeffrey James M. Corro",
       at: "2026-09-22T16:00:00",
       on: "2026-09-22",
@@ -471,7 +473,7 @@ describe("approver tab wiring", () => {
     const shim = fs.readFileSync(path.join(__dirname, "../public/claude-shim.js"), "utf8");
     const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
     assert.match(shim, /hr-approver\.js/);
-    assert.match(html, /const BUILD = "2026-12-07a"/);
+    assert.match(html, /const BUILD = "2026-12-08a"/);
     const view = appr.approverHtml(
       {},
       {
@@ -628,7 +630,7 @@ describe("Leave and Cash Advance e-signatures", () => {
     assert.match(approverSrc, /function approveRecord/);
     assert.match(approverSrc, /pdfIncludesSignature = true/);
     assert.match(approverSrc, /signatureStamp = sig/);
-    assert.match(html, /const BUILD = "2026-12-07a"/);
+    assert.match(html, /const BUILD = "2026-12-08a"/);
     assert.match(html, /function leaveCaPrintBlocked/);
     assert.match(html, /leaveCaSig\("dept"\)/);
     assert.match(html, /leaveCaSig\("evaluated"\)/);
@@ -782,6 +784,8 @@ describe("Approve stamps the uploaded signed file", () => {
       title: "jeffrey.jpg",
       slot: "signatory",
     };
+    /* 2026-12-08a: approving a contract also puts Marian's specimen on it */
+    st.hrSigs.admin = { data: "data:image/png;base64,MARIAN", name: "Marian U. Corro", title: "marian corro.png", slot: "admin" };
     return st;
   }
 

@@ -66,7 +66,11 @@ Anything without that header, or with the wrong secret, is **401**. A portal ses
 { "kind": "rfd", "id": "RFD2026-001", "dryRun": false }
 ```
 
-`kind` is `payrun`, `leave`, `rfd`, or `rfd-regenerate`. A payrun id is `weekly|YYYY-MM-DD` or `semi|YYYY-MM-DD` (the saved run id). Both weekly and semi-monthly use that same payrun call. A leave id is the LRF number or the document id. An RFD id is the payrun id (one request per run) or the control number (`RFD2026-001`). `rfd-regenerate` uses that same id. It re-renders the PDF of a request that is already Approved and replaces the stored file. It does not change the status, the amounts, the approver, or the approval time. A request that is not Approved is refused. `dryRun: true` renders in memory and does not store the file.
+```json
+{ "kind": "doc", "id": "COE2026 - 05", "dryRun": true }
+```
+
+`kind` is `payrun`, `leave`, `rfd`, `rfd-regenerate`, or `doc`. A payrun id is `weekly|YYYY-MM-DD` or `semi|YYYY-MM-DD` (the saved run id). Both weekly and semi-monthly use that same payrun call. A leave id is the LRF number or the document id. An RFD id is the payrun id (one request per run) or the control number (`RFD2026-001`). `rfd-regenerate` uses that same id. It re-renders the PDF of a request that is already Approved and replaces the stored file. It does not change the status, the amounts, the approver, or the approval time. A request that is not Approved is refused. `dryRun: true` renders in memory and does not store the file.
 
 `dryRun: true` does not write the payrun, the leave, the request, or the PDF, and it does not change status. A payrun dry run and an RFD dry run still render the PDF in memory, so a character the PDF engine cannot draw fails the dry run. The response adds `rendered: true` and, for a payrun or a request, `net`, `cash`, `bdo`, and `other`. `approvedPdfUrl` stays null. For a leave it still fetches the signed scan and Jeffrey's e-signature and stamps them in memory, so a missing file fails the dry run. The call is still audited. A real leave approve returns the stored PDF URL.
 
@@ -79,8 +83,8 @@ Anything without that header, or with the wrong secret, is **401**. A portal ses
 Read-only, same bearer secret. Nothing is written and no audit row is made. Answers:
 
 - `items[]` of kind `payrun`: runs HR has **submitted** (Finalize / Approve waits for Jeffrey). Drafts and approved runs are left out. Each carries `label`, `from`, `to`, `submittedBy`, `submittedAt`, and, from the request HR filed at submit, `rfdNo`, `gross`, `ded`, `net`, `cash`, `bdo`, `other` and `people`.
-- the Approver tab's own queue (`hrApprover.queueItems`): `leave`, `ca`, `contract` and `rfd`, with `no`, `employee`, `detail`, `evaluator`, `when`; a leave adds `reason`, a request adds its money and `payrunId`.
-- `botCanApprove` is false for `ca` and `contract`: this endpoint approves payrun, leave and rfd only.
+- the Approver tab's own queue (`hrApprover.queueItems`): `leave`, `ca`, `contract`, `doc` and `rfd`, with `no`, `employee`, `detail`, `evaluator`, `when`; a leave adds `reason`, a request adds its money and `payrunId`; a `doc` or `contract` adds `series` and `approveAs: "doc"`.
+- `botCanApprove` is false for `ca`, and for a `contract` that has an employee's signed scan to stamp (the portal's Approve stamps that scan). Everything else is approved here: a `doc` or `contract` with kind `doc`.
 - A `pdf` link is passed on only when it opens without the HR sign-in.
 
 ## Options for a caller acting for Jeffrey elsewhere (the Corro connector)
@@ -126,6 +130,17 @@ A leave that is not `For approval` is refused. One that is already approved is r
 A request that is still `Draft` is refused. One that is already approved is returned as it is, with a fresh link. `dryRun: true` builds the PDF in memory and does not write it.
 
 Filing the request needs `rfds` in `hr_allowed_collections`. Run `supabase/migrations/20261129000001_hr_rfds.sql` in the SQL editor. A deploy does not run it. Until that insert exists, a real payrun approve that tries to file the request is rejected and the payrun is not saved.
+
+## What a document call does (kind `doc`, 2026-12-08a)
+
+COE, Notice to Explain, Disciplinary Memo, Company Memo and employment contracts wait for Jeffrey once HR issues them (register `approverStatus: "For approval"`). Notice of Decision, Written Warning, Written Reminder and plain memos do not: their forms have no Administrative Head or CEO line that can carry a picture. Documents issued before 2026-12-08a are not pulled into the queue and print as they did.
+
+- `id` is the register entry id or the document number (`COE2026 - 05`, `coe2026-5`, `C.M. 2026 - 13`). Two live entries with one number → 409 `ambiguous`.
+- The entry must be `For approval` (409 `not_waiting` otherwise). One already approved is returned with `already: true`.
+- Jeffrey's e-signature (Settings, `signatory`) **and** Marian's (Settings, `admin`, Administrative Head, file named marian or admin-head) must both be in `meta/settings`, or 409 `missing_signature` names the missing one.
+- `hrApprover.approveRecord` sets `approverStatus: "Approved"`, `pdfIncludesSignature`, `signatureStamp` (Jeffrey), `adminStamp` and `adminBy` (Marian), `approvedBy`, `approvedAt`, `approvedOn`. The register status (Issued, Acknowledged…) is not touched. Nothing is rendered: the portal draws both signatures on the form from then on.
+- A contract with an employee's signed scan is refused (409 `needs_portal`): approve it in the Approver tab, which stamps the scan.
+- `dryRun: true` checks all of this and writes nothing; it is still audited.
 
 ## Response
 
