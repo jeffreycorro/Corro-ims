@@ -17,8 +17,17 @@
   if (typeof module === "object" && module.exports) module.exports = api;
   if (root) root.WithdrawalSlip = api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  /* Logo, ISO badge and control footer, shared with the VRF (print-brand.js). */
+  function brand() {
+    var lib = typeof globalThis !== "undefined" ? globalThis.PrintBrand : null;
+    if (!lib && typeof require === "function") {
+      try { lib = require("./print-brand.js"); } catch (e) { lib = null; }
+    }
+    return lib;
+  }
   var COMPANY = "CORRO CONST. DEVELOPMENT AND TRADE CORPORATION";
-  var ADDRESS = "15 1st St., La Guardia, Lahug, Cebu City";
+  var ADDRESS = (brand() && brand().ADDRESS_LINE) ||
+    "15 First Street, La Guardia, Lahug, Cebu City, Cebu 6000 \u00b7 (032) 324 1790 \u00b7 0917 323 4915 \u00b7 admin@corcondev.com";
   var BLOCKED =
     "Not approved — withdrawal slip cannot print. The slip is available only after this fuel-reserve VRF is approved.";
   var NOT_RESERVE = "This VRF is not a fuel-reserve withdrawal.";
@@ -75,7 +84,7 @@
     ".vfoot{margin-top:10px;font-size:8.5px;color:#666;border-top:1px solid #ddd;padding-top:5px}",
     "@media screen{body{background:#eee;padding:14px}.vrfdoc{background:#fff;padding:12mm 12mm;box-shadow:0 2px 12px rgba(0,0,0,.2)}}",
     "@media print{.vrfdoc{box-shadow:none;padding:0;max-width:none}}"
-  ].join("\n");
+  ].join("\n") + (brand() && brand().CSS ? "\n" + brand().CSS : "");
 
   function esc(s) {
     return String(s == null ? "" : s)
@@ -383,6 +392,22 @@
     return "<div><div class=\"cap\">" + esc(cap) + "</div><div class=\"line\">" + img + "</div>" +
       "<div class=\"nm\">" + esc(name || " ") + "</div><div class=\"rl\">" + esc(role) + "</div></div>";
   }
+  /* The letterhead: logo and address at the left, the ISO badge beside the
+     title. Without print-brand.js the company name prints as text. */
+  function headLeft(model) {
+    var b = brand();
+    if (b && b.brandHtml) return b.brandHtml();
+    return "<div><div class=\"vco\">" + esc(model.company || COMPANY) + "</div>" +
+      "<div class=\"vaddr\">" + esc(model.address || ADDRESS) + "</div></div>";
+  }
+  function headBadge() {
+    var b = brand();
+    return b && b.badgeHtml ? b.badgeHtml() : "";
+  }
+  function headControl(key) {
+    var b = brand();
+    return b && b.controlHtml ? b.controlHtml(key) : "";
+  }
   function slipInner(model) {
     model = model || slipModel({});
     var photos = model.photos || [];
@@ -402,12 +427,11 @@
     var slipNo = model.wsText || model.wsNo || "No slip no.";
     return "<div class=\"vrfdoc vslip\">" +
       (model.voided ? "<div class=\"vvoid\">VOID</div>" : "") +
-      "<div class=\"vhead\"><div><div class=\"vco\">" + esc(model.company || COMPANY) + "</div>" +
-      "<div class=\"vaddr\">" + esc(model.address || ADDRESS) + "</div></div>" +
-      "<div><div class=\"vtitle\">Fuel reserve<br>withdrawal slip</div>" +
+      "<div class=\"vhead\">" + headLeft(model) +
+      "<div class=\"vright\">" + headBadge() + "<div><div class=\"vtitle\">Fuel reserve<br>withdrawal slip</div>" +
       (model.voided ? "<div class=\"vvoidtag\">VOID</div>" : "") +
       "<div class=\"vno\"><small>Withdrawal Slip No.</small>" + esc(slipNo) + "</div>" +
-      "<div class=\"vvrf\">VRF " + esc(model.vrf || "—") + "</div></div></div>" +
+      "<div class=\"vvrf\">VRF " + esc(model.vrf || "—") + "</div></div></div></div>" +
       "<div class=\"vmeta\">" +
       field("Date", model.date) +
       field("Unit", model.unit) +
@@ -428,6 +452,7 @@
       sigSlot("Driver / Received by", model.driver === "—" ? "" : model.driver, "Receives the fuel", "", "Driver") +
       sigSlot("Approved by", model.approver, "Approver", model.approvedSig, "Approved by") +
       "</div>" +
+      headControl("ws") +
       "<div class=\"vfoot\">Printed from the Corcondev Motorpool portal. Fuel reserve withdrawal for VRF " +
       esc(model.vrf || "—") + ". Laid out for A4; the form fits the top half of the sheet when no photos are attached.</div>" +
       "</div>";
@@ -443,6 +468,9 @@
   return {
     COMPANY: COMPANY,
     ADDRESS: ADDRESS,
+    headLeft: headLeft,
+    headBadge: headBadge,
+    headControl: headControl,
     BLOCKED: BLOCKED,
     NOT_RESERVE: NOT_RESERVE,
     CSS: CSS,
