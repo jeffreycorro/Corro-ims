@@ -131,8 +131,8 @@ describe("withdrawal slip — page wiring", () => {
     assert.equal(checked.status, 0, checked.stderr || "node --check failed");
   });
 
-  it("is build 2026-12-07 a and leaves the VRF print gates alone", () => {
-    assert.match(html, /var BUILD = "2026-12-07 a"/);
+  it("is build 2026-12-07 b and leaves the VRF print gates alone", () => {
+    assert.match(html, /var BUILD = "2026-12-07 b"/);
     assert.match(html, /<script src="\/withdrawal-slip\.js"><\/script>/);
     assert.match(html, /return api\.mayPrint\(view\)/);
     assert.match(html, /var VARIANCE_PRINT_MAX=0\.50/);
@@ -253,9 +253,14 @@ describe("withdrawal slip — page wiring", () => {
     assert.match(sheet, /nav\.share\(\{files:\[file\], title:name\}\)/);
     assert.match(sheet, /new Blob\(\[htmlDoc\], \{type:"text\/html"\}\)/);
     assert.match(sheet, /a\.download=name/);
-    assert.match(sheet, /window\.open\(url\|\|"", "_blank"\)/);
+    assert.match(sheet, /window\.open\("", "_blank"\)/);
+    assert.match(sheet, /hint\.textContent="Opening "/);
     assert.match(sheet, /endSlipPrint\(\)/);
     assert.match(sheet, /armSlipPrint\(\)/);
+    assert.match(sheet, /printb\.hidden=true/);
+    assert.match(sync, /showPrint\(false\)/);
+    assert.match(sync, /Waiting for pictures \(/);
+    assert.match(sync, /Print appears when they are ready/);
     assert.doesNotMatch(sheet, /setTimeout\(done/);
     assert.doesNotMatch(sheet, /await Promise\.race|whenImgReady/);
 
@@ -263,22 +268,29 @@ describe("withdrawal slip — page wiring", () => {
     assert.match(click, /addEventListener\("click", function\(\)/);
     assert.doesNotMatch(click, /\basync\b|\bawait\b/);
     const printAt = click.indexOf("window.print()");
-    assert.ok(printAt > click.indexOf('classList.add("printing")'), "printing class before print()");
-    assert.doesNotMatch(click.slice(0, printAt), /\bawait\b/);
-    assert.match(click, /slipStandalone\(\)/);
+    assert.ok(printAt > 0);
+    assert.doesNotMatch(click.slice(0, printAt), /\bawait\b|publishPrintArea|offerSlipFile|classList|window\.open|armSlipPrint|slipStandalone/);
+    assert.match(click, /hint\.textContent="Print did not open on this phone\. Tap Save \/ share printable file\."/);
+    assert.match(click, /printb\.textContent="Print again"/);
     assert.match(click, /Date\.now\(\)-before<250/);
     assert.match(click, /not allowed to open the print dialog — use Save \/ share printable file instead/);
-    assert.doesNotMatch(click, /SLIP_PRINT_WAIT_MS|whenImgReady|setTimeout/);
+    assert.doesNotMatch(click, /SLIP_PRINT_WAIT_MS|whenImgReady|setTimeout|offerSlipFile/);
+
+    const save = sheet.slice(sheet.indexOf('saveb.addEventListener("click"'), sheet.indexOf("bar.appendChild(saveb)"));
+    assert.doesNotMatch(save, /\bawait\b|\basync\b/);
+    assert.match(save, /offerSlipFile\(\)/);
 
     const move = sliceFn(html, "function openMovementSlip(series, entry)", "function appendMovementSlipButtons");
     assert.match(move, /mountPrintArea\(host\)/);
-    assert.match(move, /classList\.add\("printing"\)/);
     assert.match(move, /armSlipPrint\(\)/);
     assert.match(move, /endSlipPrint\(\)/);
+    assert.match(move, /Print did not open on this phone/);
     assert.doesNotMatch(move, /addEventListener\("click",function\(\)\{ window\.print\(\); \}\)/);
     const moveClick = move.slice(move.indexOf('printb.addEventListener("click"'));
     assert.doesNotMatch(moveClick, /\bawait\b|\basync\b/);
-    assert.ok(moveClick.indexOf("window.print()") > moveClick.indexOf('classList.add("printing")'));
+    const movePrint = moveClick.indexOf("window.print()");
+    assert.ok(movePrint > 0);
+    assert.doesNotMatch(moveClick.slice(0, movePrint), /mountPrintArea|classList|armSlipPrint|\bawait\b/);
     assert.match(html, /return api\.mayPrint\(view\)/);
     assert.match(html, /var VARIANCE_PRINT_MAX=0\.50/);
     assert.doesNotMatch(auditSrc, /withdrawal slip/i);
@@ -302,7 +314,7 @@ describe("withdrawal slip — page wiring", () => {
       "\nwindow.mountPrintArea=mountPrintArea;window.skipUnloadedFigures=skipUnloadedFigures;" +
       "window.armSlipPrint=armSlipPrint;window.endSlipPrint=endSlipPrint;window.slipStandalone=slipStandalone;");
     const prints = [];
-    window.print = function () { prints.push(document.body.classList.contains("printing")); };
+    window.print = function () { prints.push("print"); };
     const media = { standalone: false, listeners: [] };
     window.matchMedia = function (query) {
       return {
@@ -345,48 +357,45 @@ describe("withdrawal slip — page wiring", () => {
       throw new Error(marker);
     }
     const toasts = [];
-    let offered = 0;
+    const hint = { textContent: "" };
+    const printb = { disabled: false, hidden: false, textContent: "Print" };
     const handler = new Function(
-      "printb", "offerSlipFile", "toast", "slipStandalone", "armSlipPrint", "publishPrintArea", "document", "window", "Date",
+      "printb", "hint", "toast", "slipStandalone", "armSlipPrint", "window", "Date",
       "return (" + listenerFn('printb.addEventListener("click"') + ");"
     )(
-      { disabled: false },
-      function () { offered += 1; },
+      printb,
+      hint,
       function (msg) { toasts.push(msg); },
-      window.slipStandalone,
+      function () { return media.standalone; },
       window.armSlipPrint,
-      function () { window.mountPrintArea(host, window.skipUnloadedFigures); },
-      document,
       window,
       Date
     );
 
     handler();
     assert.equal(prints.length, 1);
-    assert.equal(prints[0], true);
     assert.equal(area.querySelectorAll("figure").length, 1);
-    assert.equal(offered, 0);
+    assert.match(hint.textContent, /Print did not open on this phone\. Tap Save \/ share printable file\./);
+    assert.equal(printb.textContent, "Print again");
     assert.equal(toasts.length, 1);
     assert.match(toasts[0], /Save \/ share printable file/);
-    assert.equal(document.body.classList.contains("printing"), true);
 
+    document.body.classList.add("printing");
+    window.armSlipPrint();
     window.dispatchEvent(new window.Event("afterprint"));
     assert.equal(document.body.classList.contains("printing"), false);
-    assert.equal(media.listeners.length, 0);
 
-    handler();
-    assert.equal(document.body.classList.contains("printing"), true);
+    document.body.classList.add("printing");
+    window.armSlipPrint();
     media.listeners.slice().forEach(function (fn) { fn({ matches: true }); });
     assert.equal(document.body.classList.contains("printing"), true);
     media.listeners.slice().forEach(function (fn) { fn({ matches: false }); });
     assert.equal(document.body.classList.contains("printing"), false);
 
-    window.endSlipPrint();
-    media.standalone = true;
-    const before = prints.length;
+    printb.hidden = true;
+    printb.disabled = true;
+    const held = prints.length;
     handler();
-    assert.equal(prints.length, before);
-    assert.equal(offered, 1);
-    assert.equal(document.body.classList.contains("printing"), false);
+    assert.equal(prints.length, held);
   });
 });

@@ -347,8 +347,8 @@ function ledgerFuel(over) {
 }
 
 describe("reserve litres skip a backfill", () => {
-  it("is build 2026-12-07 a", () => {
-    assert.match(html, /var BUILD = "2026-12-07 a"/);
+  it("is build 2026-12-07 b", () => {
+    assert.match(html, /var BUILD = "2026-12-07 b"/);
     assert.match(html, /if\(r\.backfill===true\) return;/);
   });
 
