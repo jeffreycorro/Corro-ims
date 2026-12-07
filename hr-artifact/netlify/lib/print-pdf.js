@@ -236,7 +236,31 @@ async function embedFaces(pdf) {
   return { font: regular, bold: bold };
 }
 
-async function pdfLibPdf(html) {
+async function mergePdfBuffers(buffers) {
+  const { PDFDocument } = require("pdf-lib");
+  const out = await PDFDocument.create();
+  for (let i = 0; i < buffers.length; i++) {
+    const src = await PDFDocument.load(buffers[i]);
+    const copied = await out.copyPages(src, src.getPageIndices());
+    copied.forEach(function (page) { out.addPage(page); });
+  }
+  return Buffer.from(await out.save());
+}
+
+async function pdfLibPdf(html, opts) {
+  opts = opts || {};
+  if (!opts.singlePage && /data-rfd-report="1"/.test(String(html || "")) && /<section class="rfd-page"/.test(String(html || ""))) {
+    const parts = String(html).split(/<section class="rfd-page"/);
+    const buffers = [];
+    for (let i = 1; i < parts.length; i++) {
+      const body = parts[i].split("</section>")[0];
+      buffers.push(await pdfLibPdf(
+        '<div data-rfd-report="1"><section class="rfd-page"' + body + "</section></div>",
+        { singlePage: true }
+      ));
+    }
+    if (buffers.length) return mergePdfBuffers(buffers);
+  }
   const { PDFDocument, StandardFonts, rgb } = require("pdf-lib");
   const pdf = await PDFDocument.create();
   let faces = null;
@@ -263,20 +287,32 @@ async function pdfLibPdf(html) {
   const margin = 36;
   const size = 8;
   const lineHeight = 10;
+  /* An RFD report keeps the e-signature with the Approved-by line. Drawing it
+     first puts the image on top of REQUEST FOR DISBURSEMENT. Payrun HTML is
+     unchanged and still draws the image at the top of the fallback. */
+  const deferSig = /data-rfd-report="1"/.test(String(html || ""));
   let page = pdf.addPage([pageWidth, pageHeight]);
   let y = pageHeight - margin;
+  let sigDrawn = false;
   function nextPage() {
+    if (opts.singlePage) {
+      if (y < margin) y = margin;
+      return;
+    }
     page = pdf.addPage([pageWidth, pageHeight]);
     y = pageHeight - margin;
   }
-  if (image) {
+  function drawSigHere() {
+    if (!image || sigDrawn) return;
+    sigDrawn = true;
     const scale = Math.min(140 / image.width, 36 / image.height, 1);
     const w = image.width * scale;
     const h = image.height * scale;
-    if (y - h < margin) nextPage();
+    if (y - h < margin) y = margin + h;
     page.drawImage(image, { x: margin, y: y - h, width: w, height: h });
     y -= h + 8;
   }
+  if (image && !deferSig) drawSigHere();
   const words = text.split(/\n/);
   const maxWidth = pageWidth - margin * 2;
   words.forEach(function (paragraph) {
@@ -287,6 +323,7 @@ async function pdfLibPdf(html) {
       return;
     }
     const face = /APPROVED BY JEFFREY JAMES CORRO/.test(line) ? bold : font;
+    const stampHere = deferSig && /^approved by$/i.test(line);
     let rest = sanitizeForFont(line, face);
     while (rest) {
       let take = rest.length;
@@ -309,7 +346,9 @@ async function pdfLibPdf(html) {
       }
       y -= lineHeight;
     }
+    if (stampHere) drawSigHere();
   });
+  if (deferSig && image && !sigDrawn) drawSigHere();
   return Buffer.from(await pdf.save());
 }
 
