@@ -362,6 +362,11 @@ async function renderPrintPdf(html, opts) {
   if (opts.preferChrome !== false) {
     const styled = await browserPdf(html);
     if (styled) return styled;
+    /* An approved RFD has to be the portal print, drawn by Chromium.
+       The text fallback is a single left column and is not stored. */
+    if (/data-rfd-print="portal"/.test(String(html || ""))) {
+      throw new Error("The disbursement PDF could not be drawn. The browser did not start.");
+    }
   }
   return pdfLibPdf(html);
 }

@@ -499,30 +499,10 @@
     return { message: "Request for disbursement number " + parsed.no + " is already on another record.", code: DUP_CODE };
   }
 
-  /* The last page keeps the green stamp and the Approved-by block with
-     payee rows. A page that is only the stamp is what left APPROVED alone
-     on page 2. */
-  function paginatePayees(rows) {
-    var FIRST = 8;
-    var MID = 11;
-    var LAST = 4;
-    rows = rows || [];
-    if (rows.length <= LAST) return [rows.slice()];
-    var pages = [];
-    var head = rows.length - LAST;
-    var i = 0;
-    var firstTake = Math.min(FIRST, head);
-    pages.push(rows.slice(0, firstTake));
-    i = firstTake;
-    while (i < head) {
-      var take = Math.min(MID, head - i);
-      pages.push(rows.slice(i, i + take));
-      i += take;
-    }
-    pages.push(rows.slice(head));
-    return pages;
-  }
-
+  /* One sheet, the same shape the portal prints: letterhead, boxed
+     totals, one payee table. Chromium paginates it. Pre-cutting the
+     table into short pages is what made a text fallback run to a
+     page per handful of names. */
   function approvalWhen(value) {
     var raw = str(value).trim();
     if (!raw) return null;
@@ -542,8 +522,8 @@
       hourCycle: "h23",
     });
     var parts = {};
-    fmt.formatToParts(d).forEach(function (p) {
-      if (p.type !== "literal") parts[p.type] = p.value;
+    fmt.formatToParts(d).forEach(function (part) {
+      if (part.type !== "literal") parts[part.type] = part.value;
     });
     var months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     var day = String(Number(parts.day)) + " " + (months[Number(parts.month) - 1] || parts.month) + " " + parts.year;
@@ -563,41 +543,33 @@
 
   function reportCss() {
     return "<style>"
-      + "@page{size:A4 landscape;margin:10mm 12mm 12mm}"
-      + ".rfd-rpt,.rfd-rpt *{font-family:\"Segoe UI\",Calibri,Arial,sans-serif;box-sizing:border-box}"
-      + ".rfd-rpt{color:#1c1c1c}"
-      + ".rfd-page{position:relative;background:#fff;min-height:150mm;page-break-after:always;break-after:page;break-inside:avoid;page-break-inside:avoid}"
-      + ".rfd-page:last-child{page-break-after:auto;break-after:auto}"
-      + ".rfd-head{display:flex;gap:12px;align-items:flex-start;padding-bottom:6px;border-bottom:2px solid #1f3a5f;margin-bottom:8px}"
-      + ".rfd-title{font-size:16px;font-weight:800;color:#1f3a5f;line-height:1.2;margin:0}"
-      + ".rfd-sub{font-size:11px;margin-top:2px;color:#243044}"
-      + ".rfd-meta{font-size:9px;color:#6b7280;margin-top:2px}"
-      + ".pay-rpt-pill{display:inline-block;border-radius:2px;padding:4px 8px;font-size:12px;font-weight:700;letter-spacing:.01em;white-space:nowrap}"
-      + ".pay-rpt-pill[data-pay-pill='approved']{background:#ECFDF5;color:#0F6C5A;border:2px solid #0F6C5A}"
-      + ".rfd-kpis{display:flex;gap:4px;margin:0 0 8px}"
-      + ".rfd-kpi{flex:1;border:1px solid #d5dbe3;min-width:0;background:#fff}"
-      + ".rfd-kpi-l{background:#1f3a5f;color:#fff;font-size:8px;letter-spacing:.04em;text-transform:uppercase;padding:3px 4px;text-align:center}"
-      + ".rfd-kpi-v{padding:6px 3px;text-align:center;font-size:12px;font-weight:700}"
-      + ".rfd-table{width:100%;border-collapse:collapse;font-size:9px;margin-top:0}"
-      + ".rfd-table th{background:#1f3a5f;color:#fff;font-weight:700;text-align:left;padding:4px 5px;border:1px solid #1f3a5f}"
-      + ".rfd-table td{padding:3px 5px;border:1px solid #e1e6ee;vertical-align:top}"
-      + ".rfd-table tbody tr:nth-child(even) td{background:#f6f8fb}"
-      + ".rfd-table .num,.rfd-table td.num{text-align:right;font-variant-numeric:tabular-nums}"
-      + ".rfd-row{break-inside:avoid;page-break-inside:avoid}"
-      + ".pay-rpt-sign{display:flex;gap:12px;margin-top:12px;align-items:stretch}"
-      + ".pay-rpt-sign-col{flex:1;min-width:0}"
-      + ".pay-rpt-sign-who{font-weight:700;font-size:11px;margin-bottom:4px}"
-      + ".pay-rpt-sign-line{border-bottom:1px solid #1f3a5f;height:28px;margin-bottom:3px}"
-      + ".pay-rpt-sign-cap{font-size:9px;color:#6b7280}"
-      + ".pay-rpt-stamp-slot{flex:0 1 240px;width:240px;max-width:32%;box-sizing:border-box;border:1.5px solid #1f3a5f;background:#fff;display:flex;align-items:center;justify-content:center;padding:6px;min-height:72px}"
-      + ".pay-approval-stamp{margin:0;display:block;width:100%;box-sizing:border-box;border:3px double #1b4d2e;color:#1b4d2e;padding:4px 6px 6px;text-align:center;background:#fff}"
-      + ".pay-approval-mark{font-weight:800;letter-spacing:.04em;font-size:9px;line-height:1.25}"
-      + ".pay-approval-when{font-size:11px;margin-top:2px}"
-      + ".pay-approval-sig{max-height:42px;max-width:160px;display:block;margin:0 0 4px;background:#fff}"
-      + ".rfd-waiting{margin-top:10px;color:#6b7280;font-size:11px}"
-      + ".pay-rpt-foot{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:8px;padding-top:4px;border-top:1px solid #d5dbe3;font-size:9px;color:#6b7280}"
-      + ".pay-rpt-foot-ok{color:#1e6b4f;font-weight:800}"
-      + ".rfd-signoff{break-inside:avoid;page-break-inside:avoid}"
+      + "@page{size:A4 portrait;margin:12mm 12mm 14mm}"
+      + "html,body{margin:0;padding:0;background:#fff}"
+      + ".pf,.pf *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}"
+      + ".pf{background:#fff;color:#000;font-family:\"Times New Roman\",Times,serif;font-size:10pt;line-height:1.3;width:186mm;margin:0 auto}"
+      + ".pf-head{display:flex;align-items:center;gap:12px;border:1.4px solid #000;padding:8px 10px}"
+      + ".pf-co{font-weight:700;font-size:11pt;letter-spacing:.02em;line-height:1.25}"
+      + ".pf-addr{margin-left:auto;text-align:right;font-size:8.5pt;font-style:italic;line-height:1.35}"
+      + ".pf-title{background:#3f3f3f;color:#fff;text-align:center;font-weight:700;font-size:14pt;letter-spacing:.06em;padding:5px 6px;border:1.4px solid #000;border-top:0}"
+      + ".pf-sub{text-align:center;font-weight:700;font-size:10pt;padding:4px 6px;border:1.4px solid #000;border-top:0}"
+      + ".pf-t{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:8px}"
+      + ".pf-t th,.pf-t td{border:1px solid #000;padding:3px 6px;vertical-align:top}"
+      + ".pf-t th{background:#ececec;font-weight:700;text-align:left;font-size:9pt}"
+      + ".pf-t td.num,.pf-t th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}"
+      + ".pf-t thead{display:table-header-group}"
+      + ".pf-t tr{break-inside:avoid;page-break-inside:avoid}"
+      + ".rfd-totals{margin-top:8px}"
+      + ".rfd-totals td.k{width:28%;font-weight:700;background:#f4f4f4}"
+      + ".rfd-signoff{break-inside:avoid;page-break-inside:avoid;margin-top:12px}"
+      + ".pf-sign{width:100%;border-collapse:collapse;table-layout:fixed}"
+      + ".pf-sign td{border:1px solid #000;padding:4px 6px;text-align:center;vertical-align:top}"
+      + ".pf-sign .who{font-weight:700;background:#f4f4f4}"
+      + ".pf-sign .ink{height:52px;vertical-align:middle}"
+      + ".pf-sign .nm{font-weight:700;font-size:10pt;border-top:1px solid #000;display:block;margin:0 8px;padding-top:2px}"
+      + ".pay-approval-sig{max-height:42px;max-width:150px;display:block;margin:0 auto 2px;background:#fff}"
+      + ".rfd-stamp{border:3px solid #0F6C5A;background:#ECFDF5;color:#0F6C5A;text-align:center;padding:8px 6px;font-weight:800;letter-spacing:.03em}"
+      + ".rfd-stamp .when{font-weight:700;font-size:9pt;margin-top:4px}"
+      + ".rfd-waiting{margin-top:10px;font-style:italic}"
       + "</style>";
   }
 
@@ -610,114 +582,56 @@
     var when = approved ? approvalWhen(rec.approvedAt || rec.approvedOn) : null;
     var stampWhen = when ? when.day + (when.clockShort ? ", " + when.clockShort : "") : "";
     var kindWord = rec.payKind === "semi" ? "Semi-monthly" : "Weekly";
-    var payees = rec.payees || [];
-    var pages = paginatePayees(payees);
-    var pageCount = pages.length;
-    var sum = {
-      cash: rec.cash,
-      bdo: rec.bdo,
-      other: rec.other,
-      gross: rec.gross,
-      ded: rec.ded,
-      net: rec.net,
-    };
-    function header() {
-      var pill = approved
-        ? '<span class="pay-rpt-pill" data-pay-pill="approved" data-rfd-approved="1">APPROVED by Jeffrey James Corro'
-          + (stampWhen ? ", " + esc(stampWhen) : "") + "</span>"
-        : "";
-      return '<header class="rfd-head"><div style="flex:1;min-width:0">'
-        + '<h1 class="rfd-title">REQUEST FOR DISBURSEMENT</h1>'
-        + '<div class="rfd-sub"><b>' + esc(rec.no || "Not filed") + "</b> · " + esc(kindWord)
-        + " · " + esc(rec.from || "") + " to " + esc(rec.to || "")
-        + " · " + esc(rec.status || "Draft") + "</div>"
-        + '<div class="rfd-meta">' + (rec.payrunId ? "Payrun " + esc(rec.payrunId) : "Request for disbursement")
-        + (approved && when ? " · Approved " + esc(when.text) : "") + "</div>"
-        + "</div>" + (pill ? "<div>" + pill + "</div>" : "") + "</header>";
+    var h = reportCss();
+    h += '<div class="pf" data-rfd="1" data-rfd-report="1" data-rfd-print="portal">';
+    h += '<header class="pf-head" data-rfd-letterhead="1"><div class="pf-co">CORRO CONSTRUCTION DEVELOPMENT AND TRADE CORPORATION</div>'
+      + '<div class="pf-addr">15 First Street, La Guardia, Lahug, Cebu City<br>(032) 324 1790<br>admin@corcondev.com</div></header>';
+    h += '<div class="pf-title">REQUEST FOR DISBURSEMENT</div>';
+    h += '<div class="pf-sub">' + esc(rec.no || "Not filed") + " · " + esc(kindWord)
+      + " · " + esc(rec.from || "") + " to " + esc(rec.to || "")
+      + " · " + esc(rec.status || "Draft") + "</div>";
+    if (approved) {
+      h += '<div class="rfd-stamp" data-pay-pill="approved" data-rfd-approved="1" data-rfd-stamp="approved" data-pay-approval="approved">'
+        + "<div>APPROVED by Jeffrey James Corro" + (stampWhen ? ", " + esc(stampWhen) : "") + "</div>"
+        + '<div class="pay-approval-mark">APPROVED BY JEFFREY JAMES CORRO</div>'
+        + (when ? '<div class="when">' + esc(when.text) + "</div>" : "")
+        + "</div>";
     }
-    function kpis() {
-      var boxes = [
-        ["Gross", sum.gross],
-        ["Deductions", sum.ded],
-        ["Net", sum.net],
-        ["Cash", sum.cash],
-        ["BDO (ATM)", sum.bdo],
-        ["Other banks", sum.other],
-      ];
-      var h = '<div class="rfd-kpis" data-rfd-totals="1">';
-      boxes.forEach(function (b) {
-        h += '<div class="rfd-kpi"><div class="rfd-kpi-l">' + esc(b[0]) + "</div>"
-          + '<div class="rfd-kpi-v">' + esc(peso(b[1])) + "</div></div>";
-      });
-      h += "</div>";
-      var banks = Object.keys(rec.byBank || {}).sort();
-      if (banks.length) {
-        h += '<table class="rfd-table"><tbody>';
-        banks.forEach(function (bank) { h += moneyRow(bank, rec.byBank[bank]); });
-        h += "</tbody></table>";
-      }
-      return h;
-    }
-    function thead() {
-      return "<thead><tr><th>Employee</th><th>Method</th><th class=\"num\">Cash</th><th class=\"num\">BDO</th><th class=\"num\">Other</th><th class=\"num\">Net</th><th>Project(s)</th></tr></thead>";
-    }
-    function row(p) {
-      return '<tr class="rfd-row"><td>' + esc(p.name || "—") + (p.empNo ? " · " + esc(p.empNo) : "") + "</td><td>"
+    if (rec.payrunId) h += '<p style="margin:6px 0 0">Payrun ' + esc(rec.payrunId) + "</p>";
+    h += '<table class="pf-t rfd-totals" data-rfd-totals="1"><tbody>';
+    [["Gross", rec.gross], ["Deductions", rec.ded], ["Net", rec.net], ["Cash", rec.cash], ["BDO (ATM)", rec.bdo], ["Other banks", rec.other]].forEach(function (pair) {
+      h += '<tr><td class="k">' + esc(pair[0]) + '</td><td class="num">' + esc(peso(pair[1])) + "</td></tr>";
+    });
+    Object.keys(rec.byBank || {}).sort().forEach(function (bank) {
+      h += '<tr><td class="k">' + esc(bank) + '</td><td class="num">' + esc(peso(rec.byBank[bank])) + "</td></tr>";
+    });
+    h += "</tbody></table>";
+    h += '<table class="pf-t rfd-payees"><thead><tr><th>Employee</th><th>Method</th><th class="num">Cash</th><th class="num">BDO</th><th class="num">Other</th><th class="num">Net</th><th>Project(s)</th></tr></thead><tbody>';
+    (rec.payees || []).forEach(function (p) {
+      h += '<tr class="rfd-row"><td>' + esc(p.name || "—") + (p.empNo ? " · " + esc(p.empNo) : "") + "</td><td>"
         + esc(p.methodLabel || methodLabel(p.method)) + (p.bank ? " · " + esc(p.bank) : "") + "</td>"
         + '<td class="num">' + esc(peso(p.cash)) + "</td>"
         + '<td class="num">' + esc(peso(p.bdo)) + "</td>"
         + '<td class="num">' + esc(peso(p.other)) + "</td>"
         + '<td class="num">' + esc(peso(p.net)) + "</td>"
         + "<td>" + esc(projectsText(p) || "—") + "</td></tr>";
-    }
-    function signOff() {
-      if (!approved) {
-        if (rec.status === FOR_APPROVAL) {
-          return '<p class="rfd-waiting" data-rfd-waiting="1">For approval. The approver signature is not on this copy yet.</p>';
-        }
-        return "";
-      }
+    });
+    h += "</tbody></table>";
+    if (approved) {
       var img = showSig
         ? '<img class="pay-approval-sig" src="' + esc(sig) + '" alt="E-signature of ' + esc(rec.approvedBy || "Jeffrey James M. Corro") + '">'
         : "";
       var cap = esc(rec.approvedBy || "Jeffrey James M. Corro");
       if (when) cap += "<br>" + esc(when.text);
-      var stamp = '<div class="pay-approval-stamp" data-pay-approval="approved" data-rfd-stamp="approved">'
-        + '<div class="pay-approval-mark">APPROVED BY JEFFREY JAMES CORRO</div>'
-        + (when ? '<div class="pay-approval-when">' + esc(when.text) + "</div>" : "")
-        + "</div>";
-      return '<section class="rfd-signoff" data-rfd-signoff="1"><div class="pay-rpt-sign">'
-        + '<div class="pay-rpt-sign-col"><div class="pay-rpt-sign-who">Prepared by</div>'
-        + '<div class="pay-rpt-sign-line"></div><div class="pay-rpt-sign-cap">Name and date</div></div>'
-        + '<div class="pay-rpt-sign-col" data-rfd-approved-by="1"><div class="pay-rpt-sign-who">Approved by</div>'
-        + img
-        + '<div class="pay-rpt-sign-line"></div><div class="pay-rpt-sign-cap">' + cap + "</div></div>"
-        + '<div class="pay-rpt-stamp-slot" data-rfd-stamp-slot="approved">' + stamp + "</div>"
-        + "</div></section>";
+      h += '<section class="rfd-signoff" data-rfd-signoff="1"><table class="pf-sign"><tr>'
+        + '<td class="who">Prepared by</td><td class="who">Approved by</td></tr><tr>'
+        + '<td class="ink">&nbsp;</td>'
+        + '<td class="ink" data-rfd-approved-by="1">' + img + "</td></tr><tr>"
+        + '<td><span class="nm">Name and date</span></td>'
+        + "<td><span class=\"nm\">" + cap + "</span></td></tr></table></section>";
+    } else if (rec.status === FOR_APPROVAL) {
+      h += '<p class="rfd-waiting" data-rfd-waiting="1">For approval. The approver signature is not on this copy yet.</p>';
     }
-    function footer(pageNo) {
-      var mid = approved
-        ? '<span class="pay-rpt-foot-ok">APPROVED by Jeffrey James Corro' + (when ? ", " + esc(when.day) : "") + "</span>"
-        : "<span></span>";
-      var left = approved ? "Approved request for disbursement · Confidential" : "Request for disbursement · Confidential";
-      return '<footer class="pay-rpt-foot" data-rfd-page="' + pageNo + '"><span>' + esc(left) + "</span>" + mid
-        + "<span>Page " + pageNo + " of " + pageCount + "</span></footer>";
-    }
-    var h = reportCss() + '<div class="rfd-rpt" data-rfd="1" data-rfd-report="1">';
-    pages.forEach(function (chunk, idx) {
-      var last = idx === pages.length - 1;
-      h += '<section class="rfd-page" data-page="' + (idx + 1) + '">';
-      h += header();
-      h += '<div class="rfd-body">';
-      if (idx === 0) h += kpis();
-      h += '<table class="rfd-table">' + thead() + "<tbody>";
-      chunk.forEach(function (p) { h += row(p); });
-      h += "</tbody></table>";
-      if (last) h += signOff();
-      h += "</div>";
-      h += footer(idx + 1);
-      h += "</section>";
-    });
     h += "</div>";
     return h;
   }

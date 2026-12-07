@@ -82,7 +82,7 @@ function reportInput(extra) {
 
 describe("OT Reports filing 2026-12-04a", () => {
   it("is build 2026-12-04a and loads the filing page with the other OT scripts", () => {
-    assert.match(html, /const BUILD = "2026-12-05b"/);
+    assert.match(html, /const BUILD = "2026-12-07a"/);
     assert.match(html, /script src="\/hr-ot-filing\.js"/);
     assert.match(html, /if\(Array\.isArray\(rec\.attachments\)\) next\.attachments/);
     assert.match(readme, /build 2026-12-04a/);
