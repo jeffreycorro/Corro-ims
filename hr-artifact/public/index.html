@@ -2277,7 +2277,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-12-08a";
+const BUILD = "2026-12-08b";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -14609,7 +14609,7 @@ const FORM_MASTER_SEED = [
  {k:"quitclaim", no:"R84", title:"Release, Waiver and Quitclaim",            rev:"1.0", eff:"2026-12-07", owner:"HR"},
  {k:"exam",      no:"R85", title:"Written Examination Result",               rev:"1.0", eff:"2026-12-07", owner:"HR"},
  {k:"hirepack",  no:"R86", title:"Recruitment Record",                       rev:"1.0", eff:"2026-12-07", owner:"HR"},
- {k:"training",  no:"R87", title:"Role Training Record",                     rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"training",  no:"R06", title:"Role Training Record",                     rev:"1.0", eff:"2026-12-07", owner:"HR"},
  {k:"gapreport", no:"R88", title:"201 File Completion Report",                rev:"1.0", eff:"2026-12-07", owner:"HR"},
  {k:"reminder",  no:"R89", title:"Written Reminder",                         rev:"1.0", eff:"2026-12-07", owner:"HR"},
  {k:"attrec",    no:"R90", title:"Attendance Records",                       rev:"1.0", eff:"2026-12-07", owner:"HR"},
@@ -17180,11 +17180,11 @@ function trainingSheet(empId, pgId){
           + '</div></div>' : "")
       + '</div>',
     foot:'<button class="btn danger" data-trdrop="'+esc(empId)+'|'+esc(pgId)+'">Take them off</button>'
-      + '<button class="btn" data-trprint="'+esc(empId)+'|'+esc(pgId)+'">Print record (R87)</button>'
+      + '<button class="btn" data-trprint="'+esc(empId)+'|'+esc(pgId)+'">Print record (R06)</button>'
       + '<button class="btn pri" id="tr-close">Close</button>'});
   $("#tr-close").onclick=()=>{ closeModal(); render(); };
 }
-/* R87 Role Training Record: the enrollment as the portal keeps it on the
+/* R06 Role Training Record (the number the 201 checklist already uses): the enrollment as the portal keeps it on the
    employee record — programme, start date, supervisor, and each week's paper
    with its due date, the date it was recorded, the score and the note. The
    trainee and the trainer sign on paper; HR's line takes the Settings
