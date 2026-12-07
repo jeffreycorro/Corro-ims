@@ -2271,7 +2271,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-12-05a";
+const BUILD = "2026-12-08a";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -5934,7 +5934,9 @@ function printDiscipline(dm, no, opt){
    + pfBand("RECEIVED AND ACKNOWLEDGED BY")
    + pfSign([{who:"Employee", name:e?flipName(e.name):"", role:"Signature over printed name and date"}])
    + pfBand("PREPARED BY")
-   + pfSign([{who:"HR Representative / Authorized Officer", name:S.settings.hrHead||"", role:"Signature and date"}])
+   + pfSign([{who:"HR Representative / Authorized Officer", name:S.settings.hrHead||"", role:"Signature and date"},
+             {who:"Noted by", name:S.settings.adminHead||"", role:S.settings.adminTitle||"Administrative Head"},
+             {who:"Approved by", name:S.settings.signatory||S.settings.president||"", role:S.settings.signatoryTitle||"CEO / President"}])
    + pfFoot("Disciplinary Memorandum No.", no)
    + pfISO("discipline");
   openModal({ title:"Disciplinary memorandum — "+(no||""), wide:true,
@@ -16001,7 +16003,9 @@ function previewNTE(id, justIssued){
    + '<p>This notice is not a finding. No penalty has been decided and none will be imposed until your '
    + 'explanation has been received and considered.</p></div>'
    + pfSign([["Issued by", S.settings.hrHead||"", S.settings.hrTitle||"HR Officer"],
-             ["Received by", flipName((b.e||{}).name||""), "Employee — signature over printed name and date"]])
+             ["Noted by", S.settings.adminHead||"", S.settings.adminTitle||"Administrative Head"],
+             ["Approved by", S.settings.signatory||S.settings.president||"", S.settings.signatoryTitle||"CEO / President"]])
+   + pfSign([["Received by", flipName((b.e||{}).name||""), "Employee — signature over printed name and date"]])
    + pfControl(no,"NTE No.",draft)
    + pfISO("nte");
   openModal({ title:(draft?"Preview — not yet numbered":"Notice to Explain "+no), wide:true,
@@ -21232,8 +21236,33 @@ function namesClose(a,b){
   const tb=fb.split(" ").filter(t=>t.length>=4);
   return tb.length>0 && tb.every(t=>fa.indexOf(t)>=0);
 }
-function signatorySig(){
+function signatorySigRaw(){
   return findHrSig("signatory", /jeffrey|\bcorro\b|signatory|president|\bceo\b|final approval/);
+}
+/* COE, Notice to Explain, Disciplinary and Company Memos and contracts wait for
+   Jeffrey (2026-12-08a). While one is drawn, hr-approver.js sets
+   window.__hrDocSigs: until he approves, his line and the Administrative
+   Head's stay blank; his Approve draws both. Everything else is unchanged. */
+function docSigCtx(){
+  return (typeof window!=="undefined" && window && window.__hrDocSigs) || null;
+}
+function signatorySig(){
+  const ds=docSigCtx();
+  if(ds) return ds.approved ? (ds.signatory||signatorySigRaw()) : "";
+  return signatorySigRaw();
+}
+function adminSig(){
+  return findHrSig("admin", /marian|admin(istrative)? head|corp\.? ?sec/);
+}
+/* Marian's line: drawn only on an approval document Jeffrey has approved. */
+function adminLineSig(){
+  const ds=docSigCtx();
+  return ds && ds.approved ? (ds.admin||adminSig()) : "";
+}
+/* A CEO / President line on an approval document (Approved by, Conformed). */
+function docSignatoryLine(){
+  const ds=docSigCtx();
+  return ds && ds.approved ? (ds.signatory||signatorySigRaw()) : "";
 }
 function cassieSig(rec){
   const direct=(typeof hrSigSrc==="function" ? hrSigSrc(rec||null, "cassie") : "")
@@ -21263,7 +21292,8 @@ function companySigForColumn(c){
   if(employeeSigLine(who, role)) return "";
   if(/^finance$/i.test(who)) return "";
   if(/final approval/i.test(who)) return "";
-  if(/^approved by$/i.test(who) && /ceo|president|management|signatory/i.test(role+" "+name)) return "";
+  if(/admin(istrative)? head|corp\.?\s*secretary/.test(sigBlob(who, role, name)) && !/\bhr\b/i.test(role)) return adminLineSig();
+  if(/^approved by$/i.test(who) && /ceo|president|management|signatory/i.test(role+" "+name)) return docSignatoryLine();
   if(/^evaluated by$/i.test(who)) return leaveCaSig("evaluated");
   if(/^reviewed by$/i.test(who)){
     const cat=(S.settings&&S.settings.payrollBy)||"Catherine A. Largo";
@@ -21317,7 +21347,7 @@ function companySigForChain(label, name, title){
   const nm=String(name||"");
   const blob=sigBlob(who, role, nm);
   if(/\bemployee\b|\baffiant\b|received by/.test(blob)) return "";
-  if(/admin(istrative)? head|corp\.?\s*secretary/.test(blob) && !/\bhr\b|human resource|hr dept|\bhrd\b/.test(role.toLowerCase())) return "";
+  if(/admin(istrative)? head|corp\.?\s*secretary/.test(blob) && !/\bhr\b|human resource|hr dept|\bhrd\b/.test(role.toLowerCase())) return adminLineSig();
   if(/^prepared by$/i.test(who)){
     if(/hr staff/i.test(role)){
       if(!nm || namesClose(nm, hrStaffName()) || /cassie|moran|cassandra/i.test(nm)) return cassieSig();
@@ -21345,8 +21375,8 @@ function companySigForPlain(name, role){
   if(/\bwitness\b|\bnotary\b/.test(blob)) return "";
   if(/\bemployee\b|\baffiant\b|project employee/.test(blob)) return "";
   if(/immediate supervisor/.test(blob) && !/\/\s*hr|\bhr\b|human resource/.test(blob)) return "";
-  if(/president|\bceo\b|for corro|for the company|corporate president/.test(blob)) return "";
-  if(/admin(istrative)? head|corp\.?\s*secretary/.test(blob) && !/\bhr\b/.test(String(role||"").toLowerCase())) return "";
+  if(/president|\bceo\b|for corro|for the company|corporate president/.test(blob)) return docSignatoryLine();
+  if(/admin(istrative)? head|corp\.?\s*secretary/.test(blob) && !/\bhr\b/.test(String(role||"").toLowerCase())) return adminLineSig();
   if(/hr head|hr officer|hr dept|human resource|immediate supervisor\s*\/\s*hr|\bhr\b/.test(blob)) return leaveCaSig("dept");
   if(/hr staff/.test(blob)) return cassieSig();
   return "";
@@ -21357,11 +21387,12 @@ function companyPrintBlocked(keys){
     cassie:{label:"Prepared by — Cassie ("+hrStaffName()+")", file:"cassie, casey, moran, manpower, or attendance"},
     dept:{label:"Department Head — "+(st.hrHead||"Domingo C. Monte Jr."), file:"domingo, monte, hr-head, or approved"},
     evaluated:{label:"Evaluated by — "+(st.payrollBy||"Catherine A. Largo"), file:"catherine, largo, evaluated, or payroll"},
-    signatory:{label:"Authorizing officer — "+(st.signatory||st.president||"Jeffrey James M. Corro"), file:"jeffrey, corro, ceo, or signatory"}
+    signatory:{label:"Authorizing officer — "+(st.signatory||st.president||"Jeffrey James M. Corro"), file:"jeffrey, corro, ceo, or signatory"},
+    admin:{label:"Administrative Head — "+(st.adminHead||"Marian U. Corro"), file:"marian or admin-head"}
   };
   const miss=[];
   (keys||[]).forEach(k=>{
-    const src=k==="cassie"?cassieSig():k==="dept"?leaveCaSig("dept"):k==="evaluated"?leaveCaSig("evaluated"):k==="signatory"?signatorySig():"";
+    const src=k==="cassie"?cassieSig():k==="dept"?leaveCaSig("dept"):k==="evaluated"?leaveCaSig("evaluated"):k==="signatory"?signatorySigRaw():k==="admin"?adminSig():"";
     if(!src && spec[k]) miss.push(spec[k].label+" (JPEG named "+spec[k].file+")");
   });
   if(!miss.length) return "";
@@ -21407,7 +21438,7 @@ function findHrSig(slot, hints){
   const direct=hrSigSrc(null, slot);
   if(direct) return direct;
   const map=(S.settings&&S.settings.hrSigs)||{};
-  const skip={prepared:1, approved:1, evaluated:1, signatory:1, cassie:1};
+  const skip={prepared:1, approved:1, evaluated:1, signatory:1, cassie:1, admin:1};
   const keys=Object.keys(map);
   for(let i=0;i<keys.length;i++){
     const k=keys[i];
@@ -21415,6 +21446,8 @@ function findHrSig(slot, hints){
     const p=map[k];
     if(!p||!(p.data||p.link)) continue;
     const blob=(k+" "+(p.name||"")+" "+(p.title||"")+" "+(p.slot||"")).toLowerCase().replace(/[_-]+/g," ");
+    /* "Marian Corro.png" shares Jeffrey's surname: never his, only hers */
+    if(slot!=="admin" && /\bmarian\b/.test(blob)) continue;
     if(hints.test(blob)) return p.data||p.link;
   }
   return "";
@@ -21497,7 +21530,10 @@ function hrSigSlotDefs(){
       names:[st.payrollBy||"Catherine A. Largo"]},
     {k:"signatory", label:"Final approval", role:st.signatoryTitle||st.presidentTitle||"CEO / President",
       aliases:["signatory","president","ceo","jeffrey","final approval","management"],
-      names:[st.signatory||"", st.president||"Jeffrey James M. Corro"].filter(Boolean)}
+      names:[st.signatory||"", st.president||"Jeffrey James M. Corro"].filter(Boolean)},
+    {k:"admin", label:"Administrative Head", role:st.adminTitle||"Administrative Head",
+      aliases:["marian","admin head","administrative head","corp secretary"],
+      names:[st.adminHead||"Marian U. Corro"].filter(Boolean)}
   ];
 }
 function matchHrSigFilename(filename, used){

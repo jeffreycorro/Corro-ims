@@ -209,7 +209,7 @@ const people = {
 
 describe("pipeline name search 2026-12-02a", () => {
   it("is build 2026-12-02a", () => {
-    assert.match(html, /const BUILD = "2026-12-05a"/);
+    assert.match(html, /const BUILD = "2026-12-08a"/);
     assert.match(readme, /build 2026-12-02a/);
     assert.match(readme, /Search applicant name/);
     assert.match(readme, /Scheduled before/);

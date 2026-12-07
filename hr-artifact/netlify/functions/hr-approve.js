@@ -10,6 +10,7 @@ exports.config = {
     "public/hr-ot-forms.js",
     "public/hr-decision-info.js",
     "public/hr-disburse.js",
+    "public/hr-doc-approval.js",
     "public/separated-roster.json",
     "netlify/lib/fonts/DejaVuSans-subset.ttf",
     "netlify/lib/fonts/DejaVuSans-Bold-subset.ttf",
