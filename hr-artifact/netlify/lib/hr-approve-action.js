@@ -1012,8 +1012,9 @@ function strStatus(rec) {
    Payruns HR has submitted (Finalize / Approve is Jeffrey's), and the
    Approver tab's own queue: leaves, cash advances, contracts and requests
    for disbursement. Read-only; nothing is written and nothing is audited.
-   This bot approves payrun, leave and rfd only: a cash advance or a
-   contract is listed with botCanApprove false.
+   This bot approves payrun, leave, rfd and (2026-12-08a) doc — a COE,
+   notice, memo or contract; a cash advance is listed with botCanApprove
+   false.
    ------------------------------------------------------------------ */
 const PAYRUN_HEADS = "id,status:data->>status,kind:data->>kind,from:data->>from,to:data->>to," +
   "submittedBy:data->>submittedBy,submittedAt:data->>submittedAt,rfdNo:data->>rfdNo";
@@ -1089,7 +1090,8 @@ async function listWaiting(deps) {
       detail: row.detail || "",
       evaluator: row.evaluator || "",
       when: row.when || "",
-      botCanApprove: row.kind === "leave" || row.kind === "rfd",
+      botCanApprove: row.kind === "leave" || row.kind === "rfd" || row.kind === "doc" ||
+        (row.kind === "contract" && !scanToStamp(docreg[row.id])),
     };
     if (row.kind === "rfd") {
       const r = rfds[row.id] || {};
@@ -1101,12 +1103,115 @@ async function listWaiting(deps) {
     }
     const link = openableLink(row.pdf);
     if (link) item.pdf = link;
+    if (row.kind === "doc" || row.kind === "contract") {
+      item.series = row.series || "";
+      item.approveAs = "doc";
+    }
     if (!item.botCanApprove) item.note = "Approve this one in the HR portal, Approver tab.";
     items.push(item);
   });
   const counts = {};
   items.forEach(function (it) { counts[it.kind] = (counts[it.kind] || 0) + 1; });
   return { kind: "list", at: formatManilaIso(), counts: counts, items: items };
+}
+
+/* ------------------------------------------------------------------
+   A COE, Notice to Explain, Disciplinary or Company Memo, or a contract
+   (kind "doc", 2026-12-08a): the Approver tab's Approve, as Jeffrey.
+   hrApprover.approveRecord puts Jeffrey's e-signature and the
+   Administrative Head's (Marian) on the register entry; the portal draws
+   them on the form from then on. Nothing is rendered here.
+   ------------------------------------------------------------------ */
+async function findDoc(deps, id) {
+  const key = String(id || "").trim();
+  if (!key) return null;
+  const direct = await deps.getDoc("docreg", key);
+  if (direct && direct.data) return { id: direct.id, data: Object.assign({ id: direct.id }, direct.data) };
+  const all = await loadMap(deps, "docreg");
+  const hits = Object.keys(all)
+    .map(function (k) { return all[k]; })
+    .filter(function (d) { return d && d.status !== "Void" && hrDisburseSameNo(d.no, key); });
+  if (hits.length > 1) throw fail(409, "More than one document uses that number.", "ambiguous");
+  if (!hits.length) return null;
+  return { id: hits[0].id, data: hits[0] };
+}
+
+/* A contract the employee signed on paper and HR uploaded: the portal's Approve
+   stamps Jeffrey onto that scan. This door cannot, so it leaves those to the portal. */
+function scanToStamp(rec) {
+  return !!(rec && hrApprover.isEmploymentContract(rec) && hrApprover.employeeUploadUrl(rec, "contract"));
+}
+
+/* "COE2026 - 05" and "coe2026-5" are one number (same rule as the page). */
+function hrDisburseSameNo(a, b) {
+  return require("../../public/hr-doc-approval").sameNo(a, b);
+}
+
+async function approveDoc(body, deps, dryRun) {
+  const id = String(body.id || "").trim();
+  if (!id || id.length > 80) throw fail(400, "A document id or number is required.", "bad_request");
+  const found = await findDoc(deps, id);
+  if (!found) throw fail(404, "That document was not found.", "not_found");
+  const rec = found.data;
+  if (!hrApprover.isApprovalDoc(rec)) {
+    throw fail(409, "That document does not go through approval.", "not_waiting");
+  }
+  if (rec.approverStatus === "Approved" && rec.pdfIncludesSignature) {
+    return responseBody({
+      item: rec.no || found.id,
+      kind: "doc",
+      newStatus: "Approved",
+      approvedAt: rec.approvedAt || "",
+      dryRun: dryRun,
+      steps: [],
+      already: true,
+    });
+  }
+  if (rec.approverStatus !== hrApprover.FOR_APPROVAL) {
+    throw fail(409, "That document is " + (rec.approverStatus || rec.status || "not waiting") + ", not For approval.", "not_waiting");
+  }
+  if (scanToStamp(rec)) {
+    throw fail(409, "This contract has a signed scan to stamp. Approve it in the HR portal, Approver tab.", "needs_portal");
+  }
+  const settingsRow = await deps.getDoc("meta", "settings");
+  const S = { settings: Object.assign({}, (settingsRow && settingsRow.data) || {}), employees: {} };
+  const signature = hrApprover.signatureSrc(S);
+  const adminSignature = hrApprover.adminSignatureSrc(S);
+  if (!signature) throw fail(409, "Jeffrey's e-signature is not in Settings → HR e-signatures.", "missing_signature");
+  if (!adminSignature) throw fail(409, "Marian's e-signature (Administrative Head) is not in Settings → HR e-signatures.", "missing_signature");
+  const now = deps.now || manilaStamp();
+  const result = hrApprover.approveRecord(rec, {
+    kind: hrApprover.isEmploymentContract(rec) ? "contract" : "doc",
+    signature: signature,
+    adminSignature: adminSignature,
+    adminBy: S.settings.adminHead || "Marian U. Corro",
+    by: APPROVER,
+    at: formatManilaIso(),
+    on: deps.today || formatManilaDate(),
+  });
+  if (!result.ok) throw fail(409, result.error || "The document was not approved.", "not_approved");
+  if (!dryRun) {
+    /* the register row keeps its own id: the portal opens and queues by it */
+    const next = Object.assign({}, result.record, { id: found.id });
+    await deps.setDoc("docreg", found.id, next);
+    await writeAudit(deps, {
+      itemId: rec.no || found.id,
+      kind: "doc",
+      dryRun: false,
+      ok: true,
+      newStatus: "Approved",
+      detail: { series: rec.seriesKey || "", docId: found.id },
+    });
+  }
+  return responseBody({
+    item: rec.no || found.id,
+    kind: "doc",
+    newStatus: "Approved",
+    approvedAt: dryRun ? "" : now,
+    dryRun: dryRun,
+    steps: ["approve"],
+    already: false,
+  });
 }
 
 function parseBody(event) {
@@ -1130,8 +1235,8 @@ async function perform(event, deps) {
   const kind = String(body.kind || "").trim().toLowerCase();
   const dryRun = body.dryRun === true || body.dryRun === "true" || body.dryRun === 1;
   if (kind === "list") return json(200, await listWaiting(deps));
-  if (kind !== "payrun" && kind !== "leave" && kind !== "rfd" && kind !== "rfd-regenerate") {
-    throw fail(400, "kind must be list, payrun, leave, rfd, or rfd-regenerate.", "bad_request");
+  if (kind !== "payrun" && kind !== "leave" && kind !== "rfd" && kind !== "rfd-regenerate" && kind !== "doc") {
+    throw fail(400, "kind must be list, payrun, leave, rfd, rfd-regenerate, or doc.", "bad_request");
   }
   /* which key and which caller, for the audit row (never the secret) */
   const client = String(body.client || "").replace(/[^\w .()@:-]/g, "").slice(0, 60);
@@ -1143,7 +1248,9 @@ async function perform(event, deps) {
         ? await approveRfd(body, deps, dryRun)
         : kind === "rfd-regenerate"
           ? await regenerateRfd(body, deps, dryRun)
-          : await approveLeave(body, deps, dryRun);
+          : kind === "doc"
+            ? await approveDoc(body, deps, dryRun)
+            : await approveLeave(body, deps, dryRun);
     if (dryRun) {
       await writeAudit(deps, {
         itemId: result.item,
