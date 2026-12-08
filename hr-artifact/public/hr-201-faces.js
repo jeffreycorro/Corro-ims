@@ -55,6 +55,9 @@
   var ID_SLOTS = ["govid", "nbi", "license", "sss", "phic", "hdmf", "tin", "datasheet", "resume"];
   var MAX_SOURCES = 6;
   var MIN_SCORE = 0.6;
+  /* 08n: on the live run real faces scored 0.88-0.97 and the form lines of a
+     data sheet 0.67-0.75. Below this a face shows unticked, "not sure". */
+  var SURE_SCORE = 0.85;
   var OUT_W = 300, OUT_H = 400;
 
   function str(v) { return v == null ? "" : String(v); }
@@ -421,25 +424,40 @@
     return c.toDataURL("image/jpeg", 0.86);
   }
 
-  /* One person: try their files in order until a face turns up. */
+  function isSure(score) { return Number(score) >= SURE_SCORE; }
+
+  /* What a finished search shows: the first sure face (ticked); else the
+     surest unsure one, unticked and marked "not sure"; else none. */
+  function settle(sure, unsure, tried, sourceCount) {
+    if (sure) return Object.assign({}, sure, { status: "found", tried: tried, use: true, unsure: false });
+    if (unsure) return Object.assign({}, unsure, { status: "found", tried: tried, use: false, unsure: true });
+    return { status: sourceCount ? "none" : "nothing", tried: tried };
+  }
+
+  /* One person: try their files in order until a sure face turns up. An
+     unsure one (a data sheet's form lines) is kept while the rest are tried. */
   function findFor(host, L, S, e) {
     var docFilesOf = docFilesFn(host);
     return personFiles(S, e).then(function (pf) {
       var sources = sourcesFor(e, pf.files, docFilesOf, pf.how);
       var tried = 0;
+      var unsure = null;
       var next = function (i) {
-        if (i >= sources.length || state(S).stop) return { status: sources.length ? "none" : "nothing", tried: tried };
+        if (i >= sources.length || state(S).stop) return settle(null, unsure, tried, sources.length);
         var src = sources[i];
         tried++;
         return fetchSource(src).then(function (file) {
           return pagesOf(host, L, file).then(function (pages) {
             for (var p = 0; p < pages.length; p++) {
               var face = detectFaces(host, L, pages[p]);
-              if (face) return { status: "found", tried: tried, preview: cropFace(host, pages[p], face), from: src.from, title: file.title || src.title, score: face.score, use: true };
+              if (!face) continue;
+              var hit = { preview: cropFace(host, pages[p], face), from: src.from, title: file.title || src.title, score: face.score };
+              if (isSure(face.score)) return hit;
+              if (!unsure || face.score > unsure.score) unsure = hit;
             }
             return null;
           });
-        }).catch(function () { return null; }).then(function (hit) { return hit || next(i + 1); });
+        }).catch(function () { return null; }).then(function (hit) { return hit ? settle(hit, null, tried, sources.length) : next(i + 1); });
       };
       return next(0);
     });
@@ -576,7 +594,8 @@
     if (r && r.status === "looking") cell = '<span class="lbl">looking…</span>';
     else if (r && r.status === "found") {
       cell = '<label style="display:flex;gap:10px;align-items:center"><img src="' + esc(r.preview) + '" alt="" style="width:60px;height:80px;object-fit:cover;border-radius:6px;border:1px solid var(--line,#ddd)">'
-        + (r.saved ? '<span class="pill ok">saved</span>' : '<span><input type="checkbox" data-face-use="' + esc(id) + '"' + (r.use ? " checked" : "") + '> use this</span>')
+        + (r.saved ? '<span class="pill ok">saved</span>' : '<span><input type="checkbox" data-face-use="' + esc(id) + '"' + (r.use ? " checked" : "") + '> use this'
+          + (r.unsure ? ' <span class="pill warn" title="The finder was not sure this is a face. Tick it only if it is this person.">not sure — check</span>' : "") + "</span>")
         + '<span class="lbl" style="max-width:260px">from ' + esc(r.from) + ": " + esc(r.title) + "</span></label>"
         + (r.error ? '<div style="color:var(--crit,#a33)">' + esc(r.error) + "</div>" : "");
     } else if (r && r.status === "none") cell = '<span class="lbl">no face found in ' + (r.tried || 0) + " file" + (r.tried === 1 ? "" : "s") + "</span>";
@@ -739,10 +758,13 @@
     faceOf: faceOf,
     folderIdOf: folderIdOf,
     folderIndex: folderIndex,
+    isSure: isSure,
+    SURE_SCORE: SURE_SCORE,
     nameKey: nameKey,
     numberedFiles: numberedFiles,
     pickFace: pickFace,
     setFace: setFace,
+    settle: settle,
     sourcesFor: sourcesFor,
     tilesFor: tilesFor,
     viewHtml: viewHtml,

@@ -92,6 +92,12 @@ function defaultStore() {
       const rows = await supabase.rest({ method: "GET", path: "/rest/v1/docs", query: "collection=eq.projects&select=id,data" });
       return (Array.isArray(rows) ? rows : []).map(function (r) { return r && r.data; }).filter(Boolean);
     },
+    /* the latest Daily Manpower day on or before `date`: where HR has put people */
+    async latestDay(date) {
+      const id = "d" + String(date).replace(/-/g, "");
+      const rows = await supabase.rest({ method: "GET", path: "/rest/v1/docs", query: "collection=eq.daily&id=lte." + enc(id) + "&order=id.desc&limit=1&select=id,rows:data->rows" });
+      return Array.isArray(rows) && rows[0] ? { id: rows[0].id, rows: rows[0].rows || {} } : null;
+    },
     async putPhoto(path, bytes) {
       let res = await storageCall("POST", "/object/" + BUCKET + "/" + path, bytes, "image/jpeg");
       if (!res.ok && (res.status === 404 || /bucket not found/i.test(JSON.stringify(res.json || "")))) {
@@ -210,9 +216,18 @@ function makeHandler(deps) {
 
   async function roster() {
     const at = now();
-    const r = await liveRoster(at);
-    const people = r.list.map(function (p) { return { id: p.id, name: p.name }; });
-    return json(200, { ok: true, now: at.toISOString(), today: clock.manilaDate(at), people: people });
+    const today = clock.manilaDate(at);
+    const [r, projects, day] = await Promise.all([
+      liveRoster(at),
+      store.projects(),
+      typeof store.latestDay === "function" ? store.latestDay(today).catch(function () { return null; }) : null,
+    ]);
+    const rows = (day && day.rows) || {};
+    /* 08n: each person's site and the pinned sites, so the phone can warn a
+       worker far from their site, with or without signal. No numbers, rates
+       or 201 ids: the site report already shows who works where. */
+    const people = r.list.map(function (p) { return { id: p.id, name: p.name, site: clock.siteFor(r.byId[p.empId], rows[p.empId]) }; });
+    return json(200, { ok: true, now: at.toISOString(), today: today, people: people, sites: clock.rosterSites(clock.pinnedSites(projects)) });
   }
 
   async function punch(body, event) {
