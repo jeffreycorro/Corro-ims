@@ -191,10 +191,11 @@ function defaultStore() {
       });
       return Array.isArray(rows) ? rows : [];
     },
-    /* 08p: afternoon reports of the last few days that planned overtime */
+    /* 08p: site reports of the last few days: afternoon plans and (08q)
+       the mornings that already answered them */
     async recentReports(from, to) {
       try {
-        const query = "select=id,work_date,part,site,status,counted_at,submitted_at,ot&part=eq.pm&status=neq.Rejected"
+        const query = "select=id,work_date,part,site,status,counted_at,submitted_at,ot&status=neq.Rejected"
           + "&work_date=gte." + enc(from) + "&work_date=lte." + enc(to) + "&order=counted_at.asc&limit=500";
         const rows = await supabase.rest({ method: "GET", path: TABLE, query: query });
         return Array.isArray(rows) ? rows : [];
@@ -202,6 +203,12 @@ function defaultStore() {
         if (clock.missingColumn(err)) return [];
         throw err;
       }
+    },
+    /* 08q: the plans that already have a Morning OT Report in the portal */
+    async otConfirmed(from, to) {
+      const query = "collection=eq.otreps&data->>otDate=gte." + enc(from) + "&data->>otDate=lte." + enc(to) + "&select=id,planId:data->>planId&limit=1000";
+      const rows = await supabase.rest({ method: "GET", path: "/rest/v1/docs", query: query });
+      return (Array.isArray(rows) ? rows : []).map(function (r) { return r && r.planId; }).filter(Boolean);
     },
     /* 08p: Afternoon OT Plans HR made in the portal for those days */
     async otPlans(from, to) {
@@ -271,11 +278,16 @@ function makeHandler(deps) {
     if (typeof store.recentReports !== "function" && typeof store.otPlans !== "function") return null;
     const from = new Date(Date.parse(date + "T00:00:00Z") - 3 * 86400000).toISOString().slice(0, 10);
     const to = new Date(Date.parse(date + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
-    const [reports, plans] = await Promise.all([
+    const [reports, plans, confirmed] = await Promise.all([
       typeof store.recentReports === "function" ? store.recentReports(from, to).catch(function () { return []; }) : [],
       typeof store.otPlans === "function" ? store.otPlans(from, to).catch(function () { return []; }) : [],
+      /* 08q: without this list a confirmed plan could be offered again, so
+         a failed read means no plan is offered (the phone can still add
+         people who did OT) */
+      typeof store.otConfirmed === "function" ? store.otConfirmed(from, to).then(function (x) { return x; }, function () { return null; }) : [],
     ]);
-    return sr.lastNightOf({ reports: reports, plans: plans, site: site, date: date });
+    if (confirmed === null) return null;
+    return sr.lastNightOf({ reports: reports, plans: plans, confirmed: confirmed, site: site, date: date });
   }
 
   async function crew(body) {

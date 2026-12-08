@@ -274,11 +274,27 @@ function otPlanOf(raw, ctx, people) {
 
 /* Last night's plan for a site, for the morning report: the latest day in
    the 3 days before `date` with an afternoon report that planned OT, or an
-   Afternoon OT Plan HR made in the portal. o = {reports, plans, site, date}
-   reports: afternoon site reports (rows with ot); plans: otplans documents. */
+   Afternoon OT Plan HR made in the portal. o = {reports, plans, confirmed,
+   site, date}: reports = site reports of those days (afternoon plans and
+   morning confirmations); plans = otplans documents; confirmed = the planIds
+   of Morning OT Reports already in the portal.
+   08q: a plan is skipped once it is answered — a Morning OT Report has it,
+   or a morning site report after it has passed (that morning was the one to
+   confirm it). Asking again would make a second Morning OT Report, and the
+   OT sync adds a second clock span: double pay. */
 function lastNightOf(o) {
   const from = addDays(o.date, -OT_LOOKBACK_DAYS);
   const to = addDays(o.date, -1);
+  const done = {};
+  (o.confirmed || []).forEach(function (id) { if (id) done[str(id)] = true; });
+  let lastMorning = "";
+  (o.reports || []).forEach(function (r) {
+    if (!r || r.part !== "am" || r.status === "Rejected" || !sameSite(r.site, o.site)) return;
+    const d = str(r.work_date).slice(0, 10);
+    if (d < from || d > to) return;
+    if (d > lastMorning) lastMorning = d;
+    ((r.ot && r.ot.planIds) || []).forEach(function (id) { done[str(id)] = true; });
+  });
   const cands = [];
   (o.reports || []).forEach(function (r) {
     if (!r || r.part !== "pm" || r.status === "Rejected") return;
@@ -299,7 +315,10 @@ function lastNightOf(o) {
     if (!rows.length || p.noOt) return;
     cands.push({ date: d, at: str(p.filedOn), id: str(p.id), start: (rows[0] && rows[0].start) || OT_START, task: "", rows: rows, phone: false });
   });
-  if (!cands.length) return null;
+  const open = cands.filter(function (c) { return !done[c.id] && c.date >= lastMorning; });
+  if (!open.length) return null;
+  cands.length = 0;
+  open.forEach(function (c) { cands.push(c); });
   const day = cands.map(function (c) { return c.date; }).sort().pop();
   const onDay = cands.filter(function (c) { return c.date === day; });
   /* the latest afternoon report counts (as on HR's screen); HR's own plans add */
