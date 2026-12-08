@@ -400,6 +400,9 @@
     return list.length && /^https?:\/\//i.test(list[0]) ? { src: "", href: list[0] } : null;
   }
   function photo201Of(host, emp) {
+    /* 2026-12-08m: the face saved on 201 Photos comes first */
+    var face = String((emp && emp.face) || "");
+    if (/^\/\.netlify\/functions\/files\?path=[A-Za-z0-9._%\-\/]+$/.test(face)) return { src: face, href: face };
     var files = [];
     try {
       var slot = emp && emp.docs && emp.docs.photo;
