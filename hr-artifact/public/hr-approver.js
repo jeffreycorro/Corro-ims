@@ -1217,25 +1217,35 @@
     return null;
   }
 
+  /* host.__hrDocRec is the register entry being drawn (hr-doc-sign.js puts
+     the employee's signature on their line from it); __hrLastDocRec stays
+     after the draw so a wrapper can tell which document just opened. */
   function withDocSigs(host, rec, opts, fn) {
     var prev = host.__hrDocSigs;
     var prevW = host.__hrForApproval;
+    var prevR = host.__hrDocRec;
     try {
       var sigs = docSigsFor(bindStore(host), rec, opts);
       host.__hrDocSigs = sigs;
+      host.__hrDocRec = rec || null;
+      if (rec) host.__hrLastDocRec = rec;
       if (sigs && sigs.waiting) host.__hrForApproval = true;
       return fn();
     } finally {
       host.__hrDocSigs = prev;
       host.__hrForApproval = prevW;
+      host.__hrDocRec = prevR;
     }
   }
 
   function withStamp(host, kind, rec, fn) {
     var prevS = host.__hrStamp;
     var prevW = host.__hrForApproval;
+    var prevR = host.__hrDocRec;
     var S = bindStore(host);
     try {
+      host.__hrDocRec = rec || null;
+      if (rec && kind === "contract") host.__hrLastDocRec = rec;
       if (rec && rec.pdfIncludesSignature) {
         var test = kind === "leave" ? leaveStampTest : kind === "ca" ? caStampTest : contractStampTest;
         var who = signatoryName(S);
@@ -1265,6 +1275,7 @@
     } finally {
       host.__hrStamp = prevS;
       host.__hrForApproval = prevW;
+      host.__hrDocRec = prevR;
     }
   }
 
@@ -1794,6 +1805,7 @@
     adminSignatureSrc: adminSignatureSrc,
     docSigsFor: docSigsFor,
     withDocSigs: withDocSigs,
+    withStamp: withStamp,
     approverHtml: approverHtml,
     gateHtml: gateHtml,
     isApproverUnlocked: isApproverUnlocked,

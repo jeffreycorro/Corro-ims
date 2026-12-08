@@ -158,7 +158,9 @@
         "right:max(8px,env(safe-area-inset-right,0px));z-index:2147483646;font-family:system-ui,sans-serif}" +
         "button{min-height:44px;min-width:44px;padding:8px 14px;border:1px solid #3a4a63;border-radius:8px;" +
         "background:#243044;color:#f4f1ea;font-size:14px;font-weight:650;cursor:pointer}" +
-        "button:disabled{opacity:0.6}";
+        "button:disabled{opacity:0.6}" +
+        /* it sits outside <body>, so the print layer does not hide it */
+        "@media print{:host{display:none!important}}";
       shadow.appendChild(style);
       var btn = document.createElement("button");
       btn.type = "button";
@@ -1051,6 +1053,12 @@
     loadCompanion("/hr-discipline.js", "data-hr-discipline");
     /* after hr-approver.js: COE, notices, memos and contracts wait for Jeffrey */
     loadCompanion("/hr-doc-approval.js", "data-hr-doc-approval");
+    /* QR codes: the Phone Time Clock poster (and the iPad signing panel, with hr-doc-sign.js) */
+    loadCompanion("/hr-qr.js", "data-hr-qr");
+    /* Phone Time Clock: HR reviews punches from /clock before they reach Daily Manpower */
+    loadCompanion("/hr-timeclock.js", "data-hr-timeclock");
+    /* after hr-doc-approval.js: send approved documents to employees to sign */
+    loadCompanion("/hr-doc-sign.js", "data-hr-doc-sign");
   }
 
   var apiObj = {

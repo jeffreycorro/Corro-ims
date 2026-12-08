@@ -428,6 +428,7 @@ input[data-cf]:focus{border-color:var(--accent);outline:2px solid var(--accent);
   html.printing #print-layer{display:block!important;position:static}
   html.printing #print-layer .pf{width:auto;max-width:none;box-shadow:none;border:0;margin:0}
   html.printing{background:#fff}
+  html.printing body{background:#fff!important}
   .pf-head,.pf-title,.pf-sub,.pf-band,.pf-iso,.pf-rev,.pf-foot,
   .pf-sign,.pf-t,.kvt,#print-layer table{break-inside:avoid;page-break-inside:avoid}
   .pf-leave-sheet,.pf.pf-leave{page:leave-request;break-inside:avoid;page-break-inside:avoid}
@@ -2277,7 +2278,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-12-08b";
+const BUILD = "2026-12-08h";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -3467,6 +3468,10 @@ function pfSign(cols){
       const src=companySigForColumn(o);
       if(src) o.src=src;
     }
+    /* hr-doc-sign.js: the day Jeffrey approved, or the day the employee signed */
+    if(o.date==null && typeof pfColumnDate==="function"){
+      try{ o.date=pfColumnDate(o)||""; }catch(e){ o.date=""; }
+    }
     return o;
   });
   return '<table class="pf-sign"><tr>'
@@ -3478,7 +3483,7 @@ function pfSign(cols){
         + (c.name ? esc(c.name)
                   : '<i style="font-weight:400;color:#9c3131">'+(c.missing?esc(c.missing):"name not set — Settings")+'</i>')+'</span>'
         + '<span class="rl">'+esc(c.role||"Signature over printed name")+'</span></td>').join("")+'</tr><tr>'
-    + cols.map(()=>'<td style="text-align:left;font-size:10px">Date: ______________</td>').join("")+'</tr></table>';
+    + cols.map(c=>'<td style="text-align:left;font-size:10px">Date: '+(c.date?'<u>'+esc(c.date)+'</u>':'______________')+'</td>').join("")+'</tr></table>';
 }
 function pfFoot(label, no){
   return '<table class="pf-foot"><tr><td style="width:34%">&nbsp;</td>'
@@ -4315,18 +4320,25 @@ function jdComplete(e){ const j=jdOf(e); return !!(j.ok && j.purpose && j.duties
 function mergeCtx(e,extra){
   e=e||{};
   const st=S.settings;
+  /* One figure for the rate, its words and the monthly salary. The words used
+     to come from the bare figure on the record while the number came from the
+     rate register, so a contract could say one amount in words and another in
+     figures. */
+  const rr=rateAsOf(e, e.contractStart||TODAY)||currentRate(e);
+  const rate=rr&&rr.rate ? rr.rate : (e.dailyRate||0);
+  const rateType=rr&&rr.rate ? (rr.rateType||e.rateType||"Daily") : (e.rateType||"Daily");
+  const allow=rr&&rr.rate&&rr.allowance ? rr.allowance : (e.allowance||0);
   const c={
     COMPANY:st.company||"", COMPANY_ADDRESS:st.address||"", TIN:st.tin||"", TODAY:longDate(TODAY),
     EMP_NO:e.empNo||"", NAME:e.name||"", FULL_NAME:flipName(e.name)||"", ADDRESS:e.address||"",
     POSITION:e.position||"", DEPT:e.dept||"", PROJECT:e.project||"", SUPERVISOR:e.supervisor||"",
     STATUS:e.status||"", DATE_HIRED:longDate(e.dateHired), PROBATION_END:longDate(probationEnd(e.dateHired)),
     CONTRACT_START:longDate(e.contractStart), CONTRACT_END:longDate(e.contractEnd),
-    DAILY_RATE:(function(){ const r=rateAsOf(e, e.contractStart||TODAY)||currentRate(e);
-      return r&&r.rate?peso(r.rate):(e.dailyRate?peso(e.dailyRate):""); })(),
-    RATE_TYPE:e.rateType||"Daily",
+    DAILY_RATE:rate?peso(rate):"",
+    RATE_TYPE:rateType,
     SIGNATORY:st.signatory||"", SIGNATORY_TITLE:st.signatoryTitle||"", HR_HEAD:st.hrHead||"", HR_TITLE:st.hrTitle||"",
     EXPLAIN_DAYS:String(st.explainDays||5),
-    HOME_ADDRESS:e.address||"", ALLOWANCE:e.allowance?peso(e.allowance):"",
+    HOME_ADDRESS:e.address||"", ALLOWANCE:allow?peso(allow):"",
     /* supplied by the certificate screen when one is issued; defaulted here so a
        reprint does not put {{END_STATEMENT}} on the page */
     END_STATEMENT: e.status==="Separated" && e.separatedOn ? longDate(e.separatedOn) : "the present",
@@ -4337,9 +4349,9 @@ function mergeCtx(e,extra){
        not changed. Built from the role record, it cannot be anyone else's. */
     JD_TITLE:  jdOf(e).title, JD_DEPT: jdOf(e).dept, JD_STATUS: e.status||"",
     JD_LOCATION: st.address||"", JD_PURPOSE: jdOf(e).purpose, JD_DUTIES: jdOf(e).duties,
-    RATE_WORDS:e.dailyRate?pesoWords(e.dailyRate):"", ALLOWANCE_WORDS:e.allowance?pesoWords(e.allowance):"",
-    MONTHLY_SALARY:(e.rateType==="Monthly"&&e.dailyRate)?peso(e.dailyRate):"",
-    MONTHLY_SALARY_WORDS:(e.rateType==="Monthly"&&e.dailyRate)?pesoWords(e.dailyRate):"",
+    RATE_WORDS:rate?pesoWords(rate):"", ALLOWANCE_WORDS:allow?pesoWords(allow):"",
+    MONTHLY_SALARY:(rateType==="Monthly"&&rate)?peso(rate):"",
+    MONTHLY_SALARY_WORDS:(rateType==="Monthly"&&rate)?pesoWords(rate):"",
     NAME_CAPS:(flipName(e.name)||"").toUpperCase(),
     PROJECT_LOCATION:e.projectLocation||"",
     DAY_ORD:ordinal(new Date(TODAY+"T00:00:00").getDate()), MONTH_NAME:MONTHS[new Date(TODAY+"T00:00:00").getMonth()],
@@ -4351,12 +4363,148 @@ function mergeCtx(e,extra){
   return Object.assign(c, extra||{});
 }
 function mergeDoc(body,ctx){
+  /* No allowance prints "an additional allowance of N/A", not "N/A (N/A)"
+     (Jeffrey, 8 Dec 2026: "just sa N/A for allowance"). */
+  if(ctx && ctx.ALLOWANCE==="N/A")
+    body=String(body||"").replace(/\{\{ALLOWANCE_WORDS\}\}\s*\(\{\{ALLOWANCE\}\}\)/g,"N/A");
   return String(body||"").replace(/\{\{([A-Z_]+)\}\}/g,(m,k)=> (ctx[k]!=null && ctx[k]!=="") ? ctx[k] : m);
 }
 function mergeHTML(body,ctx){
   /* Unresolved tokens stay visible and highlighted so nobody prints a
      contract with a blank where the rate should be. */
   return esc(mergeDoc(body,ctx)).replace(/\{\{([A-Z_]+)\}\}/g,'<span class="merge">[$1]</span>');
+}
+
+/* ============ contract auto-fill (2026-12-08b) ============ */
+/* Jeffrey, 8 Dec 2026: "improve the making of the contracts" → "Auto-fill from
+   201". The 201 file already holds the last contract (its number and term),
+   the dated rate, the project and its location. A renewal used to need all of
+   that typed again, so contracts were made outside the portal: of the 63
+   filed by then, one came from here. Each value below says where it came from
+   and can be changed in the composer for that document alone. */
+const AUTO_TOKENS = ["PRIOR_CONTRACT_NO","CONTRACT_START","CONTRACT_END","PROJECT","PROJECT_LOCATION",
+  "POSITION","DAILY_RATE","MONTHLY_SALARY","ALLOWANCE","HOME_ADDRESS","ADDRESS","EMP_NO","DATE_HIRED"];
+const AUTO_WORDS = { DAILY_RATE:"RATE_WORDS", ALLOWANCE:"ALLOWANCE_WORDS", MONTHLY_SALARY:"MONTHLY_SALARY_WORDS" };
+/* The latest contract on the 201 file: the filed ones (number, start, end),
+   else the number and term the record itself carries. A term on the record
+   with no contract number and no signed contract on file is the new hire's
+   FIRST contract still to be made, not one to renew (2026-12-08g: Pedro, a
+   new hire with his dates typed in, opened on the Renewal form). */
+function lastContract(e){
+  const list=((e&&e.contracts)||[]).filter(k=>k && (k.no||k.start||k.end));
+  if(list.length) return list.slice().sort((a,b)=>
+    String(b.end||b.start||"").localeCompare(String(a.end||a.start||"")))[0];
+  if(!e) return null;
+  const no=e.contractNo || (typeof contractNoFor==="function" ? contractNoFor(e) : "") || "";
+  const signedOnFile=((e.docs||{}).contract||{}).s==="on";
+  return (no || (signedOnFile && e.contractEnd)) ? { no, start:e.contractStart||"", end:e.contractEnd||"" } : null;
+}
+/* How long the last contract ran, in whole months, keeping HR's own way of
+   writing the end (July 3 – October 3 is three months; so is July 3 –
+   October 2). 0 when it was not a whole number of months. */
+function termMonths(a,b){
+  if(!a||!b||b<=a) return { months:0, offset:0 };
+  for(let m=1;m<=36;m++){
+    const x=addMonths(a,m), off=daysBetween(x,b);
+    if(Math.abs(off)<=1) return { months:m, offset:off };
+    if(x>b) break;
+  }
+  return { months:0, offset:0 };
+}
+function isRenewalTpl(tpl, body){
+  return String(body||"").indexOf("{{PRIOR_CONTRACT_NO}}")>=0
+    || /renew|extension/i.test(String((tpl&&tpl.name)||""));
+}
+function contractAuto(e, tpl, body){
+  const out={ ctx:{}, rows:[], notes:[], renewal:false };
+  if(!e) return out;
+  body=String(body||"");
+  const uses=t=>body.indexOf("{{"+t+"}}")>=0;
+  const set=(t, raw, shown, src)=>{
+    if(!uses(t) || raw==null || raw==="") return;
+    out.ctx[t]=shown; out.rows.push({ t, raw:String(raw), src });
+  };
+  const name=flipName(e.name)||"this employee";
+  const last=lastContract(e);
+  out.renewal=isRenewalTpl(tpl, body);
+
+  /* the term: a renewal starts the day after the last contract ends and runs
+     as long as it did; anything else is the term on the record */
+  let start=e.contractStart||"", end=e.contractEnd||"";
+  let startSrc="201 record", endSrc="201 record";
+  if(out.renewal){
+    if(last && last.end){
+      const m=termMonths(last.start, last.end);
+      start=addDays(last.end,1);
+      end = m.months ? addDays(addMonths(start,m.months), m.offset)
+          : last.start ? addDays(start, daysBetween(last.start,last.end)) : "";
+      const lastName=last.no ? "contract "+last.no : "the last contract";
+      startSrc="the day after "+lastName+" ends ("+longDate(last.end)+")";
+      endSrc= m.months ? "same "+m.months+"-month term as "+lastName : "same length as "+lastName;
+      if(start<addDays(TODAY,-30)) out.notes.push(lastName.replace(/^./,x=>x.toUpperCase())+" ended on "
+        +longDate(last.end)+". The renewal starts the day after it — change the start if there was a gap.");
+      if(last.no) set("PRIOR_CONTRACT_NO", last.no, last.no, "last contract on the 201 file");
+    } else {
+      start=""; end="";
+      out.notes.push("No earlier contract is on "+name+"'s 201 file — type the previous contract no. and the term.");
+    }
+  }
+  set("CONTRACT_START", start, longDate(start), startSrc);
+  set("CONTRACT_END", end, longDate(end), endSrc);
+
+  /* the rate as of the day the contract starts (today, for a form with no
+     start), with its words from the same figure */
+  const rateDay = uses("CONTRACT_START") && start ? start : TODAY;
+  const r = rateAsOf(e, rateDay) || currentRate(e);
+  if(r && r.rate){
+    const rsrc = "rate register"+(r.from ? ", from "+longDate(r.from) : "");
+    const monthly = (r.rateType||e.rateType)==="Monthly";
+    set("DAILY_RATE", r.rate, peso(r.rate), rsrc);
+    if(uses("RATE_WORDS")) out.ctx.RATE_WORDS=pesoWords(r.rate);
+    if(monthly){
+      set("MONTHLY_SALARY", r.rate, peso(r.rate), rsrc);
+      if(uses("MONTHLY_SALARY_WORDS")) out.ctx.MONTHLY_SALARY_WORDS=pesoWords(r.rate);
+      if(uses("DAILY_RATE") && /per day|daily/i.test(body))
+        out.notes.push(name+"'s rate on file is "+peso(r.rate)+" a month, but this form states a daily wage. Check the form and the rate.");
+    } else if(uses("MONTHLY_SALARY") && !uses("DAILY_RATE")){
+      out.notes.push(name+"'s rate on file is "+peso(r.rate)+" a day, but this form states a monthly salary. Check the form and the rate.");
+    }
+    const allow = r.allowance>0 ? r.allowance : (e.allowance||0);
+    if(allow>0){
+      set("ALLOWANCE", allow, peso(allow), rsrc);
+      if(uses("ALLOWANCE_WORDS")) out.ctx.ALLOWANCE_WORDS=pesoWords(allow);
+    } else if(uses("ALLOWANCE")){
+      /* none on the register: the contract says N/A (Jeffrey, 8 Dec 2026) */
+      set("ALLOWANCE", "N/A", "N/A", "rate register (none on file)");
+      if(uses("ALLOWANCE_WORDS")) out.ctx.ALLOWANCE_WORDS="N/A";
+    }
+  }
+
+  /* the project, and where it is: typed once on the project list */
+  const pj = e.project ? projectByName(e.project) : null;
+  set("PROJECT", e.project, e.project, "201 record");
+  const loc = e.projectLocation || (pj && pj.location) || "";
+  set("PROJECT_LOCATION", loc, loc, e.projectLocation ? "201 record" : "project list (Settings → Projects)");
+  if(uses("PROJECT_LOCATION") && !loc && e.project)
+    out.notes.push("There is no location for "+e.project+" yet. Type it in the blank below and it is saved on the project, so every contract for "+e.project+" gets it.");
+  if(pj && pj.status==="Closed" && uses("PROJECT"))
+    out.notes.push(e.project+" is marked Closed in Settings → Projects.");
+
+  set("POSITION", e.position, e.position, "201 record");
+  set("HOME_ADDRESS", e.address, e.address, "201 record");
+  set("ADDRESS", e.address, e.address, "201 record");
+  set("EMP_NO", e.empNo, e.empNo, "201 record");
+  set("DATE_HIRED", e.dateHired, longDate(e.dateHired), "201 record");
+  return out;
+}
+/* The form a person most likely needs next, so Generate opens on it. Only the
+   project-based case is clear-cut (48 of 73 on the roster, renewed every few
+   months); for everyone else HR picks. */
+function defaultContractTpl(e){
+  if(!e || !statusIsProjectBased(e.status)) return "";
+  const has=id=>S.templates[id] ? id : "";
+  const last=lastContract(e);
+  return (last && last.end ? has("t_projrenew_ccd") : "") || has("t_proj_ccd");
 }
 
 /* ============ contract state ============ */
@@ -12922,7 +13070,14 @@ async function fileDailyToDrive(rec, body){
    the rate as of their own start date, and the current rate is simply the most
    recent one that has taken effect. */
 function rateHistory(e){
-  return ((e && e.rates) || []).slice().sort((a,b)=>(b.from||"").localeCompare(a.from||""));
+  /* Two entries can share a start date: a switch from daily to monthly pay was
+     logged as a second line effective the same day as the daily figure it
+     replaced (Villarosa, Sarcon, 26 Oct 2026). The line entered later is the
+     correction, so among equal dates it comes first — otherwise the register,
+     the contracts and any re-save of the rate fell back to the old daily rate. */
+  return ((e && e.rates) || []).map((r,i)=>({r,i}))
+    .sort((a,b)=>(b.r.from||"").localeCompare(a.r.from||"") || (b.i-a.i))
+    .map(x=>x.r);
 }
 function rateAsOf(e, date){
   const d=date||TODAY, h=rateHistory(e);
@@ -14701,10 +14856,22 @@ async function composeDoc(o){
     onIssued:o.onIssued, kind:o.kind };
   drawCompose();
 }
+/* What the 201 file fills on a contract (contractAuto), under whatever HR has
+   typed in the composer. Other kinds of document are untouched. */
+function composeAuto(c){
+  if(!c || c.kind!=="contract") return { ctx:{}, rows:[], notes:[], renewal:false };
+  const tpl=S.templates[c.tplId]||null;
+  const body=c.body!=null ? c.body : ((tpl||{}).body||"");
+  return contractAuto(c.emp, tpl, body);
+}
+function composeCtx(c, auto){
+  const a=auto||composeAuto(c);
+  return mergeCtx(c.emp, Object.assign({}, a.ctx, c.extraCtx, {DOC_NO:c.entry.no}));
+}
 function composeText(){
   const c=COMPOSE; if(!c) return "";
   const body = c.body!=null ? c.body : ((S.templates[c.tplId]||{}).body||"");
-  return mergeDoc(body, mergeCtx(c.emp, Object.assign({}, c.extraCtx, {DOC_NO:c.entry.no})));
+  return mergeDoc(body, composeCtx(c));
 }
 
 /* A prose template — a certificate, a contract letter, a resignation
@@ -14779,8 +14946,41 @@ const TOKEN_LABEL = {
 };
 function tokenType(t){
   if(/_(END|START)$|^DATE_HIRED$/.test(t)) return "date";
+  if(/_WORDS$/.test(t)) return "text";
   if(/RATE|ALLOWANCE|SALARY/.test(t)) return "number";
   return "text";
+}
+/* The composer's typed values into the document's merge context. A box the
+   201 file filled (data-auto) only counts once it is changed, so switching the
+   person or the template works it out again; a typed rate, allowance or salary
+   brings its words with it unless the words were typed too. */
+function readTokens(ctx, raw){
+  const typed={};
+  $$("[data-tok]").forEach(function(el){
+    const t=el.dataset.tok, v=String(el.value||"").trim();
+    if(el.dataset.auto!=null){
+      if(!v || v===el.dataset.auto){
+        delete ctx[t]; if(raw) delete raw[t];
+        if(AUTO_WORDS[t]) delete ctx[AUTO_WORDS[t]];
+        return;
+      }
+      if(raw) raw[t]=v;
+    }
+    if(!v) return;
+    typed[t]=v;
+    /* the sheet reads "October 27, 2026", not "2026-10-27" — the record keeps
+       the ISO form, the document gets the written one */
+    /* an amount may also be "N/A" (no allowance) rather than a figure */
+    const na=/^n\/?a$/i.test(v);
+    ctx[t] = tokenType(t)==="date" ? longDate(v)
+           : tokenType(t)==="number" ? (na ? "N/A" : isNaN(parseFloat(v.replace(/[^0-9.\-]/g,""))) ? v : peso(v))
+           : v;
+  });
+  Object.keys(AUTO_WORDS).forEach(function(t){
+    const w=AUTO_WORDS[t], n=parseFloat(String(typed[t]||"").replace(/[^0-9.]/g,""));
+    if(typed[t] && !typed[w] && !isNaN(n)) ctx[w]=pesoWords(n);   /* "0" reads Zero Pesos */
+  });
+  return ctx;
 }
 function tokenOpts(t){
   if(t==="STATUS") return ESTAT;
@@ -14801,8 +15001,34 @@ function drawCompose(){
   const c=COMPOSE; if(!c){ closeModal(); return; }
   const tpls = Object.values(S.templates).filter(t=>!c.kind || t.kind===c.kind);
   const body = c.body!=null ? c.body : ((S.templates[c.tplId]||{}).body||"");
-  const ctx = mergeCtx(c.emp, Object.assign({}, c.extraCtx, {DOC_NO:c.entry.no}));
-  const missing = Array.from(new Set((mergeDoc(body,ctx).match(/\{\{([A-Z_]+)\}\}/g)||[])));
+  const auto = composeAuto(c);
+  const ctx = composeCtx(c, auto);
+  /* an amount in words is not asked for when its figure is asked for too: the
+     words come with the figure */
+  const missing0 = Array.from(new Set((mergeDoc(body,ctx).match(/\{\{([A-Z_]+)\}\}/g)||[])));
+  const missing = missing0.filter(m=>!Object.keys(AUTO_WORDS).some(k=>
+    m==="{{"+AUTO_WORDS[k]+"}}" && missing0.indexOf("{{"+k+"}}")>=0));
+  const raw = c.extraRaw || {};
+  /* the card that shows what came from the 201 file, each one changeable */
+  const autoCard = (c.emp && (auto.rows.length || auto.notes.length))
+    ? '<div class="card" id="cd-auto" style="border-left:3px solid var(--ok)"><div class="card-b stack" style="gap:9px">'
+      + '<div><span class="lbl">Filled from '+esc(flipName(c.emp.name))+'\'s 201 file</span>'
+      + '<div style="font-size:12.5px;color:var(--ink2);line-height:1.5;margin-top:2px">Check these before you accept. '
+      + 'Change any of them here for this document; the 201 record stays as it is.</div></div>'
+      + auto.notes.map(n=>'<div class="note" style="border-left-color:var(--warn)">'+esc(n)+'</div>').join("")
+      + (auto.rows.length ? '<div class="grid3">'
+        + auto.rows.map(function(r){
+            const lbl=TOKEN_LABEL[r.t]||r.t.replace(/_/g," ").toLowerCase().replace(/^./,x=>x.toUpperCase());
+            const v=raw[r.t]!=null ? raw[r.t] : r.raw;
+            const changed=raw[r.t]!=null && raw[r.t]!==r.raw;
+            return '<div class="f"><label>'+esc(lbl)+'</label>'
+              + '<input data-tok="'+esc(r.t)+'" data-auto="'+esc(r.raw)+'" type="'
+              + (tokenType(r.t)==="number" && isNaN(parseFloat(v)) ? "text" : tokenType(r.t))+'" value="'+esc(v)+'">'
+              + '<span class="hint">'+(changed ? 'changed for this document — was '+esc(r.raw) : 'from '+esc(r.src))+'</span></div>';
+          }).join("")
+        + '</div>' : "")
+      + '</div></div>'
+    : "";
   const header = '<div style="text-align:right;font-family:var(--f-mono);font-size:11px;color:var(--ink3);margin-bottom:14px">'+esc(c.entry.no)+'</div>';
   const tplObj = S.templates[c.tplId] || null;
   const isPaper = !!(tplObj && tplObj.paper);
@@ -14834,6 +15060,7 @@ function drawCompose(){
       + (c.body==null?'<div class="f"><label>Template</label><select id="cd-tpl">'+tpls.map(t=>'<option value="'+t.id+'"'+(c.tplId===t.id?" selected":"")+'>'+esc(t.name)+'</option>').join("")+'</select></div>':"")
       + '<div class="f"><label>Tags (comma separated)</label><input id="cd-tags" value="'+esc((c.entry.tags||[]).join(", "))+'" placeholder="e.g. Barili, project-based, 2026"></div>'
       + '</div>'
+      + autoCard
       + (missing.length
         ? '<div class="card" style="border-left:3px solid var(--warn)"><div class="card-b stack" style="gap:9px">'
           + '<div><span class="lbl">'+missing.length+' blank'+(missing.length>1?"s":"")+' on this document</span>'
@@ -14860,7 +15087,10 @@ function drawCompose(){
                   : '<input data-tok="'+esc(t)+'" type="'+tokenType(t)+'" value="'+esc(cur)+'">')
                + (TOKEN_FIELD[t] && c.emp
                   ? '<label class="hint" style="display:flex;gap:5px;align-items:center;margin-top:3px;cursor:pointer">'
-                    + '<input type="checkbox" data-tokw="'+esc(t)+'" checked> also save to the 201 record</label>'
+                    + '<input type="checkbox" data-tokw="'+esc(t)+'" checked> '
+                    + (t==="PROJECT_LOCATION" && c.emp.project && projectByName(c.emp.project)
+                       ? 'also save on '+esc(c.emp.project)+' for every contract there'
+                       : 'also save to the 201 record')+'</label>'
                   : '<span class="hint">this document only</span>')
                + '</div>'; }).join("")
           + '</div>'
@@ -14884,25 +15114,29 @@ function drawCompose(){
   const applyTokens=async(persist)=>{
     const ctx=Object.assign({}, c.extraCtx||{});
     const writes={};
+    c.extraRaw=Object.assign({}, c.extraRaw||{});
+    readTokens(ctx, c.extraRaw);
     $$("[data-tok]").forEach(function(el){
       const t=el.dataset.tok, v=String(el.value||"").trim();
-      if(!v) return;
-      /* the sheet reads "October 27, 2026", not "2026-10-27" — the record keeps
-         the ISO form, the document gets the written one */
-      ctx[t] = tokenType(t)==="date" ? longDate(v)
-             : tokenType(t)==="number" ? peso(v)
-             : v;
+      if(!v || el.dataset.auto!=null) return;
       const w=document.querySelector('[data-tokw="'+t+'"]');
       if(persist && w && w.checked && TOKEN_FIELD[t] && c.emp) writes[TOKEN_FIELD[t]]=v;   /* raw */
     });
+    /* a project's location is typed once, on the project, and every contract
+       there picks it up — not copied onto one employee's record */
+    if(writes.projectLocation && c.emp){
+      const pj=projectByName(ctx.PROJECT || c.emp.project);
+      if(pj){
+        if(!pj.location){ await put("projects", pj.id, Object.assign(clone(pj), { location:writes.projectLocation }));
+          toast("Location saved on "+pj.name+".","ok"); }
+        delete writes.projectLocation;
+      }
+    }
     /* the project carries its own location on the master list, so choosing
        the site answers "place of assignment" as well */
     if(ctx.PROJECT && !ctx.PROJECT_LOCATION){
       const pj=projectByName(ctx.PROJECT);
-      if(pj && pj.location){
-        ctx.PROJECT_LOCATION=pj.location;
-        if(persist && TOKEN_FIELD.PROJECT_LOCATION && c.emp) writes[TOKEN_FIELD.PROJECT_LOCATION]=pj.location;
-      }
+      if(pj && pj.location) ctx.PROJECT_LOCATION=pj.location;   /* read from the project, not copied to the person */
     }
     c.extraCtx=ctx;
     if(persist && Object.keys(writes).length && c.emp){
@@ -14920,6 +15154,12 @@ function drawCompose(){
     c.emp = S.employees[ce.value] || null;
     c.entry.empId = ce.value || "";
     if(c.emp && !(c.entry.tags||[]).length && c.emp.dept) c.entry.tags=[c.emp.dept];
+    /* what was filled from the last person's 201 file is theirs, not the new one's */
+    $$("[data-auto]").forEach(el=>el.removeAttribute("data-tok"));
+    AUTO_TOKENS.concat(Object.values(AUTO_WORDS)).forEach(t=>{
+      if(c.extraCtx) delete c.extraCtx[t];
+      if(c.extraRaw) delete c.extraRaw[t];
+    });
     applyTokens(false);   /* keeps whatever is already typed, then redraws */
   };
   const cf=$("#cd-fill"); if(cf) cf.onclick=()=>applyTokens(true);
@@ -14955,11 +15195,8 @@ function drawCompose(){
     }
     /* whatever was typed into the blanks counts, whether or not Apply was pressed */
     const ctx2=Object.assign({}, c.extraCtx||{});
-    $$("[data-tok]").forEach(function(el){
-      const t=el.dataset.tok, v=String(el.value||"").trim();
-      if(!v) return;
-      ctx2[t] = tokenType(t)==="date" ? longDate(v) : tokenType(t)==="number" ? peso(v) : v;
-    });
+    c.extraRaw=Object.assign({}, c.extraRaw||{});
+    readTokens(ctx2, c.extraRaw);
     c.extraCtx=ctx2;
     c.entry.title=title;
     c.entry.status=status;
@@ -15411,10 +15648,13 @@ function viewContracts(){
 function contractGen(){
   const eid=S.ui.genEmp||"", e=S.employees[eid];
   const tpls=Object.values(S.templates).filter(t=>t.kind==="contract");
+  /* opens on the form this person most likely needs (a renewal, for someone on
+     a project with a contract on file) until HR picks another */
+  const pick=(S.ui.genTpl && S.templates[S.ui.genTpl]) ? S.ui.genTpl : defaultContractTpl(e);
   let h='<div class="card"><div class="card-h"><h3>Generate a contract or letter</h3></div><div class="card-b stack">'
    + '<div class="grid2">'
    + '<div class="f"><label>Employee</label>'+empPicker("gen-emp", eid)+'</div>'
-   + '<div class="f"><label>Document</label><select id="gen-tpl">'+tpls.map(t=>'<option value="'+t.id+'">'+esc(t.name)+'</option>').join("")+'</select></div>'
+   + '<div class="f"><label>Document</label><select id="gen-tpl">'+tpls.map(t=>'<option value="'+t.id+'"'+(t.id===pick?" selected":"")+'>'+esc(t.name)+'</option>').join("")+'</select></div>'
    + '</div>';
   if(e){
     const c=contractState(e);
@@ -15424,8 +15664,17 @@ function contractGen(){
      + '<dt>Project</dt><dd>'+esc(e.project||"—")+'</dd>'
      + '<dt>Rate</dt><dd>'+rateLabel(e)+'</dd>'
      + '<dt>Term</dt><dd>'+esc(e.contractStart||"—")+' to '+esc(e.contractEnd||"—")+'</dd>'
-     + '<dt>Last no.</dt><dd class="mono">'+(contractNoFor(e)||"none issued")+'</dd>'
-     + '</div>';
+     + '<dt>Last no.</dt><dd class="mono">'+(contractNoFor(e)||((lastContract(e)||{}).no ? esc(lastContract(e).no)+' <span class="hint">(filed)</span>' : "none issued"))+'</dd>';
+    /* what a renewal would say, worked out from the last contract on file */
+    const last=lastContract(e), rt=S.templates.t_projrenew_ccd;
+    if(statusIsProjectBased(e.status) && last && last.end && rt){
+      const a=contractAuto(e, rt, rt.body), row=k=>(a.rows.find(r=>r.t===k)||{}).raw||"";
+      h+='<dt>Last contract</dt><dd><span class="mono">'+esc(last.no||"—")+'</span> · '
+        + esc(longDate(last.start)||"—")+' to '+esc(longDate(last.end))+'</dd>'
+        + '<dt>Renewal</dt><dd>'+esc(longDate(row("CONTRACT_START"))||"—")+' to '+esc(longDate(row("CONTRACT_END"))||"—")
+        + (row("DAILY_RATE")?' · '+esc(peso(row("DAILY_RATE")))+' a day':"")+'</dd>';
+    }
+    h+='</div>';
   }
   h+='<div class="row"><button class="btn pri" id="gen-go"'+(e?"":" disabled")+'>Take a number and compose</button>'
    + '<span class="lbl">A CON number is drawn from the register the moment you compose, so the draft is traceable even before it is signed.</span></div>'
@@ -17500,13 +17749,15 @@ function viewSettings(){
   h+='<div class="card"><div class="card-h"><h3>Projects</h3><div class="sp">'
    + '<span class="lbl">every project dropdown in the portal reads this list</span>'
    + '<button class="btn sm" id="new-proj"><svg><use href="#i-plus"/></svg> Add project</button></div></div>'
-   + '<div class="tw"><table><thead><tr><th>Project</th><th>Location — prints on contracts</th><th>Status</th>'
+   + '<div class="tw"><table><thead><tr><th>Project</th><th>Location — prints on contracts</th>'
+   + '<th title="For the Phone Time Clock: a punch farther than the radius from this pin is flagged for HR">Site pin — phone time clock</th><th>Status</th>'
    + '<th class="num">Assigned</th><th class="num">Cash advances</th><th></th></tr></thead><tbody>'
    + projectList().map(pj=>{
        const assigned=activeEmps().filter(e=>e.project===pj.name).length;
        const cas=Object.values(S.advances).filter(a=>a.project===pj.name);
        return '<tr><td class="nm">'+esc(pj.name)+'</td>'
         + '<td><input data-proj-loc="'+pj.id+'" value="'+esc(pj.location||"")+'" placeholder="e.g. Barili, Cebu" style="width:100%"></td>'
+        + projPinCell(pj)
         + '<td>'+sevPill(pj.status==="Active"?"ok":"mut",pj.status)+'</td>'
         + '<td class="num">'+(assigned||"—")+'</td>'
         + '<td class="num">'+(cas.length?cas.length+" · "+peso(cas.reduce((s,a)=>s+(+a.amount||0),0)):"—")+'</td>'
@@ -20182,6 +20433,16 @@ function examEditor(id,kind){
 
 /* ============ projects ============ */
 function projectList(){ return Object.values(S.projects).sort((a,b)=>a.name.localeCompare(b.name)); }
+/* Settings → Projects: the Phone Time Clock pin (lat/lng on the project) and radius in metres. */
+function projPinCell(pj){
+  const tc=typeof window!=="undefined" ? window.hrTimeClock : null;
+  const has=Number.isFinite(Number(pj.lat)) && Number.isFinite(Number(pj.lng)) && pj.lat!=null && pj.lng!=null && pj.lat!=="" && pj.lng!=="";
+  const txt=has ? Number(pj.lat).toFixed(6)+", "+Number(pj.lng).toFixed(6) : "";
+  return '<td style="min-width:230px"><input data-proj-pin="'+esc(pj.id)+'" value="'+esc(txt)+'" placeholder="Paste a Google Maps pin" style="width:100%">'
+   + '<div style="display:flex;gap:6px;align-items:center;margin-top:4px"><input data-proj-radius="'+esc(pj.id)+'" type="number" min="30" max="5000" step="10" value="'+esc(pj.radius||"")+'" placeholder="300" style="width:80px"><span class="lbl">m radius</span>'
+   + (has ? ' <a href="'+esc(tc && tc.mapUrl ? tc.mapUrl(pj.lat,pj.lng) : "https://www.google.com/maps?q="+pj.lat+","+pj.lng)+'" target="_blank" rel="noopener">Map</a>' : '')
+   + '</div></td>';
+}
 /* Every name a project is known by anywhere in the portal: the master list
    first, then anything typed onto a record that the master does not have. */
 function projectNames(){
@@ -28643,8 +28904,9 @@ function wire(){
   };
   const nr=$("#new-res",v); if(nr) nr.onclick=()=>resEditor(null);
 
-  on("[data-gen-contract]","click",e=>{ S.ui.cmode="gen"; S.ui.genEmp=e.currentTarget.dataset.genContract; go("contracts"); });
-  const ge=$("#gen-emp",v); if(ge) ge.onchange=()=>{ S.ui.genEmp=ge.value; render(); };
+  on("[data-gen-contract]","click",e=>{ S.ui.cmode="gen"; S.ui.genEmp=e.currentTarget.dataset.genContract; S.ui.genTpl=""; go("contracts"); });
+  const ge=$("#gen-emp",v); if(ge) ge.onchange=()=>{ S.ui.genEmp=ge.value; S.ui.genTpl=""; render(); };
+  const gt=$("#gen-tpl",v); if(gt) gt.onchange=()=>{ S.ui.genTpl=gt.value; };
   const gg=$("#gen-go",v); if(gg) gg.onclick=()=>{
     const emp=S.employees[$("#gen-emp",v).value]; if(!emp) return;
     const tplId=$("#gen-tpl",v).value, tpl=S.templates[tplId];
@@ -28922,6 +29184,26 @@ function wire(){
   on("[data-proj-loc]","change",async e=>{
     const pj=S.projects[e.target.dataset.projLoc]; if(!pj) return;
     const c=clone(pj); c.location=e.target.value.trim(); await put("projects",c.id,c); });
+  /* Phone Time Clock (2026-12-08e): the site's map pin and radius. A punch
+     farther than the radius is flagged for HR, never refused. */
+  on("[data-proj-pin]","change",async e=>{
+    const pj=S.projects[e.target.dataset.projPin]; if(!pj) return;
+    const tc=window.hrTimeClock;
+    const raw=e.target.value.trim();
+    const c=clone(pj);
+    if(!raw){ delete c.lat; delete c.lng; await put("projects",c.id,c); toast("Map pin cleared for "+pj.name,"ok"); render(); return; }
+    const pin=tc && typeof tc.parsePin==="function" ? tc.parsePin(raw) : null;
+    if(!pin){ toast(tc && tc.pinError ? tc.pinError(raw) : "Paste the two numbers of the pin, like 10.2951, 123.8912.","err"); return; }
+    c.lat=pin.lat; c.lng=pin.lng; await put("projects",c.id,c);
+    toast(pj.name+" pinned at "+pin.lat+", "+pin.lng,"ok"); render(); });
+  on("[data-proj-radius]","change",async e=>{
+    const pj=S.projects[e.target.dataset.projRadius]; if(!pj) return;
+    const n=Math.round(Number(e.target.value));
+    const c=clone(pj);
+    if(!e.target.value.trim()) delete c.radius;
+    else if(Number.isFinite(n) && n>=30 && n<=5000) c.radius=n;
+    else { toast("Radius is in metres, between 30 and 5000.","err"); return; }
+    await put("projects",c.id,c); render(); });
   on("[data-ommerge]","click",async e=>{
     const from=e.currentTarget.dataset.ommerge;
     const sel=document.querySelector('[data-omsel="'+from.replace(/"/g,'\\"')+'"]');

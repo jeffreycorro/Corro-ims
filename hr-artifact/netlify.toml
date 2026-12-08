@@ -38,6 +38,12 @@
 [functions.ot-sync-daily]
   schedule = "0 14 * * *"
 
+[functions.time-clock]
+  timeout = 20
+
+[functions.doc-sign]
+  timeout = 20
+
 [functions.hr-approve]
   timeout = 60
   included_files = [
@@ -77,3 +83,15 @@
     Referrer-Policy = "no-referrer"
     X-Content-Type-Options = "nosniff"
     Cache-Control = "no-store"
+
+# Phone time in / time out: corcondev-hr.netlify.app/clock (no login).
+[[redirects]]
+  from = "/clock"
+  to = "/clock.html"
+  status = 200
+
+# Employee signing page: corcondev-hr.netlify.app/sign#t=<token> (no login).
+[[redirects]]
+  from = "/sign"
+  to = "/sign.html"
+  status = 200
