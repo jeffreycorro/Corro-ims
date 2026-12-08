@@ -110,7 +110,7 @@ describe("2026-12-08i the phone page", () => {
     assert.doesNotMatch(page, /empNo:/, "the payload carries no number");
     assert.match(page, /<span class="n">2<\/span>Your picture/);
     assert.match(page, /<span class="n">3<\/span>Tap one/);
-    assert.match(page, /var ok = !!me && !!shot && !busy;/);
+    assert.match(page, /var ok = !!me && !!shot && !!fix && !busy;/, "and, since 2026-12-08j, a location");
     assert.match(page, /No\. ' \+ esc\(out\.empNo\)/, "the receipt shows the number from the 201 file");
   });
 
@@ -149,15 +149,15 @@ describe("2026-12-08i HR review", () => {
     assert.doesNotMatch(out, /could not check it/);
   });
 
-  it("the poster has four steps and none asks for the number", () => {
+  it("the poster's steps (five since 2026-12-08j) never ask for the number", () => {
     const out = tc.posterHtml(tc.LIVE_CLOCK, qr.svg(tc.LIVE_CLOCK, { px: 397 }), "", "");
     assert.doesNotMatch(out, /employee number/i);
-    assert.equal((out.match(/font-weight:800;font-size:16pt">\d<\/td>/g) || []).length, 4);
+    assert.equal((out.match(/font-weight:800;font-size:16pt">\d<\/td>/g) || []).length, 5);
     assert.match(out, /Pilia ang imong ngalan/);
     assert.match(out, /Kuhai og litrato ang imong nawong/);
   });
 
-  it("is build 2026-12-08i", () => {
-    assert.match(html, /const BUILD = "2026-12-08i"/);
+  it("is build 2026-12-08j", () => {
+    assert.match(html, /const BUILD = "2026-12-08j"/);
   });
 });

@@ -8,6 +8,11 @@
 <meta name="theme-color" content="#1f2a3c">
 <title>Time in / Time out — CORCONDEV HR</title>
 <link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/clock.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Time Clock">
 <style>
   :root{--ink:#1d2430;--muted:#5d6675;--line:#d6dbe3;--ground:#eef1f5;--brand:#1f2a3c;--ok:#1d6b3a;--err:#9c3131;--warn:#8a5a00;--in:#1d6b3a;--out:#24467a}
   *{box-sizing:border-box}
@@ -54,6 +59,12 @@
   .recent{font-size:13px;color:var(--muted)}
   .recent li{margin:2px 0}
   .muted{color:var(--muted)}
+  .gps-help{margin-top:6px;color:var(--ink);font-weight:400}
+  .gps-help ol{margin:6px 0 6px 20px;padding:0}
+  .gps-help li{margin:5px 0}
+  .gps-help p{margin:6px 0}
+  .need{font-size:13.5px;color:var(--warn);margin-top:8px;text-align:center}
+  .tip{font-size:12.5px;margin:14px 4px 0}
   [hidden]{display:none!important}
 </style>
 </head>
@@ -96,6 +107,7 @@
       <button type="button" class="in" data-kind="in" disabled>Time in</button>
       <button type="button" class="out" data-kind="out" disabled>Time out</button>
     </div>
+    <div class="need" id="punch-need" hidden>Time in and Time out open when your location is found.<span class="ceb">Mo-abli ang Time in ug Time out kung makita na ang imong lokasyon.</span></div>
     <div id="punch-msg"></div>
     <p class="consent" id="consent">By tapping Time in or Time out, I agree that CORCONDEV records my photo, location (GPS) and the time for attendance and payroll only (Data Privacy Act of 2012).
       <span class="ceb">Sa pag-tap sa Time in o Time out, mouyon ko nga irekord sa CORCONDEV ang akong litrato, lokasyon (GPS) ug oras para lang sa attendance ug payroll.</span></p>
@@ -107,6 +119,8 @@
     <h2>Sent from this phone today</h2>
     <ul class="recent" id="recent"></ul>
   </section>
+  <p class="muted tip" id="tip">No signal at your site? Add this page to your Home Screen (iPhone: Share → Add to Home Screen; Android: ⋮ → Add to Home screen), then open it from the Home Screen once where there is signal. After that it opens with no signal and sends your punch later.
+    <span class="ceb">Walay signal sa site? I-add kini sa Home Screen, dayon ablihi gikan sa Home Screen kausa kung naay signal. Pagkahuman, maabli kini bisan walay signal ug ma-send ang punch human.</span></p>
 </main>
 <canvas id="work" hidden></canvas>
 <script>
@@ -117,6 +131,13 @@
   var PENDING_KEY = "hrClockPending";
   var RECENT_KEY = "hrClockRecent";
   var ME_KEY = "hrClockMe";
+  var SYNC_KEY = "hrClockSync";     /* the server's clock, last time the page had signal */
+  var ROSTER_KEY = "hrClockRoster"; /* the name list, for opening with no signal */
+  var UA = navigator.userAgent || "";
+  var IOS = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
+  var ANDROID = /Android/i.test(UA);
+  var IOS_CHROME = IOS && /CriOS/.test(UA);
+  var IN_APP = /FBAN|FBAV|FB_IAB|FBIOS|Messenger|Instagram|Line\/|Viber|MicroMessenger|TikTok|; wv\)/i.test(UA);
   var TARGET_BYTES = 100 * 1024;
   var people = [];
   var offset = 0;           /* server clock minus phone clock, ms */
@@ -125,7 +146,9 @@
   var stream = null;
   var fix = null;           /* {lat, lng, accuracy, at} */
   var gpsError = "";
+  var gpsCode = 0;          /* 1 blocked, 2 unavailable, 3 too slow */
   var watchId = null;
+  var sync = null;          /* {server, phone, perf, session} — see clockInfo() */
   var busy = false;
 
   function $(id) { return document.getElementById(id); }
@@ -135,6 +158,29 @@
     });
   }
   function serverNow() { return new Date(Date.now() + offset); }
+  /* The server's clock, from an answer that took t0..t1 on the phone. Kept so
+     a page opened with no signal still stamps the server's time, and sent
+     with each punch so the server can tell if the phone's clock moved. */
+  function setSync(serverMs, t0, t1) {
+    if (!isFinite(serverMs) || t1 - t0 > 15000) return;
+    var mid = Math.round((t0 + t1) / 2);
+    offset = serverMs - mid;
+    sync = { server: serverMs, phone: mid, perf: (window.performance ? performance.now() - (t1 - mid) : null), session: true };
+    keep(SYNC_KEY, { offset: offset, server: serverMs, phone: mid });
+  }
+  (function restoreSync() {
+    var s = store(SYNC_KEY, null);
+    if (s && isFinite(s.offset) && isFinite(s.phone)) {
+      offset = s.offset;
+      sync = { server: s.server, phone: s.phone, perf: null, session: false };
+    }
+  })();
+  function clockInfo() {
+    if (!sync) return { synced: false };
+    var info = { synced: true, sameSession: !!sync.session, phoneElapsed: Date.now() - sync.phone };
+    if (sync.session && sync.perf != null && window.performance) info.perfElapsed = Math.round(performance.now() - sync.perf);
+    return info;
+  }
   function manila(d, opts) {
     try { return d.toLocaleString("en-PH", Object.assign({ timeZone: "Asia/Manila" }, opts)); }
     catch (e) { return d.toString(); }
@@ -167,7 +213,9 @@
           e.status = res.status;
           throw e;
         }
-        j._rtt = Date.now() - t0;
+        var t1 = Date.now();
+        j._rtt = t1 - t0;
+        if (j.now) setSync(Date.parse(j.now), t0, t1);
         return j;
       });
     });
@@ -297,15 +345,64 @@
       el.textContent = "Location found (±" + acc + " m)" + (acc > 100 ? " — weak, move to an open area if you can" : "");
     } else if (gpsError) {
       el.className = "gps bad";
-      el.innerHTML = esc("Location: " + gpsError) + '<span class="ceb">I-on ang Location sa imong phone. Ma-flag ang punch kung walay lokasyon.</span>';
+      el.innerHTML = gpsHelp();
     } else {
       el.className = "gps";
-      el.textContent = "Location: waiting for the phone…";
+      el.innerHTML = 'Finding your location…<span class="ceb">Gipangita ang imong lokasyon…</span>'
+        + (navigator.onLine === false ? '<span class="ceb">No signal: outdoors this can take up to 2 minutes. / Walay signal: sa gawas, mahimong moabot og 2 minutos.</span>' : "");
     }
+    ready();
+  }
+  /* What to do, for the phone in the worker's hand (Jeffrey, 8 Dec 2026:
+     "Require + fix steps"). Fixed text only: no user input in this HTML. */
+  function gpsHelp() {
+    var h = "<b>" + (gpsCode === 1 ? "Location is blocked for this page." : gpsCode === 3 ? "Location is taking too long." : "No location yet.") + "</b>"
+      + '<span class="ceb">' + (gpsCode === 1 ? "Gi-block ang location para niini nga page." : "Wala pa makuha ang imong lokasyon.") + "</span>"
+      + '<div class="gps-help">';
+    if (IN_APP) {
+      h += "<p>This page is open inside Messenger or Facebook, which cannot share location. Tap ⋯ or ⋮ at the top and choose <b>Open in browser</b> (Safari or Chrome), or scan the QR with your camera."
+        + '<span class="ceb">Naabli kini sulod sa Messenger o Facebook nga dili makahatag og lokasyon. Pindota ang ⋯ o ⋮ sa ibabaw ug pilia ang Open in browser, o i-scan ang QR gamit ang camera.</span></p>';
+    }
+    if (gpsCode === 1 || gpsCode === 0) {
+      var steps = IOS_CHROME ? [
+        ["Open <b>Settings → Privacy &amp; Security → Location Services</b> and turn it <b>On</b>.", "Ablihi ang Settings → Privacy & Security → Location Services ug i-On."],
+        ["In <b>Settings → Apps → Chrome → Location</b> choose <b>While Using the App</b>.", "Sa Settings → Apps → Chrome → Location, pilia ang While Using the App."],
+        ["Come back here and tap <b>Try again</b>; tap <b>Allow</b> when asked.", "Balik diri ug pindota ang Try again; pindota ang Allow kung mangutana."],
+      ] : IOS ? [
+        ["Open <b>Settings → Privacy &amp; Security → Location Services</b> and turn it <b>On</b>.", "Ablihi ang Settings → Privacy & Security → Location Services ug i-On."],
+        ["On the same screen tap <b>Safari Websites</b> → <b>While Using the App</b>, and turn on <b>Precise Location</b>.", "Sa mao gihapon nga screen, pindota ang Safari Websites → While Using the App, ug i-on ang Precise Location."],
+        ["Back here in Safari, tap <b>aA</b> (left of the address) → <b>Website Settings</b> → <b>Location</b> → <b>Allow</b>.", "Balik diri sa Safari, pindota ang aA → Website Settings → Location → Allow."],
+        ["Tap <b>Try again</b> below.", "Pindota ang Try again sa ubos."],
+      ] : ANDROID ? [
+        ["Swipe down from the top of the screen and turn on <b>Location</b>.", "I-swipe paubos gikan sa ibabaw sa screen ug i-on ang Location."],
+        ["Tap the icon left of the web address → <b>Permissions</b> → <b>Location</b> → <b>Allow</b>.", "Pindota ang icon sa wala sa web address → Permissions → Location → Allow."],
+        ["Still blocked: <b>Settings → Apps → Chrome → Permissions → Location</b> → <b>Allow only while using the app</b>.", "Blocked gihapon: Settings → Apps → Chrome → Permissions → Location → Allow only while using the app."],
+        ["Tap <b>Try again</b> below.", "Pindota ang Try again sa ubos."],
+      ] : [
+        ["Turn on <b>Location (GPS)</b> on your phone.", "I-on ang Location (GPS) sa imong phone."],
+        ["Allow location for this page in your browser's settings.", "Tugoti ang location para niini nga page sa settings sa browser."],
+        ["Tap <b>Try again</b> below.", "Pindota ang Try again sa ubos."],
+      ];
+      h += "<ol>" + steps.map(function (s) { return "<li>" + s[0] + '<span class="ceb">' + esc(s[1]) + "</span></li>"; }).join("") + "</ol>";
+    } else {
+      h += "<p>Turn on Location, go outside or near a window, wait a minute, then tap <b>Try again</b>. No signal is fine: the location comes from the satellites."
+        + '<span class="ceb">I-on ang Location, adto sa gawas o duol sa bintana, paghulat og usa ka minuto, dayon pindota ang Try again. Okay ra bisan walay signal.</span></p>';
+    }
+    h += '<div class="row"><button type="button" id="gps-retry">Try again</button></div>'
+      + '<p class="muted">Still not working? Ask HR: they can enter your time by hand.<span class="ceb">Dili gihapon? Pangutan-a ang HR: sila ang mo-type sa imong oras.</span></p></div>';
+    return h;
+  }
+  function retryGps() {
+    if (watchId != null && navigator.geolocation) navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+    gpsError = "";
+    gpsCode = 0;
+    showGps();
+    startGps();
   }
   function startGps() {
     if (watchId != null) return;
-    if (!navigator.geolocation) { gpsError = "this phone has no location service"; showGps(); return; }
+    if (!navigator.geolocation) { gpsError = "this phone has no location service"; gpsCode = 0; showGps(); return; }
     watchId = navigator.geolocation.watchPosition(function (p) {
       var c = p.coords;
       /* keep the sharpest recent reading */
@@ -313,10 +410,11 @@
         fix = { lat: c.latitude, lng: c.longitude, accuracy: c.accuracy, at: Date.now() };
       }
       gpsError = "";
+      gpsCode = 0;
       showGps();
     }, function (err) {
-      gpsError = err && err.code === 1 ? "not allowed. Allow location for this page in your phone settings."
-        : err && err.code === 3 ? "taking too long" : "not available";
+      gpsCode = (err && err.code) || 2;
+      gpsError = gpsCode === 1 ? "not allowed" : gpsCode === 3 ? "taking too long" : "not available";
       showGps();
     }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
   }
@@ -337,7 +435,7 @@
       (kind === "in" ? "TIME IN" : "TIME OUT") + "  ·  " + me.name,
       manila(at, { weekday: "short", day: "numeric", month: "short", year: "numeric" }) + "  " + manila(at, { hour: "numeric", minute: "2-digit", second: "2-digit" }) + " PH",
       fix ? fix.lat.toFixed(6) + ", " + fix.lng.toFixed(6) + "  ±" + Math.round(fix.accuracy) + " m" : "No location (" + (gpsError || "off") + ")",
-      "CORCONDEV HR time clock",
+      "CORCONDEV HR time clock" + (navigator.onLine === false ? "  ·  no signal" : ""),
     ];
     var band = 26 + lines.length * 34;
     g.fillStyle = "rgba(0,0,0,0.62)";
@@ -366,11 +464,13 @@
 
   /* ---- punch ---- */
   function ready() {
-    var ok = !!me && !!shot && !busy;
+    var ok = !!me && !!shot && !!fix && !busy;
     Array.prototype.forEach.call(document.querySelectorAll("[data-kind]"), function (b) { b.disabled = !ok; });
+    var need = $("punch-need");
+    if (need) need.hidden = !(me && shot && !fix);
   }
   function doPunch(kind) {
-    if (busy || !me || !shot) return;
+    if (busy || !me || !shot || !fix) return;
     busy = true;
     ready();
     $("punch-msg").innerHTML = '<div class="msg wait">Sending…</div>';
@@ -384,7 +484,8 @@
       lat: fix ? fix.lat : null,
       lng: fix ? fix.lng : null,
       accuracy: fix ? fix.accuracy : null,
-      gpsError: fix ? "" : (gpsError || "no location yet"),
+      gpsError: "",
+      clock: clockInfo(),
       takenAt: at.toISOString(),
       phoneTime: new Date().toISOString(),
       _name: me.name,
@@ -406,6 +507,7 @@
   function send(p) {
     var body = Object.assign({}, p);
     delete body._name;
+    body.sentAt = new Date().toISOString(); /* with the server's arrival time: did the phone clock move? */
     return call(body).then(function (out) {
       remember(out, p.kind);
       return out;
@@ -447,8 +549,8 @@
     window.scrollTo(0, 0);
   }
   function showQueued(p) {
-    $("punch-msg").innerHTML = '<div class="msg wait">No signal — not sent yet. Keep this page open; it sends by itself when the signal is back. HR sees the time it arrives and the time on your picture.'
-      + '<span class="ceb">Walay signal. Ayaw isira kini nga page; mo-send ra kini inig balik sa signal.</span></div>';
+    $("punch-msg").innerHTML = '<div class="msg wait">No signal — saved on this phone, not sent yet. It sends by itself when the signal is back. The time of your picture is what counts.'
+      + '<span class="ceb">Walay signal — naa sa phone, wala pa ma-send. Mo-send ra kini inig balik sa signal. Ang oras sa imong litrato ang maihap.</span></div>';
     drawRecent();
   }
   function queue(p) {
@@ -466,7 +568,7 @@
     var p = list[0];
     send(p).then(function (out) {
       keep(PENDING_KEY, store(PENDING_KEY, []).filter(function (x) { return x.clientId !== p.clientId; }));
-      $("top-msg").innerHTML = '<div class="msg ok">Sent: ' + esc((out.kind === "out" ? "Time out" : "Time in") + " — " + out.name) + " (arrived " + esc(out.clock) + ").</div>";
+      $("top-msg").innerHTML = '<div class="msg ok">Sent: ' + esc((out.kind === "out" ? "Time out" : "Time in") + " — " + out.name) + " (" + esc(out.clock) + (out.offline ? ", sent " + esc(out.arrivedClock) : "") + ").</div>";
       flushing = false;
       drawRecent();
       flush();
@@ -511,25 +613,42 @@
   setInterval(flush, 20000);
   setInterval(tick, 1000);
 
+  function begin() {
+    tick();
+    var saved = store(ME_KEY, null);
+    var hit = saved && people.filter(function (p) { return p.id === saved.id; })[0];
+    if (hit) pick(hit);
+    else drawNames();
+    drawRecent();
+    flush();
+  }
   function load() {
-    var t0 = Date.now();
+    startGps(); /* GPS needs no signal; start it now so it is ready by the selfie */
     call({ action: "roster" }).then(function (out) {
-      var t1 = Date.now();
-      offset = Date.parse(out.now) - Math.round((t0 + t1) / 2);
       people = out.people || [];
-      tick();
-      var saved = store(ME_KEY, null);
-      var hit = saved && people.filter(function (p) { return p.id === saved.id; })[0];
-      if (hit) pick(hit);
-      else drawNames();
-      drawRecent();
-      flush();
+      keep(ROSTER_KEY, { people: people, at: out.now || "" });
+      begin();
     }).catch(function (err) {
-      $("names").innerHTML = '<div class="none">' + esc(err.message || "The list did not load.") + ' Check your signal and <a href="">reload</a>.</div>';
+      var saved = store(ROSTER_KEY, null);
+      if (saved && saved.people && saved.people.length) {
+        people = saved.people;
+        $("top-msg").innerHTML = '<div class="msg wait">No signal — using the list saved on this phone. Your punch stays on the phone and is sent when the signal is back; the time of your picture counts.'
+          + '<span class="ceb">Walay signal — gamiton ang lista nga naa sa phone. Ma-send ang punch inig balik sa signal; ang oras sa litrato ang maihap.</span></div>';
+        begin();
+        return;
+      }
+      $("names").innerHTML = '<div class="none">' + esc(err.message || "The list did not load.") + ' Check your signal and <a href="">reload</a>. The first time, this page needs signal.</div>';
       drawRecent();
     });
   }
+  $("gps").addEventListener("click", function (ev) {
+    if (ev.target && ev.target.closest && ev.target.closest("#gps-retry")) retryGps();
+  });
   load();
+  /* opens with no signal after the first visit (public/clock-sw.js) */
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/clock-sw.js", { scope: "/clock" }).catch(function () {});
+  }
 })();
 </script>
 </body>

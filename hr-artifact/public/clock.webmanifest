@@ -1,0 +1,18 @@
+{
+  "id": "/clock",
+  "name": "CORCONDEV Time Clock",
+  "short_name": "Time Clock",
+  "description": "Time in and time out with a selfie, the location and the server's time.",
+  "start_url": "/clock",
+  "scope": "/clock",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#1f2a3c",
+  "theme_color": "#1f2a3c",
+  "lang": "en",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

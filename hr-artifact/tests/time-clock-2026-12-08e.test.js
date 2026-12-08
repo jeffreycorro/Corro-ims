@@ -176,14 +176,16 @@ describe("2026-12-08e a punch", () => {
     assert.equal(store.punches.length, 0);
   });
 
-  it("saves and flags a punch with no GPS instead of refusing it", async () => {
+  /* 2026-12-08j: Jeffrey chose "Require + fix steps" — no location, no punch
+     (was: saved and flagged). The no_gps flag stays for rows saved before. */
+  it("refuses a punch with no location (2026-12-08j)", async () => {
     const store = memoryStore();
     const h = fn.makeHandler({ store: store, now: () => NOW, session: () => null, secret: SECRET });
     const out = await run(h, punchBody({ lat: null, lng: null, accuracy: null, gpsError: "not allowed" }));
-    assert.equal(out.status, 200);
-    assert.equal(store.punches[0].lat, null);
-    assert.equal(store.punches[0].gps_error, "not allowed");
-    assert.equal(store.punches[0].near_site, "");
+    assert.equal(out.status, 400);
+    assert.equal(out.body.code, "no_location");
+    assert.match(out.body.error, /Turn on Location/);
+    assert.equal(store.punches.length, 0);
   });
 
   it("a retried punch is not recorded twice", async () => {
@@ -244,13 +246,16 @@ describe("2026-12-08e HR review: pins, flags and Accept", () => {
     assert.equal(tc.clockOf(g.lastOut.punched_at), "5:05 PM");
   });
 
-  it("flags outside the radius, weak GPS, late upload, repeats, out without in", () => {
+  /* 2026-12-08j: the out below reached the server 25 minutes after it was
+     made, so it is a no-signal punch and its picture time (4:40 PM) counts. */
+  it("flags outside the radius, weak GPS, no signal, repeats, out without in", () => {
     const g = tc.groupPunches(rows())[0];
     const flags = tc.flagsFor(g, { pin: SITE, site: "Tawason Yard 2", dm: { exists: true, onDay: true, in: "", out: "", s: "Present" }, today: "2026-12-08" });
     const keys = flags.map((f) => f.k);
     assert.ok(keys.includes("outside"), JSON.stringify(flags));
     assert.ok(keys.includes("weak_gps"));
-    assert.ok(keys.includes("late_upload"));
+    assert.ok(keys.includes("offline"));
+    assert.ok(!keys.includes("late_upload"));
     assert.ok(keys.includes("repeat"));
     assert.ok(!keys.includes("out_without_in"));
     const outOnly = tc.groupPunches(rows().slice(2))[0];
@@ -264,13 +269,13 @@ describe("2026-12-08e HR review: pins, flags and Accept", () => {
   it("Accept fills only empty cells; a typed time stays unless HR picks the phone's", () => {
     const g = tc.groupPunches(rows())[0];
     const empty = tc.planAccept(g, { in: "", out: "" });
-    assert.deepEqual(empty.set, { in: "7:52 AM", out: "5:05 PM" });
-    const typed = tc.planAccept(g, { in: "8:00 AM", out: "5:05 pm" });
-    assert.deepEqual(typed.set, {}, "5:05 pm is the same time; 8:00 AM is kept");
+    assert.deepEqual(empty.set, { in: "7:52 AM", out: "4:40 PM" }, "the out's picture time (no signal, 2026-12-08j)");
+    const typed = tc.planAccept(g, { in: "8:00 AM", out: "4:40 pm" });
+    assert.deepEqual(typed.set, {}, "4:40 pm is the same time; 8:00 AM is kept");
     assert.deepEqual(typed.kept, { in: "8:00 AM" });
     assert.equal(typed.conflicts.length, 1);
     const chosen = tc.planAccept(g, { in: "8:00 AM", out: "" }, { in: "phone" });
-    assert.deepEqual(chosen.set, { in: "7:52 AM", out: "5:05 PM" });
+    assert.deepEqual(chosen.set, { in: "7:52 AM", out: "4:40 PM" });
   });
 
   it("Accept writes through dailySave only on a started day with the person on it", async () => {
@@ -317,7 +322,7 @@ describe("2026-12-08e HR review: pins, flags and Accept", () => {
       await new Promise((r) => setTimeout(r, 20));
       assert.equal(saved.length, 1);
       assert.equal(saved[0].rec.rows.e1253.in, "7:52 AM");
-      assert.equal(saved[0].rec.rows.e1253.out, "5:05 PM");
+      assert.equal(saved[0].rec.rows.e1253.out, "4:40 PM");
       assert.equal(saved[0].rec.rows.e1253.s, "Present", "status is left to HR");
       assert.match(saved[0].why, /phone time clock/);
       assert.equal(calls[0].action, "decide");
@@ -384,8 +389,8 @@ describe("2026-12-08e 201 photo and the QR poster", () => {
 });
 
 describe("2026-12-08e wiring", () => {
-  it("is build 2026-12-08i and loads the time clock companion", () => {
-    assert.match(html, /const BUILD = "2026-12-08i"/);
+  it("is build 2026-12-08j and loads the time clock companion", () => {
+    assert.match(html, /const BUILD = "2026-12-08j"/);
     assert.match(shim, /loadCompanion\("\/hr-timeclock\.js", "data-hr-timeclock"\)/);
     assert.match(shim, /loadCompanion\("\/hr-qr\.js", "data-hr-qr"\)/);
   });
@@ -400,7 +405,7 @@ describe("2026-12-08e wiring", () => {
   it("the phone page: server time, high-accuracy GPS, stamped picture, consent line", () => {
     assert.match(page, /enableHighAccuracy: true/);
     assert.match(page, /facingMode: "user"/);
-    assert.match(page, /offset = Date\.parse\(out\.now\)/);
+    assert.match(page, /if \(j\.now\) setSync\(Date\.parse\(j\.now\), t0, t1\)/, "server clock from each answer (2026-12-08j)");
     assert.match(page, /TARGET_BYTES = 100 \* 1024/);
     assert.match(page, /Data Privacy Act of 2012/);
     assert.match(page, /Sa pag-tap sa Time in o Time out, mouyon ko/);
