@@ -189,6 +189,9 @@ input[data-cf]:focus{border-color:var(--accent);outline:2px solid var(--accent);
 .folder{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
 .folder-top{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;gap:13px;align-items:flex-start;background:linear-gradient(to bottom,var(--surface2),var(--surface))}
 .folder-top .av{width:46px;height:46px;flex-basis:46px;font-size:15px;border-radius:6px}
+.av.face{padding:0;overflow:hidden}
+.av.face img{width:100%;height:100%;object-fit:cover;object-position:50% 30%;display:block}
+.folder-top .av.face{width:60px;height:80px;flex-basis:60px}
 .tabs{display:flex;gap:0;border-bottom:1px solid var(--line);overflow-x:auto;background:var(--surface2)}
 .tab{padding:8px 14px;border:0;background:none;cursor:pointer;font-size:12.5px;font-weight:500;color:var(--ink2);border-bottom:2px solid transparent;white-space:nowrap;font-family:var(--f-ui)}
 .tab:hover{color:var(--ink)}
@@ -961,6 +964,17 @@ const uid = p => p+"_"+Math.random().toString(36).slice(2,9)+Date.now().toString
 const peso = n => "₱"+(Number(n)||0).toLocaleString("en-PH",{minimumFractionDigits:2,maximumFractionDigits:2});
 const num  = (n,d)=> (Number(n)||0).toLocaleString("en-PH",{minimumFractionDigits:d==null?2:d,maximumFractionDigits:d==null?2:d});
 const initials = n => { const p=String(n||"?").replace(/,/g," ").trim().split(/\s+/).filter(Boolean); return ((p[0]||"?")[0]+(p[1]||"")[0]||"").toUpperCase().slice(0,2)||"?"; };
+/* 2026-12-08m: the face saved on Records → 201 Photos (hr-201-faces.js), from
+   the portal's own file storage; the initials when there is none, or when the
+   picture does not load. */
+const FACE_URL_RE = /^\/\.netlify\/functions\/files\?path=[A-Za-z0-9._%\-\/]+$/;
+function avHtml(e, tag){
+  const t=tag||"span";
+  const ini=initials(e&&e.name);
+  const f=e && typeof e.face==="string" && FACE_URL_RE.test(e.face) ? e.face : "";
+  if(!f) return '<'+t+' class="av">'+esc(ini)+'</'+t+'>';
+  return '<'+t+' class="av face" data-ini="'+esc(ini)+'"><img src="'+esc(f)+'" alt="" loading="lazy" onerror="var p=this.parentNode;p.classList.remove(\'face\');p.textContent=p.getAttribute(\'data-ini\')"></'+t+'>';
+}
 function addDays(d,n){ if(!d) return ""; const t=new Date(d+"T00:00:00"); t.setDate(t.getDate()+n); return isoDate(t); }
 function addMonths(d,n){ if(!d) return ""; const t=new Date(d+"T00:00:00"); const day=t.getDate(); t.setMonth(t.getMonth()+n); if(t.getDate()<day) t.setDate(0); return isoDate(t); }
 function daysBetween(a,b){ if(!a||!b) return null; return Math.round((new Date(b+"T00:00:00")-new Date(a+"T00:00:00"))/864e5); }
@@ -2278,7 +2292,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-12-08l";
+const BUILD = "2026-12-08m";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -13654,7 +13668,7 @@ function viewEmployees(){
     const back=typeof rehiredActiveAsOf==="function" && rehiredActiveAsOf(x, TODAY);
     const stLabel=back && empStatusIsSeparated(x) ? "Active" : (x.status||"");
     h+='<button class="remp'+(x.id===S.ui.emp?" on":"")+'" data-emp-open="'+x.id+'">'
-     + '<span class="av">'+esc(initials(x.name))+'</span>'
+     + avHtml(x,"span")
      + '<span class="t"><b>'+esc(rn)+'</b><span>'+esc(x.position||x.dept||"—")+(stLabel?" · "+esc(stLabel):"")+(leave?" · "+esc(leave):"")+'</span></span>'
      + (x.folderLink?'<a href="'+esc(x.folderLink)+'" target="_blank" rel="noopener noreferrer" title="Open the 201 folder in Drive" style="color:var(--brass);line-height:0;padding:2px" onclick="event.stopPropagation()"><svg style="width:13px;height:13px"><use href="#i-folder"/></svg></a>':"")
    + '<span class="pc" style="color:'+col+'">'+c.pct+'%</span></button>';
@@ -13668,7 +13682,7 @@ function viewEmployees(){
   const rehiredNow=typeof rehiredActiveAsOf==="function" && rehiredActiveAsOf(e, TODAY);
   const statusLabel=rehiredNow && empStatusIsSeparated(e) ? "Active" : (e.status||"status not set");
   h+='<div class="folder"><div class="folder-top">'
-   + '<div class="av">'+esc(initials(e.name))+'</div>'
+   + avHtml(e,"div")
    + '<div style="flex:1;min-width:0">'
    + '<h2 style="font-size:17px">'+esc(typeof empRosterName==="function"?empRosterName(e):(e.name||"(unnamed)"))+'</h2>'
    + '<div class="row" style="margin-top:5px">'
