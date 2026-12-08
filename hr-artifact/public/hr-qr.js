@@ -1,5 +1,5 @@
 /*
- * hr-qr.js — a small QR code maker for the HR portal (2026-12-08d).
+ * hr-qr.js — a small QR code maker for the HR portal (2026-12-08c).
  *
  * Draws a link as a QR code so an employee can scan it off Domingo's screen
  * with the office iPad (hr-doc-sign.js puts it in the document window).

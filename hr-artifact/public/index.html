@@ -2278,7 +2278,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-12-08d";
+const BUILD = "2026-12-08f";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -17745,13 +17745,15 @@ function viewSettings(){
   h+='<div class="card"><div class="card-h"><h3>Projects</h3><div class="sp">'
    + '<span class="lbl">every project dropdown in the portal reads this list</span>'
    + '<button class="btn sm" id="new-proj"><svg><use href="#i-plus"/></svg> Add project</button></div></div>'
-   + '<div class="tw"><table><thead><tr><th>Project</th><th>Location — prints on contracts</th><th>Status</th>'
+   + '<div class="tw"><table><thead><tr><th>Project</th><th>Location — prints on contracts</th>'
+   + '<th title="For the Phone Time Clock: a punch farther than the radius from this pin is flagged for HR">Site pin — phone time clock</th><th>Status</th>'
    + '<th class="num">Assigned</th><th class="num">Cash advances</th><th></th></tr></thead><tbody>'
    + projectList().map(pj=>{
        const assigned=activeEmps().filter(e=>e.project===pj.name).length;
        const cas=Object.values(S.advances).filter(a=>a.project===pj.name);
        return '<tr><td class="nm">'+esc(pj.name)+'</td>'
         + '<td><input data-proj-loc="'+pj.id+'" value="'+esc(pj.location||"")+'" placeholder="e.g. Barili, Cebu" style="width:100%"></td>'
+        + projPinCell(pj)
         + '<td>'+sevPill(pj.status==="Active"?"ok":"mut",pj.status)+'</td>'
         + '<td class="num">'+(assigned||"—")+'</td>'
         + '<td class="num">'+(cas.length?cas.length+" · "+peso(cas.reduce((s,a)=>s+(+a.amount||0),0)):"—")+'</td>'
@@ -20427,6 +20429,16 @@ function examEditor(id,kind){
 
 /* ============ projects ============ */
 function projectList(){ return Object.values(S.projects).sort((a,b)=>a.name.localeCompare(b.name)); }
+/* Settings → Projects: the Phone Time Clock pin (lat/lng on the project) and radius in metres. */
+function projPinCell(pj){
+  const tc=typeof window!=="undefined" ? window.hrTimeClock : null;
+  const has=Number.isFinite(Number(pj.lat)) && Number.isFinite(Number(pj.lng)) && pj.lat!=null && pj.lng!=null && pj.lat!=="" && pj.lng!=="";
+  const txt=has ? Number(pj.lat).toFixed(6)+", "+Number(pj.lng).toFixed(6) : "";
+  return '<td style="min-width:230px"><input data-proj-pin="'+esc(pj.id)+'" value="'+esc(txt)+'" placeholder="Paste a Google Maps pin" style="width:100%">'
+   + '<div style="display:flex;gap:6px;align-items:center;margin-top:4px"><input data-proj-radius="'+esc(pj.id)+'" type="number" min="30" max="5000" step="10" value="'+esc(pj.radius||"")+'" placeholder="300" style="width:80px"><span class="lbl">m radius</span>'
+   + (has ? ' <a href="'+esc(tc && tc.mapUrl ? tc.mapUrl(pj.lat,pj.lng) : "https://www.google.com/maps?q="+pj.lat+","+pj.lng)+'" target="_blank" rel="noopener">Map</a>' : '')
+   + '</div></td>';
+}
 /* Every name a project is known by anywhere in the portal: the master list
    first, then anything typed onto a record that the master does not have. */
 function projectNames(){
@@ -29168,6 +29180,26 @@ function wire(){
   on("[data-proj-loc]","change",async e=>{
     const pj=S.projects[e.target.dataset.projLoc]; if(!pj) return;
     const c=clone(pj); c.location=e.target.value.trim(); await put("projects",c.id,c); });
+  /* Phone Time Clock (2026-12-08e): the site's map pin and radius. A punch
+     farther than the radius is flagged for HR, never refused. */
+  on("[data-proj-pin]","change",async e=>{
+    const pj=S.projects[e.target.dataset.projPin]; if(!pj) return;
+    const tc=window.hrTimeClock;
+    const raw=e.target.value.trim();
+    const c=clone(pj);
+    if(!raw){ delete c.lat; delete c.lng; await put("projects",c.id,c); toast("Map pin cleared for "+pj.name,"ok"); render(); return; }
+    const pin=tc && typeof tc.parsePin==="function" ? tc.parsePin(raw) : null;
+    if(!pin){ toast(tc && tc.pinError ? tc.pinError(raw) : "Paste the two numbers of the pin, like 10.2951, 123.8912.","err"); return; }
+    c.lat=pin.lat; c.lng=pin.lng; await put("projects",c.id,c);
+    toast(pj.name+" pinned at "+pin.lat+", "+pin.lng,"ok"); render(); });
+  on("[data-proj-radius]","change",async e=>{
+    const pj=S.projects[e.target.dataset.projRadius]; if(!pj) return;
+    const n=Math.round(Number(e.target.value));
+    const c=clone(pj);
+    if(!e.target.value.trim()) delete c.radius;
+    else if(Number.isFinite(n) && n>=30 && n<=5000) c.radius=n;
+    else { toast("Radius is in metres, between 30 and 5000.","err"); return; }
+    await put("projects",c.id,c); render(); });
   on("[data-ommerge]","click",async e=>{
     const from=e.currentTarget.dataset.ommerge;
     const sel=document.querySelector('[data-omsel="'+from.replace(/"/g,'\\"')+'"]');

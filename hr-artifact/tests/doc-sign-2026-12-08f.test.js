@@ -1,6 +1,6 @@
 "use strict";
 
-/* 2026-12-08d — employees sign approved documents on a link or the office iPad.
+/* 2026-12-08f — employees sign approved documents on a link or the office iPad.
    Jeffrey, 8 Dec 2026: "so that they dont have to scan copies, is there a way
    that employees can do an actual docu sign in the ipad ?" */
 
@@ -71,7 +71,7 @@ function tokenOf(url) {
   return String(url).split("#t=")[1];
 }
 
-describe("2026-12-08d the link and the record it keeps", () => {
+describe("2026-12-08f the link and the record it keeps", () => {
   it("only sends documents Jeffrey approved, and only the four kinds", () => {
     assert.equal(lib.sendable(approved("CON")).ok, true);
     assert.equal(lib.sendable(approved("COE")).sign, false);
@@ -156,7 +156,7 @@ describe("2026-12-08d the link and the record it keeps", () => {
   });
 });
 
-describe("2026-12-08d the doc-sign function", () => {
+describe("2026-12-08f the doc-sign function", () => {
   function setup(sessionOk) {
     const reg = { r_con: approved("CON"), r_coe: approved("COE"), r_wait: approved("NTE", { id: "r_wait", approverStatus: "For approval" }) };
     const store = memoryStore(reg);
@@ -226,7 +226,7 @@ describe("2026-12-08d the doc-sign function", () => {
   });
 });
 
-describe("2026-12-08d the employee's line on the portal forms", () => {
+describe("2026-12-08f the employee's line on the portal forms", () => {
   function host() {
     const h = { longDate: (d) => "Long " + d, S: { employees: { e1: { name: "Dela Cruz, Juan", mobile: "0917 123 4567" } } } };
     h.employeeSigLine = function (who, role) {
@@ -304,7 +304,7 @@ describe("2026-12-08d the employee's line on the portal forms", () => {
   });
 });
 
-describe("2026-12-08d approver records which document is drawing", () => {
+describe("2026-12-08f approver records which document is drawing", () => {
   it("sets __hrDocRec only while a document draws and leaves __hrLastDocRec behind", () => {
     const h = { S: { settings: {}, employees: {} } };
     const rec = approved("COE");
@@ -320,9 +320,9 @@ describe("2026-12-08d approver records which document is drawing", () => {
   });
 });
 
-describe("2026-12-08d page, site and database wiring", () => {
-  it("is build 2026-12-08d; pfSign prints the date it is given", () => {
-    assert.match(html, /const BUILD = "2026-12-08d"/);
+describe("2026-12-08f page, site and database wiring", () => {
+  it("is build 2026-12-08f; pfSign prints the date it is given", () => {
+    assert.match(html, /const BUILD = "2026-12-08f"/);
     assert.match(html, /typeof pfColumnDate==="function"/);
     assert.match(html, /Date: '\+\(c\.date\?'<u>'\+esc\(c\.date\)\+'<\/u>':'______________'\)/);
     assert.match(html, /html\.printing body\{background:#fff!important\}/);
@@ -363,7 +363,7 @@ describe("2026-12-08d page, site and database wiring", () => {
    if domingo makes the forms in the PC, in print preview, they can scan the
    QR code in the Ipad ?" The codes were also read back with Chrome's own QR
    reader (BarcodeDetector) for every version 1–10 before this went in. */
-describe("2026-12-08d QR code for the office iPad", () => {
+describe("2026-12-08f QR code for the office iPad", () => {
   const URL_IN_PERSON = "https://corcondev-hr.netlify.app/sign#p=1&t=" + "Ab3_-".repeat(6) + "xy";
 
   /* the 15 format bits around the top-left finder, read back */

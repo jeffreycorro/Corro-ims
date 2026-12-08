@@ -1053,8 +1053,10 @@
     loadCompanion("/hr-discipline.js", "data-hr-discipline");
     /* after hr-approver.js: COE, notices, memos and contracts wait for Jeffrey */
     loadCompanion("/hr-doc-approval.js", "data-hr-doc-approval");
-    /* the QR code the document window shows for signing on the office iPad */
+    /* QR codes: the Phone Time Clock poster (and the iPad signing panel, with hr-doc-sign.js) */
     loadCompanion("/hr-qr.js", "data-hr-qr");
+    /* Phone Time Clock: HR reviews punches from /clock before they reach Daily Manpower */
+    loadCompanion("/hr-timeclock.js", "data-hr-timeclock");
     /* after hr-doc-approval.js: send approved documents to employees to sign */
     loadCompanion("/hr-doc-sign.js", "data-hr-doc-sign");
   }
