@@ -2278,7 +2278,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-12-08f";
+const BUILD = "2026-12-08g";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -4386,14 +4386,18 @@ const AUTO_TOKENS = ["PRIOR_CONTRACT_NO","CONTRACT_START","CONTRACT_END","PROJEC
   "POSITION","DAILY_RATE","MONTHLY_SALARY","ALLOWANCE","HOME_ADDRESS","ADDRESS","EMP_NO","DATE_HIRED"];
 const AUTO_WORDS = { DAILY_RATE:"RATE_WORDS", ALLOWANCE:"ALLOWANCE_WORDS", MONTHLY_SALARY:"MONTHLY_SALARY_WORDS" };
 /* The latest contract on the 201 file: the filed ones (number, start, end),
-   else the number and term the record itself carries. */
+   else the number and term the record itself carries. A term on the record
+   with no contract number and no signed contract on file is the new hire's
+   FIRST contract still to be made, not one to renew (2026-12-08g: Pedro, a
+   new hire with his dates typed in, opened on the Renewal form). */
 function lastContract(e){
   const list=((e&&e.contracts)||[]).filter(k=>k && (k.no||k.start||k.end));
   if(list.length) return list.slice().sort((a,b)=>
     String(b.end||b.start||"").localeCompare(String(a.end||a.start||"")))[0];
   if(!e) return null;
   const no=e.contractNo || (typeof contractNoFor==="function" ? contractNoFor(e) : "") || "";
-  return (no || e.contractEnd) ? { no, start:e.contractStart||"", end:e.contractEnd||"" } : null;
+  const signedOnFile=((e.docs||{}).contract||{}).s==="on";
+  return (no || (signedOnFile && e.contractEnd)) ? { no, start:e.contractStart||"", end:e.contractEnd||"" } : null;
 }
 /* How long the last contract ran, in whole months, keeping HR's own way of
    writing the end (July 3 – October 3 is three months; so is July 3 –
