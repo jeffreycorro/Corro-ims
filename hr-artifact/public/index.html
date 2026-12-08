@@ -2277,7 +2277,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-12-08b";
+const BUILD = "2026-12-08c";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -4358,6 +4358,10 @@ function mergeCtx(e,extra){
   return Object.assign(c, extra||{});
 }
 function mergeDoc(body,ctx){
+  /* No allowance prints "an additional allowance of N/A", not "N/A (N/A)"
+     (Jeffrey, 8 Dec 2026: "just sa N/A for allowance"). */
+  if(ctx && ctx.ALLOWANCE==="N/A")
+    body=String(body||"").replace(/\{\{ALLOWANCE_WORDS\}\}\s*\(\{\{ALLOWANCE\}\}\)/g,"N/A");
   return String(body||"").replace(/\{\{([A-Z_]+)\}\}/g,(m,k)=> (ctx[k]!=null && ctx[k]!=="") ? ctx[k] : m);
 }
 function mergeHTML(body,ctx){
@@ -4461,7 +4465,9 @@ function contractAuto(e, tpl, body){
       set("ALLOWANCE", allow, peso(allow), rsrc);
       if(uses("ALLOWANCE_WORDS")) out.ctx.ALLOWANCE_WORDS=pesoWords(allow);
     } else if(uses("ALLOWANCE")){
-      out.notes.push("No allowance is on "+name+"'s rate register, so the allowance stays blank.");
+      /* none on the register: the contract says N/A (Jeffrey, 8 Dec 2026) */
+      set("ALLOWANCE", "N/A", "N/A", "rate register (none on file)");
+      if(uses("ALLOWANCE_WORDS")) out.ctx.ALLOWANCE_WORDS="N/A";
     }
   }
 
@@ -14955,7 +14961,11 @@ function readTokens(ctx, raw){
     typed[t]=v;
     /* the sheet reads "October 27, 2026", not "2026-10-27" — the record keeps
        the ISO form, the document gets the written one */
-    ctx[t] = tokenType(t)==="date" ? longDate(v) : tokenType(t)==="number" ? peso(v) : v;
+    /* an amount may also be "N/A" (no allowance) rather than a figure */
+    const na=/^n\/?a$/i.test(v);
+    ctx[t] = tokenType(t)==="date" ? longDate(v)
+           : tokenType(t)==="number" ? (na ? "N/A" : isNaN(parseFloat(v.replace(/[^0-9.\-]/g,""))) ? v : peso(v))
+           : v;
   });
   Object.keys(AUTO_WORDS).forEach(function(t){
     const w=AUTO_WORDS[t], n=parseFloat(String(typed[t]||"").replace(/[^0-9.]/g,""));
@@ -15003,7 +15013,8 @@ function drawCompose(){
             const v=raw[r.t]!=null ? raw[r.t] : r.raw;
             const changed=raw[r.t]!=null && raw[r.t]!==r.raw;
             return '<div class="f"><label>'+esc(lbl)+'</label>'
-              + '<input data-tok="'+esc(r.t)+'" data-auto="'+esc(r.raw)+'" type="'+tokenType(r.t)+'" value="'+esc(v)+'">'
+              + '<input data-tok="'+esc(r.t)+'" data-auto="'+esc(r.raw)+'" type="'
+              + (tokenType(r.t)==="number" && isNaN(parseFloat(v)) ? "text" : tokenType(r.t))+'" value="'+esc(v)+'">'
               + '<span class="hint">'+(changed ? 'changed for this document — was '+esc(r.raw) : 'from '+esc(r.src))+'</span></div>';
           }).join("")
         + '</div>' : "")
