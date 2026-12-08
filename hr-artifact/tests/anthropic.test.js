@@ -100,7 +100,7 @@ describe("anthropic contract", () => {
       else process.env.ANTHROPIC_MODEL_COMPLEX = prevC;
     }
     const limits = sampleLimits();
-    assert.equal(limits.tools.maxCount, 8);
+    assert.equal(limits.tools.maxCount, 12);
   });
 
   it("uses Claude Sonnet 5.5 and ignores the retired Sonnet 4.5 id", () => {

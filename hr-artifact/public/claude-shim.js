@@ -561,6 +561,40 @@
       var tools = options.tools || [];
       var round = 0;
 
+      function boundSignal(ms) {
+        var parent = options.signal;
+        var timeoutMs = Number(ms);
+        if (!(timeoutMs > 0)) {
+          return { signal: parent, clear: function () {}, timedOut: function () { return false; } };
+        }
+        var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+        if (!ctrl) {
+          return { signal: parent, clear: function () {}, timedOut: function () { return false; } };
+        }
+        var timedOut = false;
+        function onParentAbort() {
+          ctrl.abort();
+        }
+        if (parent) {
+          if (parent.aborted) ctrl.abort();
+          else if (parent.addEventListener) parent.addEventListener("abort", onParentAbort);
+        }
+        var timer = setTimeout(function () {
+          timedOut = true;
+          ctrl.abort();
+        }, timeoutMs);
+        return {
+          signal: ctrl.signal,
+          clear: function () {
+            clearTimeout(timer);
+            if (parent && parent.removeEventListener) parent.removeEventListener("abort", onParentAbort);
+          },
+          timedOut: function () {
+            return timedOut;
+          },
+        };
+      }
+
       function once(msgs) {
         if (options.signal && options.signal.aborted) {
           var cancelled = new Error("cancelled");
@@ -572,6 +606,7 @@
           loop.code = "tool_error";
           return Promise.reject(loop);
         }
+        var bound = boundSignal(options.timeoutMs);
         return gatedCall(
           "sample",
           {
@@ -580,8 +615,9 @@
             tools: toolDefs(tools),
             cache: options.cache,
           },
-          { signal: options.signal }
+          { signal: bound.signal }
         ).then(function (out) {
+          bound.clear();
           if (out && out.toolCalls && out.toolCalls.length) {
             var next = msgs.slice();
             next.push({
@@ -600,6 +636,14 @@
             } catch (e) {}
           }
           return { text: text, truncated: Boolean(out && out.truncated) };
+        }, function (err) {
+          bound.clear();
+          if (bound.timedOut() && !(options.signal && options.signal.aborted)) {
+            var timed = new Error("The lookup timed out.");
+            timed.code = "timeout";
+            throw timed;
+          }
+          throw err;
         });
       }
 
@@ -627,7 +671,7 @@
 
     sample.limits = function () {
       return Promise.resolve({
-        tools: { maxCount: 8 },
+        tools: { maxCount: 12 },
         modelTiers: ["default", "complex"],
         maxOutputTokens: 8192,
       });
@@ -1049,6 +1093,7 @@
     loadCompanion("/hr-onboarding-links.js", "data-hr-onboarding-links");
     loadCompanion("/hr-ask-leave.js", "data-hr-ask-leave");
     loadCompanion("/hr-ask-attach.js", "data-hr-ask-attach");
+    loadCompanion("/hr-ask-attendance.js", "data-hr-ask-attendance");
     loadCompanion("/hr-ca-numbers.js", "data-hr-ca-numbers");
     loadCompanion("/hr-discipline.js", "data-hr-discipline");
     /* after hr-approver.js: COE, notices, memos and contracts wait for Jeffrey */

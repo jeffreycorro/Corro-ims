@@ -13,7 +13,10 @@ const RETIRED_MODELS = {
   "claude-sonnet-4-5-20250929": true,
   "claude-sonnet-4-20250514": true,
 };
-const MAX_TOOL_ROUNDS_HINT = 8;
+/* How many tool definitions one sample call will forward. Ask the records
+   has nine (attendance_ranking is the roster question). Tool rounds are
+   capped separately in claude-shim.js. */
+const MAX_TOOLS = 12;
 
 function anthropicKey() {
   return String(process.env.ANTHROPIC_API_KEY || "").trim();
@@ -50,7 +53,7 @@ function maxTokensForTier(tier) {
 
 function sampleLimits() {
   return {
-    tools: { maxCount: MAX_TOOL_ROUNDS_HINT },
+    tools: { maxCount: MAX_TOOLS },
     modelTiers: ["default", "complex"],
     maxOutputTokens: 8192,
   };
@@ -185,7 +188,7 @@ function coalesceMessages(messages) {
 
 function toAnthropicTools(tools) {
   if (!Array.isArray(tools) || tools.length === 0) return undefined;
-  return tools.slice(0, MAX_TOOL_ROUNDS_HINT).map((tool) => {
+  return tools.slice(0, MAX_TOOLS).map((tool) => {
     const schema = tool.inputSchema || tool.input_schema || { type: "object", properties: {} };
     return {
       name: String(tool.name || "").trim(),
