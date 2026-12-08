@@ -74,13 +74,8 @@
     <div class="picked" id="picked" hidden><span id="picked-name"></span><button type="button" class="link" id="change">Not me</button></div>
   </section>
 
-  <section class="card" id="step-no" hidden>
-    <h2><span class="n">2</span>Your employee number<span class="ceb">I-type ang imong employee number</span></h2>
-    <input type="text" id="empno" inputmode="numeric" autocomplete="off" placeholder="e.g. 1253" aria-label="Employee number">
-  </section>
-
   <section class="card" id="step-photo" hidden>
-    <h2><span class="n">3</span>Your picture<span class="ceb">Kuhai og litrato ang imong nawong</span></h2>
+    <h2><span class="n">2</span>Your picture<span class="ceb">Kuhai og litrato ang imong nawong</span></h2>
     <div class="cam" id="cam">
       <video id="video" playsinline muted autoplay hidden></video>
       <img id="shot" alt="Your picture" hidden>
@@ -96,7 +91,7 @@
   </section>
 
   <section class="card" id="step-punch" hidden>
-    <h2><span class="n">4</span>Tap one<span class="ceb">Pindota ang usa</span></h2>
+    <h2><span class="n">3</span>Tap one<span class="ceb">Pindota ang usa</span></h2>
     <div class="punch">
       <button type="button" class="in" data-kind="in" disabled>Time in</button>
       <button type="button" class="out" data-kind="out" disabled>Time out</button>
@@ -208,7 +203,6 @@
     $("picked-name").textContent = p.name;
     $("picked").hidden = false;
     $("name-search").hidden = true;
-    $("step-no").hidden = false;
     $("step-photo").hidden = false;
     $("step-punch").hidden = false;
     $("done").hidden = true;
@@ -220,10 +214,8 @@
     keep(ME_KEY, null);
     $("picked").hidden = true;
     $("name-search").hidden = false;
-    $("step-no").hidden = true;
     $("step-photo").hidden = true;
     $("step-punch").hidden = true;
-    $("empno").value = "";
     $("q").value = "";
     drawNames();
     $("q").focus();
@@ -374,13 +366,11 @@
 
   /* ---- punch ---- */
   function ready() {
-    var ok = !!me && !!shot && /\d/.test($("empno").value) && !busy;
+    var ok = !!me && !!shot && !busy;
     Array.prototype.forEach.call(document.querySelectorAll("[data-kind]"), function (b) { b.disabled = !ok; });
   }
   function doPunch(kind) {
     if (busy || !me || !shot) return;
-    var no = $("empno").value.trim();
-    if (!/\d/.test(no)) { $("punch-msg").innerHTML = '<div class="msg err">Type your employee number first.</div>'; return; }
     busy = true;
     ready();
     $("punch-msg").innerHTML = '<div class="msg wait">Sending…</div>';
@@ -388,8 +378,7 @@
     var payload = {
       action: "punch",
       clientId: newClientId(),
-      empId: me.id,
-      empNo: no,
+      empId: me.id, /* the employee number comes from the 201 file on the server (Jeffrey, 8 Dec 2026) */
       kind: kind,
       photo: stamp(kind, at),
       lat: fix ? fix.lat : null,
@@ -443,7 +432,6 @@
     $("recent-card").hidden = !items.length;
   }
   function showDone(out, p) {
-    $("step-no").hidden = true;
     $("step-photo").hidden = true;
     $("step-punch").hidden = true;
     $("punch-msg").innerHTML = "";
@@ -451,7 +439,7 @@
     d.hidden = false;
     d.innerHTML = '<div class="msg ok">' + (out.repeat ? "Already recorded." : "Recorded.") + ' HR has it.<span class="ceb">Narekord na. Naa na sa HR.</span></div>'
       + '<div class="big">' + esc(out.kind === "out" ? "TIME OUT" : "TIME IN") + " " + esc(out.clock) + "</div>"
-      + "<div>" + esc(out.name) + "</div>"
+      + "<div>" + esc(out.name) + (out.empNo ? ' <span class="muted">· No. ' + esc(out.empNo) + "</span>" : "") + "</div>"
       + '<div class="muted">' + esc(manila(new Date(out.at), { weekday: "long", day: "numeric", month: "long", year: "numeric" })) + " (server time)</div>"
       + '<img src="' + esc(p.photo) + '" alt="The picture that was sent">'
       + '<button type="button" id="next" style="width:100%">Done — next person</button>';
@@ -500,7 +488,6 @@
     $("cam-again").hidden = true;
     $("cam-take").hidden = true;
     $("done").hidden = true;
-    $("empno").value = "";
     unpick();
   }
 
@@ -513,7 +500,6 @@
     if (p) pick(p);
   });
   $("change").onclick = unpick;
-  $("empno").addEventListener("input", ready);
   $("cam-open").onclick = openCamera;
   $("cam-again").onclick = function () { shot = null; ready(); openCamera(); };
   $("cam-take").onclick = takeFromVideo;

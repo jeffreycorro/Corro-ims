@@ -5,7 +5,7 @@
  *
  * Employee (no login, corcondev-hr.netlify.app/clock):
  *   roster  {}                                        → {now, people:[{id, name}]}
- *   punch   {clientId, empId, empNo, kind, photo,
+ *   punch   {clientId, empId, kind, photo, [empNo: old pages only],
  *            lat, lng, accuracy, gpsError,
  *            takenAt, phoneTime}                      → {at, clock, date, name}
  * HR (signed in):
