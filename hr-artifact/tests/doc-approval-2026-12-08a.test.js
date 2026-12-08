@@ -49,7 +49,7 @@ function coe(extra) {
 
 describe("2026-12-08a which documents wait for Jeffrey", () => {
   it("is build 2026-12-08l and loads the document-approval companion", () => {
-    assert.match(html, /const BUILD = "2026-12-08o"/);
+    assert.match(html, /const BUILD = "2026-12-08p"/);
     const shim = fs.readFileSync(path.join(__dirname, "../public/claude-shim.js"), "utf8");
     assert.match(shim, /loadCompanion\("\/hr-doc-approval\.js", "data-hr-doc-approval"\)/);
     const toml = fs.readFileSync(path.join(__dirname, "../netlify.toml"), "utf8");

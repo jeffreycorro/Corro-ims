@@ -157,7 +157,7 @@ describe("2026-12-08i HR review", () => {
     assert.match(out, /Kuhai og litrato ang imong nawong/);
   });
 
-  it("is build 2026-12-08o", () => {
-    assert.match(html, /const BUILD = "2026-12-08o"/);
+  it("is build 2026-12-08p", () => {
+    assert.match(html, /const BUILD = "2026-12-08p"/);
   });
 });

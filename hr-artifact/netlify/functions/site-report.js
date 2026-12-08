@@ -6,10 +6,14 @@
  *
  * The person filing (no login, corcondev-hr.netlify.app/report):
  *   start   {}                     → {now, today, sites:[name], people:[{id, name}]}
- *   crew    {site}                 → {site, people:[{id, name, timedIn, fromElsewhere}]}
+ *   crew    {site}                 → {site, people:[{id, name, timedIn, fromElsewhere}],
+ *                                      lastNight: null | {otDate, start, task, people:[{id, name, until, hours}]}}
  *   report  {clientId, site, part: am|pm, filerId, people:[{id, present}],
  *            work, photos:[jpeg data URLs, 1..8], lat, lng, accuracy,
- *            takenAt, phoneTime, sentAt, clock}  → receipt
+ *            takenAt, phoneTime, sentAt, clock,
+ *            ot (08p): afternoon {start, task, reason, people:[{id, until}]}
+ *                      morning   {description, people:[{id, did, until, noReason, noNote, notInPlanReason}]}}
+ *            → receipt
  * HR (signed in):
  *   list    {from, to}             → {rows, photos:{path: url}}
  *   decide  {ids, status, note, applied} → {rows}
@@ -55,6 +59,16 @@ const EMP_SELECT = [
   "project:data->>project",
   "deleted:data->>deleted",
 ].join(",");
+
+/* 08p: read with the ot column, or without it before migration 20261208000006 */
+async function withColumns(run) {
+  try {
+    return await run(sr.LIST_COLUMNS);
+  } catch (err) {
+    if (!clock.missingColumn(err)) throw err;
+    return run(sr.BASE_LIST_COLUMNS);
+  }
+}
 
 async function storageCall(method, path, body, contentType) {
   const url = supabase.supabaseUrl();
@@ -136,23 +150,66 @@ function defaultStore() {
       return out;
     },
     async getReport(id) {
-      const rows = await supabase.rest({ method: "GET", path: TABLE, query: "id=eq." + enc(id) + "&select=" + sr.LIST_COLUMNS.join(",") });
+      const rows = await withColumns(function (cols) {
+        return supabase.rest({ method: "GET", path: TABLE, query: "id=eq." + enc(id) + "&select=" + cols.join(",") });
+      });
       return Array.isArray(rows) && rows[0] ? rows[0] : null;
     },
     async insertReport(row) {
-      const rows = await supabase.rest({ method: "POST", path: TABLE, query: "on_conflict=id", prefer: "resolution=ignore-duplicates,return=representation", body: row });
+      const post = function (body) {
+        return supabase.rest({ method: "POST", path: TABLE, query: "on_conflict=id", prefer: "resolution=ignore-duplicates,return=representation", body: body });
+      };
+      let rows;
+      try {
+        rows = await post(row);
+      } catch (err) {
+        /* 08p: the ot column is not on the table yet (migration 20261208000006) */
+        if (!clock.missingColumn(err)) throw err;
+        if (row.ot && Object.keys(row.ot).length) {
+          const e = new Error("Overtime can't be saved until HR updates the system. Untick the overtime and send, or try again later.");
+          e.statusCode = 503;
+          throw e;
+        }
+        const bare = Object.assign({}, row);
+        delete bare.ot;
+        rows = await post(bare);
+      }
       return Array.isArray(rows) ? rows[0] || null : rows;
     },
     async listReports(from, to) {
-      const query = "select=" + sr.LIST_COLUMNS.join(",") + "&work_date=gte." + enc(from) + "&work_date=lte." + enc(to)
-        + "&order=work_date.desc,site.asc,counted_at.asc&limit=2000";
-      const rows = await supabase.rest({ method: "GET", path: TABLE, query: query });
+      const rows = await withColumns(function (cols) {
+        const query = "select=" + cols.join(",") + "&work_date=gte." + enc(from) + "&work_date=lte." + enc(to)
+          + "&order=work_date.desc,site.asc,counted_at.asc&limit=2000";
+        return supabase.rest({ method: "GET", path: TABLE, query: query });
+      });
       return Array.isArray(rows) ? rows : [];
     },
     async patchReports(ids, fromStatus, patch) {
-      const query = "id=in.(" + ids.map(enc).join(",") + ")&status=eq." + enc(fromStatus) + "&select=" + sr.LIST_COLUMNS.join(",");
-      const rows = await supabase.rest({ method: "PATCH", path: TABLE, query: query, prefer: "return=representation", body: patch });
+      const rows = await withColumns(function (cols) {
+        const query = "id=in.(" + ids.map(enc).join(",") + ")&status=eq." + enc(fromStatus) + "&select=" + cols.join(",");
+        return supabase.rest({ method: "PATCH", path: TABLE, query: query, prefer: "return=representation", body: patch });
+      });
       return Array.isArray(rows) ? rows : [];
+    },
+    /* 08p: afternoon reports of the last few days that planned overtime */
+    async recentReports(from, to) {
+      try {
+        const query = "select=id,work_date,part,site,status,counted_at,submitted_at,ot&part=eq.pm&status=neq.Rejected"
+          + "&work_date=gte." + enc(from) + "&work_date=lte." + enc(to) + "&order=counted_at.asc&limit=500";
+        const rows = await supabase.rest({ method: "GET", path: TABLE, query: query });
+        return Array.isArray(rows) ? rows : [];
+      } catch (err) {
+        if (clock.missingColumn(err)) return [];
+        throw err;
+      }
+    },
+    /* 08p: Afternoon OT Plans HR made in the portal for those days */
+    async otPlans(from, to) {
+      const query = "collection=eq.otplans&data->>otDate=gte." + enc(from) + "&data->>otDate=lte." + enc(to) + "&select=id,data&limit=500";
+      const rows = await supabase.rest({ method: "GET", path: "/rest/v1/docs", query: query });
+      return (Array.isArray(rows) ? rows : []).map(function (r) {
+        return r && r.data && typeof r.data === "object" ? Object.assign({ id: r.id }, r.data) : null;
+      }).filter(Boolean);
     },
   };
 }
@@ -208,6 +265,19 @@ function makeHandler(deps) {
     });
   }
 
+  /* 08p: last night's overtime plan for the site, for the morning report.
+     Never stops the report: no plan found is the same as no plan. */
+  async function lastNight(site, date) {
+    if (typeof store.recentReports !== "function" && typeof store.otPlans !== "function") return null;
+    const from = new Date(Date.parse(date + "T00:00:00Z") - 3 * 86400000).toISOString().slice(0, 10);
+    const to = new Date(Date.parse(date + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
+    const [reports, plans] = await Promise.all([
+      typeof store.recentReports === "function" ? store.recentReports(from, to).catch(function () { return []; }) : [],
+      typeof store.otPlans === "function" ? store.otPlans(from, to).catch(function () { return []; }) : [],
+    ]);
+    return sr.lastNightOf({ reports: reports, plans: plans, site: site, date: date });
+  }
+
   async function crew(body) {
     const at = now();
     const today = clock.manilaDate(at);
@@ -215,7 +285,8 @@ function makeHandler(deps) {
     const site = sr.findSite(sr.activeSites(projects), body.site);
     if (!site) return json(400, { code: "bad_site", error: "Pick your site from the list." });
     const people = sr.crewOf({ site: site, list: r.list, employees: r.employees, day: day, punches: punches });
-    return json(200, { ok: true, now: at.toISOString(), site: site, people: people });
+    const night = await lastNight(site, today);
+    return json(200, { ok: true, now: at.toISOString(), site: site, people: people, lastNight: sr.lastNightForPhone(night, r.list) });
   }
 
   async function report(body, event) {
@@ -231,9 +302,17 @@ function makeHandler(deps) {
       return json(429, { code: "rate_limited", error: "Too many reports from this phone. Wait 15 minutes or ask HR." });
     }
     const [r, projects] = await Promise.all([liveRoster(at), store.projects()]);
+    /* 08p: the morning report confirms last night's plan for its own day */
+    let night = null;
+    if (String(body.part) === "am") {
+      const site = sr.findSite(sr.activeSites(projects), body.site);
+      if (site) night = await lastNight(site, clock.manilaDate(clock.countedTime(at, body).at));
+    }
     const made = sr.reportRow(body, {
       filer: r.byPid[String(body.filerId || "").slice(0, 40)] || null,
       byPid: r.byPid,
+      list: r.list,
+      lastNight: night,
       sites: sr.activeSites(projects),
       pins: clock.pinnedSites(projects),
       meta: { ip: ip, userAgent: (event.headers && (event.headers["user-agent"] || event.headers["User-Agent"])) || "" },
