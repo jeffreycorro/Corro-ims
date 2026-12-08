@@ -236,6 +236,27 @@ function pinnedSites(projects) {
   return out;
 }
 
+/* 08n (Jeffrey, 8 Dec 2026: "yes you can warn them for the distance"):
+   the phone warns a worker who is far from their own site before they tap.
+   Their site is where Daily Manpower last put them, else their 201 project,
+   the same rule the site report uses. The punch is still never refused. */
+function siteKey(name) {
+  return str(name).trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function siteFor(emp, dayRow) {
+  const fromDay = dayRow && typeof dayRow === "object" ? str(dayRow.site).trim() : "";
+  return (fromDay || str(emp && emp.project).trim()).replace(/\s+/g, " ").slice(0, 160);
+}
+
+/* The pins the phone checks against, kept on the phone for no-signal sites. */
+function rosterSites(sites) {
+  const r5 = function (v) { return Math.round(v * 1e5) / 1e5; };
+  return (sites || []).map(function (s) {
+    return { name: str(s.name).slice(0, 160), lat: r5(s.lat), lng: r5(s.lng), radius: Math.round(s.radius) };
+  });
+}
+
 function nearestSite(sites, lat, lng) {
   if (!validLatLng(lat, lng)) return null;
   let best = null;
@@ -478,6 +499,9 @@ module.exports = {
   receipt,
   rosterName,
   rosterOf,
+  rosterSites,
+  siteFor,
+  siteKey,
   sepRosterMap,
   statusIsLive,
   statusIsSeparated,

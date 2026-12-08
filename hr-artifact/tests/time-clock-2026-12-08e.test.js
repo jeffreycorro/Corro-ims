@@ -99,7 +99,8 @@ describe("2026-12-08e who is on the phone list", () => {
     const h = fn.makeHandler({ store: store, now: () => NOW, session: () => null, secret: SECRET });
     const out = await run(h, { action: "roster" });
     assert.equal(out.status, 200);
-    assert.deepEqual(out.body.people, [{ id: PID, name: "Dela Cruz, Juan" }]);
+    /* 08n adds each person's site, for the phone's distance warning */
+    assert.deepEqual(out.body.people, [{ id: PID, name: "Dela Cruz, Juan", site: "Tawason Yard 2" }]);
     assert.match(PID, /^p_[A-Za-z0-9_-]{22}$/);
     assert.equal(out.body.today, "2026-12-08");
     assert.equal(out.body.now, NOW.toISOString());
@@ -390,7 +391,7 @@ describe("2026-12-08e 201 photo and the QR poster", () => {
 
 describe("2026-12-08e wiring", () => {
   it("is build 2026-12-08l and loads the time clock companion", () => {
-    assert.match(html, /const BUILD = "2026-12-08m"/);
+    assert.match(html, /const BUILD = "2026-12-08n"/);
     assert.match(shim, /loadCompanion\("\/hr-timeclock\.js", "data-hr-timeclock"\)/);
     assert.match(shim, /loadCompanion\("\/hr-qr\.js", "data-hr-qr"\)/);
   });
@@ -432,7 +433,11 @@ describe("2026-12-08e wiring", () => {
 
   it("the function never writes Daily Manpower or payroll", () => {
     const src = fs.readFileSync(path.join(ROOT, "netlify/functions/time-clock.js"), "utf8");
-    assert.doesNotMatch(src, /setDoc|collection=eq\.daily|payruns/);
+    assert.doesNotMatch(src, /setDoc|payruns/);
+    /* 08n reads (never writes) the latest Daily Manpower day for each person's site */
+    const daily = src.split("\n").filter((l) => /collection=eq\.daily/.test(l));
+    assert.equal(daily.length, 1);
+    assert.match(daily[0], /method: "GET"/);
     assert.match(src, /method: "PATCH", path: TABLE/);
   });
 });
