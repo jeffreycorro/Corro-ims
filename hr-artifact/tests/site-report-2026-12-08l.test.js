@@ -519,7 +519,7 @@ describe("2026-12-08l wiring", () => {
     assert.doesNotMatch(sql, /\b(drop|delete|truncate|update)\b/i);
   });
 
-  it("is build 2026-12-08o", () => {
-    assert.match(html, /const BUILD = "2026-12-08o"/);
+  it("is build 2026-12-08p", () => {
+    assert.match(html, /const BUILD = "2026-12-08p"/);
   });
 });

@@ -90,6 +90,21 @@
   .th img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;display:block}
   .th button{position:absolute;top:3px;right:3px;min-height:0;width:30px;height:30px;padding:0;border-radius:50%;background:rgba(0,0,0,.62);color:#fff;border:0;font-size:19px;line-height:30px}
   .send{width:100%;margin-top:14px;min-height:62px;font-size:19px;background:var(--brand);color:#fff;border:0}
+  /* overtime (2026-12-08p) */
+  h2 .n.ot{font-size:10px;letter-spacing:0}
+  .otf label,.otq label,.otx label{display:block;font-size:14px;font-weight:600;margin-top:10px}
+  .otf label .ceb,.otq label .ceb,.otx label .ceb{display:inline;margin-left:6px}
+  .otf input[type=text],.otq input[type=text],.otx input[type=text]{font-size:16px;padding:10px 12px;margin-top:4px}
+  select{width:100%;font:inherit;font-size:16px;padding:10px 12px;border:1px solid #b9c1cc;border-radius:10px;background:#fff;margin-top:4px;min-height:46px;color:var(--ink)}
+  .otrow{display:flex;align-items:center;gap:8px;border-bottom:1px solid #eef0f3;padding-right:10px}
+  .otrow:last-child{border-bottom:0}
+  .otrow .who{flex:1;border-bottom:0}
+  .otrow select{width:auto;max-width:48%;margin:0;min-height:42px;font-size:15px;padding:8px}
+  .otq,.otx{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:8px}
+  .otq .nm,.otx .nm{font-weight:650;margin-bottom:6px}
+  .otq .seg button{min-height:44px;padding:8px}
+  .otx .nm{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .otx .nm button{min-height:36px;padding:4px 10px}
 </style>
 </head>
 <body>
@@ -133,6 +148,11 @@
       <input type="search" id="aq" placeholder="Type a surname" autocomplete="off" autocapitalize="words" spellcheck="false" aria-label="Add a name">
       <div class="names" id="add-names"></div>
     </details>
+
+    <div id="ot-box" hidden>
+      <h2 style="margin-top:16px"><span class="n ot">OT</span><span id="ot-title">Overtime</span><span class="ceb" id="ot-ceb"></span></h2>
+      <div id="ot-body"></div>
+    </div>
 
     <h2 style="margin-top:16px"><span class="n">5</span>Work done and photos<span class="ceb">Trabaho ug mga litrato</span></h2>
     <textarea id="work" rows="4" maxlength="2000" placeholder=""></textarea>
@@ -191,6 +211,11 @@
   var watchId = null;
   var busy = false;
   var memoryQueue = [];     /* reports too large for the phone's storage */
+  /* overtime (2026-12-08p): afternoon = who will do OT tonight; morning = who did OT last night */
+  var OT_REASONS = [["Weather", "Weather · Panahon"], ["Materials/Equipment", "Materials/Equipment · Materyales/Gamit"], ["Other", "Other · Uban pa"]];
+  var otPm = { on: false, start: "17:00", task: "", reason: "", pick: {} };   /* pick: {crewId: until} */
+  var otAm = { ans: {}, extra: [], description: "" };                         /* ans: {crewId: {did, until, noReason, noNote}} */
+  var lastNight = null;     /* {otDate, start, task, people:[{id, name, until, hours}]} from the server */
 
   function $(id) { return document.getElementById(id); }
   function esc(s) {
@@ -347,6 +372,7 @@
     $("work").placeholder = p === "am"
       ? "What the crew will work on today (optional) · Unsa ang trabahoon karon"
       : "What the crew finished today (optional) · Unsa ang nahuman karon";
+    drawOt();
     ready();
   }
 
@@ -357,11 +383,13 @@
     crew = [];
     $("crew").innerHTML = '<div class="none">Loading the names of ' + esc(want) + "…</div>";
     var cached = crewCache()[want];
+    lastNight = cached && cached.nightDate === today() ? cached.lastNight || null : null;
     call({ action: "crew", site: want }).then(function (out) {
       if (site !== want) return;
+      lastNight = out.lastNight || null;
       setCrew(out.people || []);
       var all = crewCache();
-      all[want] = Object.assign({}, all[want], { people: (out.people || []).map(function (p) { return { id: p.id, name: p.name }; }), date: today() });
+      all[want] = Object.assign({}, all[want], { people: (out.people || []).map(function (p) { return { id: p.id, name: p.name }; }), date: today(), lastNight: lastNight, nightDate: today() });
       keep(CREW_KEY, all);
     }).catch(function () {
       if (site !== want) return;
@@ -421,7 +449,148 @@
   function countCrew() {
     var n = crew.filter(function (p) { return p.present; }).length;
     $("crew-count").textContent = crew.length ? n + " of " + crew.length + " ticked as here · " + (crew.length - n) + " not here" : "";
+    drawOt();
     ready();
+  }
+
+  /* ---- overtime (2026-12-08p) ---- */
+  function hm(t) { var m = /^(\d\d):(\d\d)$/.exec(t || ""); return m ? Number(m[1]) * 60 + Number(m[2]) : null; }
+  function tval(mins) { mins = ((mins % 1440) + 1440) % 1440; var h = Math.floor(mins / 60), m = mins % 60; return (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m; }
+  function tlabel(v) { var x = hm(v); if (x == null) return v || ""; var h = Math.floor(x / 60), m = x % 60; return (h % 12 === 0 ? 12 : h % 12) + ":" + (m < 10 ? "0" : "") + m + " " + (h < 12 ? "AM" : "PM"); }
+  function untilOptions(from, maxHours, chosen) {
+    var out = '<option value="">until…</option>', s = hm(from || "17:00");
+    for (var k = 30; k <= maxHours * 60; k += 30) {
+      var v = tval(s + k);
+      out += '<option value="' + v + '"' + (v === chosen ? " selected" : "") + ">" + tlabel(v) + " (" + (k / 60) + " h)</option>";
+    }
+    return out;
+  }
+  function startOptions(chosen) {
+    var out = "";
+    for (var m = 15 * 60; m <= 20 * 60; m += 30) { var v = tval(m); out += '<option value="' + v + '"' + (v === chosen ? " selected" : "") + ">" + tlabel(v) + "</option>"; }
+    return out;
+  }
+  function dayLabel(d) { return manila(new Date(Date.parse(d + "T12:00:00+08:00")), { weekday: "long", day: "numeric", month: "short" }); }
+  function drawOt() {
+    var box = $("ot-box");
+    if (!site || !me || !part) { box.hidden = true; return; }
+    box.hidden = false;
+    if (part === "pm") drawOtPm(); else drawOtAm();
+  }
+  function drawOtPm() {
+    $("ot-title").textContent = "Overtime tonight";
+    $("ot-ceb").textContent = "Kinsa ang mag-overtime karong gabii";
+    var here = crew.filter(function (p) { return p.present; });
+    Object.keys(otPm.pick).forEach(function (id) { if (!here.some(function (p) { return p.id === id; })) delete otPm.pick[id]; });
+    var h = '<label class="who' + (otPm.on ? " on" : "") + '" style="border:1px solid var(--line);border-radius:10px"><input type="checkbox" data-ot-on' + (otPm.on ? " checked" : "") + '><span class="nm">Someone will work overtime tonight<span class="ceb">Naay mag-overtime karong gabii</span></span></label>';
+    if (otPm.on) {
+      h += '<div class="otf"><label>Starts<span class="ceb">Magsugod</span><select data-ot-start>' + startOptions(otPm.start) + "</select></label>"
+        + '<label>Task tonight<span class="ceb">Unsa ang trabahoon</span><input type="text" data-ot-task maxlength="300" value="' + esc(otPm.task) + '"></label>'
+        + '<label>Why overtime is needed<span class="ceb">Nganong kinahanglan</span><input type="text" data-ot-reason maxlength="300" value="' + esc(otPm.reason) + '"></label></div>'
+        + '<div class="muted small" style="margin-top:10px">Tick who will work overtime and until what time.<span class="ceb">Tsekan kinsa ug hangtod unsang orasa.</span></div>';
+      h += here.length ? '<div class="crew">' + here.map(function (p) {
+        var u = otPm.pick[p.id], on = u != null;
+        return '<div class="otrow"><label class="who' + (on ? " on" : "") + '"><input type="checkbox" data-ot-pick="' + esc(p.id) + '"' + (on ? " checked" : "") + '><span class="nm">' + esc(p.name) + "</span></label>"
+          + (on ? '<select data-ot-until="' + esc(p.id) + '" aria-label="Until">' + untilOptions(otPm.start, 12, u) + "</select>" : "") + "</div>";
+      }).join("") + "</div>" : '<div class="muted small">Tick who is here first.</div>';
+    }
+    $("ot-body").innerHTML = h;
+  }
+  function drawOtAm() {
+    $("ot-title").textContent = "Overtime last night";
+    $("ot-ceb").textContent = "Kinsa ang nag-overtime kagabii";
+    var n = lastNight, h = "", planned = {};
+    if (n && n.people && n.people.length) {
+      h += '<div class="muted small">Plan for ' + esc(dayLabel(n.otDate)) + (n.task ? " — " + esc(n.task) : "") + ", from " + esc(tlabel(n.start)) + ". Did each one work overtime?<span class=\"ceb\">Nag-overtime ba sila?</span></div>";
+      h += n.people.map(function (p) {
+        planned[p.id] = true;
+        var a = otAm.ans[p.id] || {};
+        var row = '<div class="otq"><div class="nm">' + esc(p.name) + ' <span class="tag">plan: until ' + esc(tlabel(p.until)) + "</span></div>"
+          + '<div class="seg"><button type="button" data-ot-did="' + esc(p.id) + '" data-v="yes" class="' + (a.did === true ? "on" : "") + '">Yes, did OT<span class="ceb">Oo</span></button>'
+          + '<button type="button" data-ot-did="' + esc(p.id) + '" data-v="no" class="' + (a.did === false ? "on" : "") + '">No OT<span class="ceb">Wala</span></button></div>';
+        if (a.did === true) row += '<label>Until<span class="ceb">Hangtod</span><select data-ot-auntil="' + esc(p.id) + '">' + untilOptions(n.start, 14, a.until) + "</select></label>";
+        if (a.did === false) {
+          row += '<label>Why not<span class="ceb">Nganong wala</span><select data-ot-why="' + esc(p.id) + '"><option value="">pick…</option>'
+            + OT_REASONS.map(function (r) { return '<option value="' + r[0] + '"' + (a.noReason === r[0] ? " selected" : "") + ">" + r[1] + "</option>"; }).join("") + "</select></label>";
+          if (a.noReason === "Other") row += '<input type="text" data-ot-note="' + esc(p.id) + '" maxlength="300" placeholder="The reason · Ang rason" value="' + esc(a.noNote || "") + '">';
+        }
+        return row + "</div>";
+      }).join("");
+    } else {
+      h += '<div class="muted small">No overtime plan from last night for this site.<span class="ceb">Walay plano sa overtime kagabii.</span></div>';
+    }
+    var start = (n && n.start) || "17:00";
+    h += otAm.extra.map(function (x, i) {
+      return '<div class="otx"><div class="nm"><span>' + esc(x.name) + ' <span class="tag">not on the plan</span></span><button type="button" data-ot-drop="' + i + '" aria-label="Remove">×</button></div>'
+        + '<label>Until<span class="ceb">Hangtod</span><select data-ot-xuntil="' + i + '">' + untilOptions(start, 14, x.until) + "</select></label>"
+        + '<label>Why not on the plan<span class="ceb">Nganong wala sa plano</span><input type="text" data-ot-xwhy="' + i + '" maxlength="300" value="' + esc(x.why) + '"></label></div>';
+    }).join("");
+    var have = {};
+    otAm.extra.forEach(function (x) { have[x.id] = true; });
+    var addable = crew.filter(function (p) { return !planned[p.id] && !have[p.id]; });
+    if (addable.length) {
+      h += '<label style="display:block;margin-top:10px;font-size:14px;font-weight:600">Someone ' + (n ? "not on the plan " : "") + 'did overtime last night?<span class="ceb" style="display:inline;margin-left:6px">Naay nag-overtime' + (n ? " nga wala sa plano" : "") + "?</span>"
+        + '<select data-ot-add><option value="">Add a name…</option>' + addable.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + "</option>"; }).join("") + "</select></label>";
+    }
+    if (otAmAnyDid()) {
+      h += '<div class="otf"><label>What was done last night<span class="ceb">Unsa ang nahimo kagabii</span><input type="text" data-ot-desc maxlength="300" value="' + esc(otAm.description) + '"></label></div>';
+    }
+    $("ot-body").innerHTML = h;
+  }
+  function otAmAnyDid() {
+    if (otAm.extra.length) return true;
+    return Object.keys(otAm.ans).some(function (id) { return otAm.ans[id] && otAm.ans[id].did === true; });
+  }
+  function otMissing() {
+    if (part === "pm") {
+      if (!otPm.on) return "";
+      var ids = Object.keys(otPm.pick);
+      if (!otPm.task.trim()) return "Overtime: write the task for tonight.";
+      if (!otPm.reason.trim()) return "Overtime: write why overtime is needed.";
+      if (!ids.length) return "Overtime: tick who will work overtime, or untick overtime.";
+      for (var i = 0; i < ids.length; i++) {
+        if (!otPm.pick[ids[i]]) {
+          var who = crew.filter(function (p) { return p.id === ids[i]; })[0];
+          return "Overtime: until what time for " + (who ? who.name : "the ones ticked") + "?";
+        }
+      }
+      return "";
+    }
+    var n = lastNight;
+    if (n && n.people) {
+      for (var j = 0; j < n.people.length; j++) {
+        var p = n.people[j], a = otAm.ans[p.id] || {};
+        if (a.did !== true && a.did !== false) return "Overtime last night: Yes or No for " + p.name + ".";
+        if (a.did === true && !a.until) return "Overtime last night: until what time for " + p.name + "?";
+        if (a.did === false && !a.noReason) return "Overtime last night: why no OT for " + p.name + "?";
+        if (a.did === false && a.noReason === "Other" && !String(a.noNote || "").trim()) return "Overtime last night: write the reason for " + p.name + ".";
+      }
+    }
+    for (var k = 0; k < otAm.extra.length; k++) {
+      var x = otAm.extra[k];
+      if (!x.until) return "Overtime last night: until what time for " + x.name + "?";
+      if (!x.why.trim()) return "Overtime last night: why " + x.name + " was not on the plan.";
+    }
+    if (otAmAnyDid() && !otAm.description.trim()) return "Overtime last night: write what was done.";
+    return "";
+  }
+  function otPayload() {
+    if (part === "pm") {
+      if (!otPm.on || !Object.keys(otPm.pick).length) return null;
+      return { start: otPm.start, task: otPm.task.trim(), reason: otPm.reason.trim(), people: Object.keys(otPm.pick).map(function (id) { return { id: id, until: otPm.pick[id] }; }) };
+    }
+    var people = [];
+    ((lastNight && lastNight.people) || []).forEach(function (p) {
+      var a = otAm.ans[p.id] || {};
+      people.push({ id: p.id, did: a.did === true, until: a.did === true ? a.until || "" : "", noReason: a.did === false ? a.noReason || "" : "", noNote: a.did === false ? String(a.noNote || "").trim() : "" });
+    });
+    otAm.extra.forEach(function (x) { people.push({ id: x.id, did: true, until: x.until, notInPlanReason: x.why.trim() }); });
+    if (!people.length) return null;
+    return { description: otAm.description.trim(), people: people };
+  }
+  function clearOt() {
+    otPm = { on: false, start: "17:00", task: "", reason: "", pick: {} };
+    otAm = { ans: {}, extra: [], description: "" };
   }
   function drawAdd() {
     var q = $("aq").value;
@@ -543,6 +712,8 @@
     if (!me) return "Pick your name.";
     if (!part) return "Pick Morning or Afternoon.";
     if (!crew.length) return "Add the names of the people at the site.";
+    var ot = otMissing();
+    if (ot) return ot;
     if (!photos.length) return "Add at least one photo.";
     return "";
   }
@@ -575,6 +746,8 @@
       phoneTime: new Date().toISOString(),
       _label: (part === "am" ? "Morning" : "Afternoon") + " — " + site,
     };
+    var ot = otPayload();
+    if (ot) payload.ot = ot;
     keepExtras();
     send(payload).then(function (out) {
       busy = false;
@@ -629,6 +802,7 @@
       + '<div class="big">' + esc((out.partLabel || "").toUpperCase()) + " REPORT</div>"
       + "<div><b>" + esc(out.site) + "</b> · " + esc(out.clock) + (out.offline ? ' <span class="muted">(sent ' + esc(out.arrivedClock) + ")</span>" : "") + "</div>"
       + '<div class="muted">' + esc(out.present) + " here · " + esc(out.absent) + " not here · " + esc(out.photos) + " photo" + (out.photos === 1 ? "" : "s") + "</div>"
+      + (out.ot ? '<div class="muted">Overtime: ' + esc(out.ot) + "</div>" : "")
       + '<div class="muted">' + esc(manila(new Date(Date.parse(out.date + "T12:00:00+08:00")), { weekday: "long", day: "numeric", month: "long", year: "numeric" })) + "</div>"
       + '<button type="button" id="next" style="width:100%;margin-top:12px">Done</button>';
     $("next").onclick = function () { d.hidden = true; clearForm(); show(); window.scrollTo(0, 0); };
@@ -636,6 +810,7 @@
     window.scrollTo(0, 0);
   }
   function clearForm() {
+    clearOt();
     photos = [];
     $("work").value = "";
     part = "";
@@ -707,6 +882,53 @@
     var row = t.closest("label");
     if (row) row.className = "who" + (t.checked ? " on" : "");
     countCrew();
+  });
+  /* overtime */
+  $("ot-body").addEventListener("change", function (ev) {
+    var t = ev.target;
+    if (!t || !t.hasAttribute) return;
+    if (t.hasAttribute("data-ot-on")) otPm.on = t.checked;
+    else if (t.hasAttribute("data-ot-start")) otPm.start = t.value || "17:00";
+    else if (t.hasAttribute("data-ot-pick")) {
+      if (t.checked) otPm.pick[t.getAttribute("data-ot-pick")] = otPm.pick[t.getAttribute("data-ot-pick")] || "";
+      else delete otPm.pick[t.getAttribute("data-ot-pick")];
+    } else if (t.hasAttribute("data-ot-until")) otPm.pick[t.getAttribute("data-ot-until")] = t.value;
+    else if (t.hasAttribute("data-ot-auntil")) (otAm.ans[t.getAttribute("data-ot-auntil")] = otAm.ans[t.getAttribute("data-ot-auntil")] || {}).until = t.value;
+    else if (t.hasAttribute("data-ot-why")) (otAm.ans[t.getAttribute("data-ot-why")] = otAm.ans[t.getAttribute("data-ot-why")] || {}).noReason = t.value;
+    else if (t.hasAttribute("data-ot-xuntil")) { var x = otAm.extra[Number(t.getAttribute("data-ot-xuntil"))]; if (x) x.until = t.value; }
+    else if (t.hasAttribute("data-ot-add")) {
+      var p = crew.filter(function (c) { return c.id === t.value; })[0];
+      if (p) otAm.extra.push({ id: p.id, name: p.name, until: "", why: "" });
+    } else return;
+    drawOt();
+    ready();
+  });
+  $("ot-body").addEventListener("input", function (ev) {
+    var t = ev.target;
+    if (!t || !t.hasAttribute) return;
+    if (t.hasAttribute("data-ot-task")) otPm.task = t.value;
+    else if (t.hasAttribute("data-ot-reason")) otPm.reason = t.value;
+    else if (t.hasAttribute("data-ot-note")) (otAm.ans[t.getAttribute("data-ot-note")] = otAm.ans[t.getAttribute("data-ot-note")] || {}).noNote = t.value;
+    else if (t.hasAttribute("data-ot-xwhy")) { var x = otAm.extra[Number(t.getAttribute("data-ot-xwhy"))]; if (x) x.why = t.value; }
+    else if (t.hasAttribute("data-ot-desc")) otAm.description = t.value;
+    else return;
+    ready();
+  });
+  $("ot-body").addEventListener("click", function (ev) {
+    var b = ev.target.closest && ev.target.closest("button[data-ot-did],button[data-ot-drop]");
+    if (!b) return;
+    if (b.hasAttribute("data-ot-drop")) otAm.extra.splice(Number(b.getAttribute("data-ot-drop")), 1);
+    else {
+      var id = b.getAttribute("data-ot-did");
+      var a = otAm.ans[id] = otAm.ans[id] || {};
+      a.did = b.getAttribute("data-v") === "yes";
+      if (a.did && !a.until) {
+        var p = ((lastNight && lastNight.people) || []).filter(function (x) { return x.id === id; })[0];
+        if (p && p.until) a.until = p.until;
+      }
+    }
+    drawOt();
+    ready();
   });
   $("aq").addEventListener("input", drawAdd);
   $("add-names").addEventListener("click", function (ev) {

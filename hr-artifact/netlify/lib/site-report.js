@@ -152,6 +152,9 @@ function reportRow(body, ctx, now) {
   const at = now || new Date();
   const counted = clock.countedTime(at, b);
   const day = clock.manilaDate(counted.at);
+  /* 08p: overtime tonight (afternoon) or last night (morning) */
+  const ot = part === "pm" ? otPlanOf(b.ot, c, people) : otConfirmOf(b.ot, c, day, c.lastNight);
+  if (ot.status) return ot;
   const lat = clock.num(b.lat);
   const lng = clock.num(b.lng);
   const hasFix = clock.validLatLng(lat, lng);
@@ -185,10 +188,217 @@ function reportRow(body, ctx, now) {
     decided_by: "",
     decision_note: "",
     applied: {},
+    ot: ot.ot,
     ip: str(meta.ip).slice(0, 64),
     user_agent: str(meta.userAgent).slice(0, 300),
   };
   return { status: 200, row: row, photos: photos };
+}
+
+/* ---- overtime (build 2026-12-08p) ----
+   Jeffrey, 8 Dec 2026: "just let them choose person who will OT ?", then his
+   pick "Pick tonight, confirm AM": the afternoon report ticks who will do OT
+   tonight (until what time, the task, the reason) and HR's Accept makes the
+   Afternoon OT Plan; the next morning's report says who really did OT and
+   until when (filled in from the plan) and HR's Accept makes the Morning OT
+   Report, whose hours reach Daily Manpower through the OT sync. */
+const OT_TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const OT_REASONS = Object.freeze(["Weather", "Materials/Equipment", "Other"]);
+const OT_START = "17:00";
+const OT_PLAN_MAX_HOURS = 12;
+const OT_DONE_MAX_HOURS = 14;
+const OT_LOOKBACK_DAYS = 3;
+const OT_TEXT = 300;
+
+function otTime(v) {
+  const s = str(v).trim();
+  return OT_TIME_RE.test(s) ? s : "";
+}
+function otMinutes(t) {
+  const m = OT_TIME_RE.exec(str(t));
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+/* From start to until; an until before the start is after midnight. */
+function otHours(start, until) {
+  const a = otMinutes(start), b = otMinutes(until);
+  if (a == null || b == null || a === b) return 0;
+  let mins = b - a;
+  if (mins < 0) mins += 1440;
+  return Math.round(mins / 60 * 100) / 100;
+}
+function otText(v) {
+  return str(v).trim().replace(/\s+/g, " ").slice(0, OT_TEXT);
+}
+function addDays(date, n) {
+  return new Date(Date.parse(date + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
+}
+function sameSite(a, b) {
+  return !!siteKey(a) && siteKey(clock.sitePin(a)) === siteKey(clock.sitePin(b));
+}
+function nameOf(c, empId) {
+  const hit = ((c && c.list) || []).filter(function (p) { return p.empId === empId; })[0];
+  return hit ? hit.name : "";
+}
+
+/* Afternoon: who will do OT tonight. Only people ticked as here can be on it.
+   raw = {start, task, reason, people:[{id, until}]} */
+function otPlanOf(raw, ctx, people) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const picked = Array.isArray(r.people) ? r.people.slice(0, MAX_PEOPLE) : [];
+  if (!picked.length) return { ot: {} };
+  const start = otTime(r.start) || OT_START;
+  if (r.start != null && str(r.start).trim() && !otTime(r.start)) return fail("bad_ot", "Overtime: pick the start time from the list.");
+  const task = otText(r.task);
+  const reason = otText(r.reason);
+  if (!task) return fail("bad_ot", "Overtime: write the task for tonight.");
+  if (!reason) return fail("bad_ot", "Overtime: write why overtime is needed.");
+  const here = {};
+  (people || []).forEach(function (p) { if (p.present) here[p.empId] = p; });
+  const seen = {};
+  const rows = [];
+  for (let i = 0; i < picked.length; i++) {
+    const hit = ((ctx && ctx.byPid) || {})[str(picked[i] && picked[i].id).slice(0, 40)];
+    if (!hit || seen[hit.empId]) continue;
+    seen[hit.empId] = true;
+    if (!here[hit.empId]) return fail("bad_ot", "Overtime: " + hit.name + " is not ticked as here.");
+    const until = otTime(picked[i].until);
+    if (!until) return fail("bad_ot", "Overtime: pick until what time for " + hit.name + ".");
+    const hours = otHours(start, until);
+    if (!(hours > 0)) return fail("bad_ot", "Overtime: " + hit.name + " until " + until + " is the start time. Pick a later time.");
+    if (hours > OT_PLAN_MAX_HOURS) return fail("bad_ot", "Overtime: " + hit.name + " until " + until + " is more than " + OT_PLAN_MAX_HOURS + " hours.");
+    rows.push({ empId: hit.empId, name: hit.name, until: until, hours: hours });
+  }
+  if (!rows.length) return { ot: {} };
+  return { ot: { kind: "plan", start: start, task: task, reason: reason, rows: rows } };
+}
+
+/* Last night's plan for a site, for the morning report: the latest day in
+   the 3 days before `date` with an afternoon report that planned OT, or an
+   Afternoon OT Plan HR made in the portal. o = {reports, plans, site, date}
+   reports: afternoon site reports (rows with ot); plans: otplans documents. */
+function lastNightOf(o) {
+  const from = addDays(o.date, -OT_LOOKBACK_DAYS);
+  const to = addDays(o.date, -1);
+  const cands = [];
+  (o.reports || []).forEach(function (r) {
+    if (!r || r.part !== "pm" || r.status === "Rejected") return;
+    const d = str(r.work_date).slice(0, 10);
+    if (d < from || d > to || !sameSite(r.site, o.site)) return;
+    const ot = r.ot || {};
+    if (ot.kind !== "plan" || !Array.isArray(ot.rows) || !ot.rows.length) return;
+    cands.push({ date: d, at: str(r.counted_at || r.submitted_at), id: "otp_" + r.id, start: ot.start || OT_START, task: ot.task || "", rows: ot.rows, phone: true });
+  });
+  (o.plans || []).forEach(function (p) {
+    if (!p || typeof p !== "object") return;
+    if (p.source && p.source.kind === "site-report") return; /* the afternoon report above */
+    const d = str(p.otDate).slice(0, 10);
+    if (d < from || d > to || !sameSite(p.site, o.site)) return;
+    const rows = (Array.isArray(p.rows) ? p.rows : []).filter(function (x) { return x && x.empId && !x.noOt; }).map(function (x) {
+      return { empId: str(x.empId), name: str(x.name), until: otTime(x.timeTo), hours: Number(x.expectedHours) || otHours(otTime(x.timeFrom) || OT_START, otTime(x.timeTo)) || 0, start: otTime(x.timeFrom) };
+    });
+    if (!rows.length || p.noOt) return;
+    cands.push({ date: d, at: str(p.filedOn), id: str(p.id), start: (rows[0] && rows[0].start) || OT_START, task: "", rows: rows, phone: false });
+  });
+  if (!cands.length) return null;
+  const day = cands.map(function (c) { return c.date; }).sort().pop();
+  const onDay = cands.filter(function (c) { return c.date === day; });
+  /* the latest afternoon report counts (as on HR's screen); HR's own plans add */
+  const phone = onDay.filter(function (c) { return c.phone; }).sort(function (a, b) { return a.at.localeCompare(b.at); }).pop();
+  const used = (phone ? [phone] : []).concat(onDay.filter(function (c) { return !c.phone; }));
+  const seen = {};
+  const rows = [];
+  used.forEach(function (c) {
+    c.rows.forEach(function (x) {
+      if (!x.empId || seen[x.empId]) return;
+      seen[x.empId] = true;
+      rows.push({ empId: x.empId, name: x.name, until: x.until || "", hours: Number(x.hours) || 0, start: x.start || c.start });
+    });
+  });
+  return { otDate: day, start: used[0].start, task: (phone && phone.task) || "", planIds: used.map(function (c) { return c.id; }), rows: rows };
+}
+
+/* Morning: who really did OT last night. raw = {description, people:[{id,
+   did, until, noReason, noNote, notInPlanReason}]}. The planned people come
+   from lastNight (worked out on the server, not taken from the phone); the
+   phone can add someone who did OT without being on the plan, with a reason. */
+function otConfirmOf(raw, ctx, workDate, lastNight) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const c = ctx || {};
+  const plan = lastNight && Array.isArray(lastNight.rows) && lastNight.rows.length ? lastNight : null;
+  const sent = {};
+  (Array.isArray(r.people) ? r.people.slice(0, MAX_PEOPLE) : []).forEach(function (p) {
+    const hit = (c.byPid || {})[str(p && p.id).slice(0, 40)];
+    if (hit && !sent[hit.empId]) sent[hit.empId] = { p: p, hit: hit };
+  });
+  if (!plan && !Object.keys(sent).length) return { ot: {} };
+  const start = (plan && plan.start) || OT_START;
+  const otDate = plan ? plan.otDate : addDays(workDate, -1);
+  const rows = [];
+  const planned = {};
+  const check = function (empId, name, p, onPlan, from) {
+    const did = p && p.did === true;
+    const row = { empId: empId, name: name, planned: onPlan, did: did, until: "", hours: 0, noReason: "", noNote: "", notInPlanReason: "" };
+    if (did) {
+      row.until = otTime(p.until);
+      if (!row.until) return fail("bad_ot", "Overtime last night: until what time did " + name + " work?");
+      row.start = from || start;
+      row.hours = otHours(row.start, row.until);
+      if (!(row.hours > 0)) return fail("bad_ot", "Overtime last night: " + name + " until " + row.until + " is the start time. Pick a later time.");
+      if (row.hours > OT_DONE_MAX_HOURS) return fail("bad_ot", "Overtime last night: " + name + " until " + row.until + " is more than " + OT_DONE_MAX_HOURS + " hours.");
+      if (!onPlan) {
+        row.notInPlanReason = otText(p.notInPlanReason);
+        if (!row.notInPlanReason) return fail("bad_ot", "Overtime last night: " + name + " was not on the plan. Say why.");
+      }
+    } else {
+      if (!onPlan) return null;
+      if (!p || p.did !== false) return fail("bad_ot", "Overtime last night: did " + name + " work overtime? Pick Yes or No.");
+      row.noReason = OT_REASONS.indexOf(str(p.noReason)) >= 0 ? str(p.noReason) : "";
+      if (!row.noReason) return fail("bad_ot", "Overtime last night: why did " + name + " not work overtime?");
+      row.noNote = otText(p.noNote);
+      if (row.noReason === "Other" && !row.noNote) return fail("bad_ot", "Overtime last night: write the reason for " + name + ".");
+    }
+    return row;
+  };
+  /* a planned person the phone never asked about (a report made with no
+     signal before the plan reached the phone) is left for HR, not refused:
+     a refused report that waited on the phone would be lost */
+  const unanswered = [];
+  if (plan) {
+    for (let i = 0; i < plan.rows.length; i++) {
+      const x = plan.rows[i];
+      planned[x.empId] = true;
+      const got = sent[x.empId];
+      const name = (got && got.hit.name) || x.name || nameOf(c, x.empId) || x.empId;
+      if (!got) { unanswered.push({ empId: x.empId, name: name }); continue; }
+      const row = check(x.empId, name, got.p, true, x.start);
+      if (row && row.status) return row;
+      if (row) rows.push(row);
+    }
+  }
+  const extra = Object.keys(sent).filter(function (id) { return !planned[id]; });
+  for (let i = 0; i < extra.length; i++) {
+    const got = sent[extra[i]];
+    const row = check(got.hit.empId, got.hit.name, got.p, false, start);
+    if (row && row.status) return row;
+    if (row) rows.push(row);
+  }
+  if (!rows.length && !unanswered.length) return { ot: {} };
+  const description = otText(r.description);
+  if (rows.some(function (x) { return x.did; }) && !description) return fail("bad_ot", "Overtime last night: write what was done.");
+  return { ot: { kind: "confirm", otDate: otDate, start: start, description: description, planIds: plan ? plan.planIds.slice(0, 5) : [], rows: rows, unanswered: unanswered } };
+}
+
+/* What the phone shows for last night: public ids, never employee ids. */
+function lastNightForPhone(lastNight, list) {
+  if (!lastNight) return null;
+  const byEmp = {};
+  (list || []).forEach(function (p) { byEmp[p.empId] = p; });
+  const rows = lastNight.rows.map(function (x) {
+    const p = byEmp[x.empId];
+    return p ? { id: p.id, name: p.name, until: x.until, hours: x.hours } : null;
+  }).filter(Boolean);
+  if (!rows.length) return null;
+  return { otDate: lastNight.otDate, start: lastNight.start, task: lastNight.task, people: rows };
 }
 
 function receipt(row) {
@@ -207,7 +417,20 @@ function receipt(row) {
     absent: Number(row.absent_count) || 0,
     photos: Array.isArray(row.photo_paths) ? row.photo_paths.length : 0,
     filer: str(row.filer_name),
+    ot: otSummary(row.ot),
   };
+}
+
+/* "3 on overtime tonight" / "2 did overtime last night, 1 did not" */
+function otSummary(ot) {
+  const o = ot || {};
+  const rows = Array.isArray(o.rows) ? o.rows : [];
+  if (o.kind === "plan" && rows.length) return rows.length + " on overtime tonight";
+  if (o.kind === "confirm" && rows.length) {
+    const did = rows.filter(function (x) { return x.did; }).length;
+    return did + " did overtime last night" + (rows.length > did ? ", " + (rows.length - did) + " did not" : "");
+  }
+  return "";
 }
 
 function decision(body, who, now) {
@@ -235,11 +458,16 @@ function decision(body, who, now) {
 const LIST_COLUMNS = [
   "id", "work_date", "part", "site", "filer_emp_id", "filer_name", "people", "present_count", "absent_count",
   "work_done", "photo_paths", "lat", "lng", "accuracy_m", "site_m", "site_radius_m", "submitted_at", "counted_at",
-  "offline", "clock_check", "status", "decided_at", "decided_by", "decision_note", "applied",
+  "offline", "clock_check", "status", "decided_at", "decided_by", "decision_note", "applied", "ot",
 ];
+/* 08p: before migration 20261208000006 the table has no ot column */
+const BASE_LIST_COLUMNS = LIST_COLUMNS.filter(function (c) { return c !== "ot"; });
 
 module.exports = {
+  BASE_LIST_COLUMNS,
   LIST_COLUMNS,
+  OT_REASONS,
+  OT_START,
   MAX_PHOTOS,
   MAX_WORK,
   OFFICE,
@@ -250,6 +478,12 @@ module.exports = {
   crewOf,
   decision,
   findSite,
+  lastNightForPhone,
+  lastNightOf,
+  otConfirmOf,
+  otHours,
+  otPlanOf,
+  otSummary,
   receipt,
   reportId,
   reportRow,

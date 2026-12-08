@@ -80,6 +80,14 @@
     return days[d.getUTCDay()] + ", " + months[d.getUTCMonth()] + " " + d.getUTCDate() + ", " + d.getUTCFullYear();
   }
   function timeOf(r) { return str(r && (r.counted_at || r.submitted_at)); }
+  /* "20:30" → "8:30 PM" */
+  function hm12(t) {
+    var m = /^(\d\d):(\d\d)$/.exec(str(t));
+    if (!m) return str(t);
+    var h = Number(m[1]);
+    return (h % 12 === 0 ? 12 : h % 12) + ":" + m[2] + " " + (h < 12 ? "AM" : "PM");
+  }
+  function hrs(n) { var x = Number(n) || 0; return (Math.round(x * 100) / 100) + " h"; }
 
   /* ---- reports → one line per site and day ---- */
   function groupReports(rows) {
@@ -173,6 +181,10 @@
       var chk = str(r.clock_check);
       if (chk === "changed" || chk === "moved_back" || chk === "future") out.push({ k: "clock_changed", level: "bad", text: label + ": the phone's clock looks changed — check the time" });
       else if (chk === "no_sync" || chk === "too_old") out.push({ k: "clock_unchecked", level: "warn", text: label + ": the time is the phone's own clock" });
+      var ot = r.ot || {};
+      if (p === "am" && ot.kind === "confirm" && Array.isArray(ot.unanswered) && ot.unanswered.length) {
+        out.push({ k: "ot_unanswered", level: "warn", text: "Morning: last night's OT plan not confirmed for " + ot.unanswered.map(function (x) { return x.name; }).join(", ") + " — Accept leaves them off the Morning OT Report" });
+      }
       var m = Number(r.site_m), rad = Number(r.site_radius_m);
       if (r.site_m != null && isFinite(m) && isFinite(rad) && m > rad) out.push({ k: "away", level: "warn", text: label + ": filed " + (m >= 1000 ? (m / 1000).toFixed(1) + " km" : Math.round(m) + " m") + " from the site pin" });
     });
@@ -290,7 +302,40 @@
       + '<br><span class="lbl">by ' + esc(r.filer_name) + "</span></div>"
       + '<div style="margin:4px 0"><b>' + here + "</b> here · " + ((r.people || []).length - here) + " not here</div>"
       + (r.work_done ? '<div style="white-space:pre-wrap;margin:4px 0">' + esc(r.work_done) + "</div>" : '<div class="lbl">No work notes.</div>')
-      + '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">' + (shots || '<span class="lbl">no photos</span>') + "</div>";
+      + '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">' + (shots || '<span class="lbl">no photos</span>') + "</div>"
+      + otHtml(r.ot);
+  }
+  /* 08p: the overtime on a report, for the printed day */
+  function otPrint(ot) {
+    var o = ot || {};
+    var rows = Array.isArray(o.rows) ? o.rows : [];
+    if (o.kind === "plan" && rows.length) {
+      return '<div style="margin-top:1mm"><b>Overtime tonight</b> from ' + esc(hm12(o.start)) + ": " + esc(rows.map(function (x) { return x.name + " until " + hm12(x.until); }).join("; ")) + ". Task: " + esc(o.task) + "</div>";
+    }
+    if (o.kind === "confirm" && rows.length) {
+      return '<div style="margin-top:1mm"><b>Overtime last night</b>: ' + esc(rows.map(function (x) { return x.name + (x.did ? " until " + hm12(x.until) + " (" + hrs(x.hours) + ")" : " — no OT, " + x.noReason); }).join("; ")) + "</div>";
+    }
+    return "";
+  }
+  /* 08p: the overtime on a report */
+  function otHtml(ot) {
+    var o = ot || {};
+    var rows = Array.isArray(o.rows) ? o.rows : [];
+    if (o.kind === "plan" && rows.length) {
+      return '<div style="margin-top:8px;padding:6px 8px;border-radius:6px;background:var(--bg2,#f4f6f9)"><b>Overtime tonight</b> from ' + esc(hm12(o.start))
+        + "<br>" + rows.map(function (x) { return esc(x.name) + " until " + esc(hm12(x.until)) + " (" + esc(hrs(x.hours)) + ")"; }).join("<br>")
+        + '<br><span class="lbl">Task:</span> ' + esc(o.task) + '<br><span class="lbl">Why:</span> ' + esc(o.reason) + "</div>";
+    }
+    if (o.kind === "confirm" && (rows.length || (o.unanswered || []).length)) {
+      return '<div style="margin-top:8px;padding:6px 8px;border-radius:6px;background:var(--bg2,#f4f6f9)"><b>Overtime last night</b> (' + esc(longDate(o.otDate)) + ")<br>"
+        + rows.map(function (x) {
+          if (x.did) return esc(x.name) + ": did OT until " + esc(hm12(x.until)) + " (" + esc(hrs(x.hours)) + ")" + (x.planned ? "" : ' <span class="pill warn">not on the plan: ' + esc(x.notInPlanReason) + "</span>");
+          return esc(x.name) + ': <span class="pill mut">no OT — ' + esc(x.noReason) + (x.noNote ? ": " + esc(x.noNote) : "") + "</span>";
+        }).join("<br>")
+        + ((o.unanswered || []).length ? '<br><span class="pill warn">not asked: ' + esc(o.unanswered.map(function (x) { return x.name; }).join(", ")) + "</span>" : "")
+        + (o.description ? '<br><span class="lbl">Done:</span> ' + esc(o.description) : "") + "</div>";
+    }
+    return "";
   }
   function mark(v) { return v === true ? '<span class="pill ok">here</span>' : v === false ? '<span class="pill warn">not here</span>' : '<span class="lbl">—</span>'; }
 
@@ -342,7 +387,8 @@
     var qrBox = qr && typeof qr.svg === "function" ? qr.svg(link, { px: 132, title: "QR code: " + link }) : "";
     var h = '<div class="card" style="margin-bottom:14px"><div class="card-h"><h3>Site Reports</h3><span class="sub">morning and afternoon, from the sites</span></div><div class="card-b">'
       + '<div class="note" style="margin-bottom:10px">One person per site (the office too) opens <b>' + esc(link) + "</b> on their phone, picks the site and their name, ticks who is at the site, writes the work done and adds photos — once in the morning and once in the afternoon. "
-      + "<b>Nothing reaches Daily Manpower until you Accept.</b> Accept marks the people not ticked Absent and the ones ticked Present where the day still has the default; anything you set yourself (late, undertime, half day, leave) is kept, and where the report disagrees you pick. Print the day's site report for the file.</div>"
+      + "<b>Nothing reaches Daily Manpower until you Accept.</b> Accept marks the people not ticked Absent and the ones ticked Present where the day still has the default; anything you set yourself (late, undertime, half day, leave) is kept, and where the report disagrees you pick. Print the day's site report for the file."
+      + "<br><b>Overtime:</b> the afternoon report ticks who will work overtime tonight; its Accept makes the Afternoon OT Plan. The next morning's report says who really did it and until when; its Accept makes the Morning OT Report and the OT sync puts the hours on Daily Manpower. Accept the afternoon first.</div>"
       + '<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">' + (qrBox ? '<div style="width:132px">' + qrBox + "</div>" : "")
       + '<div><button class="btn sm" data-sr-copy="' + esc(link) + '">Copy the site report link</button> <a class="btn sm" href="' + esc(link) + '" target="_blank" rel="noopener">Open it</a>'
       + '<div style="margin-top:8px"><button class="btn sm pri" data-sr-poster>Print the QR poster</button> <button class="btn sm" data-sr-print>Print the day\'s site report</button></div></div></div>'
@@ -379,6 +425,7 @@
           + "<b>" + esc(PART_LABEL[p]) + "</b>"
           + (r ? " · " + esc(clockOf(r.counted_at || r.submitted_at)) + " · by " + esc(r.filer_name)
             + (r.work_done ? '<div style="white-space:pre-wrap;margin-top:1mm">' + esc(r.work_done) + "</div>" : "")
+            + otPrint(r.ot)
             : ' <i>not filed</i>')
           + "</td>";
       });
@@ -504,24 +551,215 @@
       toast(host, "Daily Manpower for " + g.date + " is not started yet. Open that day on Daily Manpower first, then accept.", "err");
       return Promise.resolve(false);
     }
+    var otWork = otPlanForAccept(host, f.S, g);
+    if (otWork.error) { toast(host, otWork.error, "err"); return Promise.resolve(false); }
     var ids = g.waiting.map(function (r) { return r.id; });
+    var wroteDaily = false;
+    var otDone = { notes: [] };
     return writeDaily(host, g).then(function (wrote) {
+      wroteDaily = wrote;
+      return saveOt(host, f.S, otWork);
+    }).then(function (done) {
+      otDone = done;
       return api({
         action: "decide",
         ids: ids,
         status: "Accepted",
-        applied: { date: g.date, site: g.site, set: g.plan.set, kept: g.plan.kept.map(function (c) { return { empId: c.empId, f: c.f, have: c.have }; }), notOnDay: g.plan.notOnDay.length, wroteDaily: wrote },
+        applied: { date: g.date, site: g.site, set: g.plan.set, kept: g.plan.kept.map(function (c) { return { empId: c.empId, f: c.f, have: c.have }; }), notOnDay: g.plan.notOnDay.length, wroteDaily: wroteDaily, ot: done.applied || null },
       });
     }).then(function (j) {
       mergeRows(f.sr, j.rows || []);
       var n = Object.keys(g.plan.set).length;
-      toast(host, g.site + ": accepted — " + (n ? n + " " + (n === 1 ? "change" : "changes") + " on Daily Manpower" : "Daily Manpower already matched"), "ok");
+      toast(host, g.site + ": accepted — " + (n ? n + " " + (n === 1 ? "change" : "changes") + " on Daily Manpower" : "Daily Manpower already matched") + (otDone.notes.length ? ". " + otDone.notes.join(". ") : ""), "ok");
       rerender(host);
       return true;
     }).catch(function (err) {
       toast(host, err.message, "err");
       return false;
     });
+  }
+
+  /* ---- 08p: overtime on Accept ----
+     Afternoon report with OT ticked → an Afternoon OT Plan (otplans
+     "otp_<report id>"). Morning report that confirms last night → a Morning OT
+     Report (otreps "otr_<report id>") linked to that plan, then the OT sync
+     (functions/ot-sync, the same as the nightly one) puts the hours on Daily
+     Manpower. Daily Manpower's OT fields are written only by that sync: the
+     portal's own save keeps them as they are (hr-ot-sync preserveDailyOt).
+     The department head's tick is the person who filed from the site; HR's
+     tick is the person who pressed Accept. */
+  function whoIs(host) {
+    try { if (typeof host.whoEdits === "function") return str(host.whoEdits()) || "HR"; } catch (e) { /* HR */ }
+    return "HR";
+  }
+  function empNoOf(S, empId) {
+    var e = (S.employees || {})[empId];
+    return e ? str(e.empNo) : "";
+  }
+  function planDoc(S, g, r, hr, nowIso) {
+    var ot = r.ot || {};
+    return {
+      id: "otp_" + r.id,
+      otDate: str(r.work_date).slice(0, 10),
+      site: g.site,
+      department: "",
+      deptHead: str(r.filer_name),
+      rows: (ot.rows || []).map(function (x) {
+        return { empId: x.empId, empNo: empNoOf(S, x.empId), name: str(x.name), task: str(ot.task), reason: str(ot.reason), description: "", expectedHours: Number(x.hours) || 0, timeFrom: str(ot.start), timeTo: str(x.until), noOt: false, noOtReason: "", noOtNote: "", proof: [] };
+      }),
+      noOt: false,
+      deptSign: { signed: true, name: str(r.filer_name), at: str(r.counted_at || r.submitted_at), by: "Site report (phone)" },
+      hrSign: { signed: true, name: hr, at: nowIso, by: hr },
+      amendments: [],
+      filedOn: str(r.work_date).slice(0, 10),
+      filedBy: "Site report (phone): " + str(r.filer_name),
+      source: { kind: "site-report", reportId: r.id, part: "pm" },
+    };
+  }
+  function reportDoc(S, g, r, plan, hr, nowIso) {
+    var ot = r.ot || {};
+    var onPlan = {};
+    ((plan && plan.rows) || []).forEach(function (x) { if (x && x.empId) onPlan[x.empId] = true; });
+    var others = (ot.planIds || []).filter(function (id) { return !plan || id !== plan.id; });
+    return {
+      id: "otr_" + r.id,
+      planId: plan ? plan.id : "",
+      noPlan: !plan,
+      otDate: str(ot.otDate).slice(0, 10),
+      reportDate: str(r.work_date).slice(0, 10),
+      site: (plan && plan.site) || g.site,
+      deptHead: (plan && plan.deptHead) || str(r.filer_name),
+      department: (plan && plan.department) || "",
+      rows: (ot.rows || []).map(function (x) {
+        var notIn = !plan || !onPlan[x.empId];
+        var why = str(x.notInPlanReason) || (x.planned && others.length ? "On Afternoon OT Plan " + others.join(", ") : "");
+        if (notIn && !why) why = "Not on an Afternoon OT Plan";
+        return {
+          empId: x.empId, empNo: empNoOf(S, x.empId), name: str(x.name),
+          description: x.did ? str(ot.description) : "",
+          hours: x.did ? Number(x.hours) || 0 : "",
+          timeFrom: x.did ? str(x.start || ot.start) : "",
+          timeTo: x.did ? str(x.until) : "",
+          noOt: !x.did, noOtReason: x.did ? "" : str(x.noReason), noOtNote: x.did ? "" : str(x.noNote),
+          notInPlan: notIn, notInPlanReason: notIn ? why : "",
+          proof: [],
+        };
+      }),
+      noOt: false,
+      noOtReason: "",
+      noOtNote: "",
+      proofs: [],
+      deptSign: { signed: true, name: str(r.filer_name), at: str(r.counted_at || r.submitted_at), by: "Site report (phone)" },
+      hrSign: { signed: true, name: hr, at: nowIso, by: hr },
+      amendments: [],
+      filedOn: str(r.work_date).slice(0, 10),
+      filedBy: "Site report (phone): " + str(r.filer_name),
+      source: { kind: "site-report", reportId: r.id, part: "am" },
+    };
+  }
+  /* What Accept will save, worked out before anything is written. */
+  function otPlanForAccept(host, S, g, now) {
+    var out = { plans: [], reports: [], syncDates: [] };
+    var hr = whoIs(host);
+    var nowIso = (now || new Date()).toISOString();
+    var plans = S.otplans || {};
+    var reps = S.otreps || {};
+    var pm = g.pm, am = g.am;
+    if (pm && pm.status === "New" && pm.ot && pm.ot.kind === "plan" && (pm.ot.rows || []).length && !plans["otp_" + pm.id]) {
+      out.plans.push(planDoc(S, g, pm, hr, nowIso));
+    }
+    if (am && am.status === "New" && am.ot && am.ot.kind === "confirm" && (am.ot.rows || []).length && !reps["otr_" + am.id]) {
+      var ids = am.ot.planIds || [];
+      var plan = null;
+      for (var i = 0; i < ids.length && !plan; i++) if (plans[ids[i]]) plan = Object.assign({ id: ids[i] }, plans[ids[i]]);
+      if (ids.length && !plan) {
+        return { error: g.site + ": the morning report confirms the overtime plan of " + longDate(am.ot.otDate) + ", which is not in the portal yet. Accept that afternoon's site report first (Site Reports, " + am.ot.otDate + "), then accept this one." };
+      }
+      out.reports.push(reportDoc(S, g, am, plan, hr, nowIso));
+      out.syncDates.push(str(am.ot.otDate).slice(0, 10));
+    }
+    var check = function (fnName, doc) {
+      var fn = host[fnName];
+      if (typeof fn !== "function") return "";
+      var res = fn(doc);
+      return res && res.ok === false ? (res.errors || []).join(" ") : "";
+    };
+    for (var a = 0; a < out.plans.length; a++) {
+      var e1 = check("hrOtValidatePlan", out.plans[a]);
+      if (e1) return { error: g.site + ": the Afternoon OT Plan from the site report is not complete: " + e1 };
+    }
+    for (var b = 0; b < out.reports.length; b++) {
+      var e2 = check("hrOtValidateReport", out.reports[b]);
+      if (e2) return { error: g.site + ": the Morning OT Report from the site report is not complete: " + e2 };
+    }
+    return out;
+  }
+  function postOtSync(host, body) {
+    var f = host.fetch || fetch;
+    return f.call(host, "/.netlify/functions/ot-sync", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify(body),
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (j) {
+        if (!res.ok) throw new Error(j.error || "The OT sync did not answer (" + res.status + ").");
+        return j;
+      });
+    });
+  }
+  function saveOt(host, S, work) {
+    var done = { notes: [], applied: null };
+    if (!work || (!work.plans.length && !work.reports.length)) return Promise.resolve(done);
+    if (typeof host.put !== "function") return Promise.reject(new Error("The portal's save is not loaded. Reload the portal and try again."));
+    S.otplans = S.otplans || {};
+    S.otreps = S.otreps || {};
+    var applied = { plans: [], reports: [], sync: [] };
+    var chain = Promise.resolve();
+    work.plans.forEach(function (doc) {
+      chain = chain.then(function () { return host.put("otplans", doc.id, doc); }).then(function (ok) {
+        if (ok === false) throw new Error("The Afternoon OT Plan did not save to the shared store. The report is still waiting; press Accept again.");
+        S.otplans[doc.id] = doc;
+        applied.plans.push(doc.id);
+        done.notes.push("Afternoon OT Plan made (" + doc.rows.length + " " + (doc.rows.length === 1 ? "person" : "people") + ")");
+      });
+    });
+    work.reports.forEach(function (doc) {
+      chain = chain.then(function () { return host.put("otreps", doc.id, doc); }).then(function (ok) {
+        if (ok === false) throw new Error("The Morning OT Report did not save to the shared store. The report is still waiting; press Accept again.");
+        S.otreps[doc.id] = doc;
+        applied.reports.push(doc.id);
+        var did = doc.rows.filter(function (x) { return !x.noOt; }).length;
+        done.notes.push("Morning OT Report made (" + did + " did OT)");
+      });
+    });
+    work.syncDates.forEach(function (date) {
+      chain = chain.then(function () {
+        return postOtSync(host, { op: "sync", from: date, to: date }).then(function (j) {
+          var mine = {};
+          work.reports.forEach(function (doc) { doc.rows.forEach(function (x) { mine[x.empId] = true; }); });
+          var rec = typeof host.dailyGet === "function" ? host.dailyGet(date) : null;
+          var onDay = [];
+          (j.rows || []).forEach(function (row) {
+            if (!mine[row.empId]) return;
+            if (rec && rec.rows && rec.rows[row.empId]) {
+              rec.rows[row.empId].otSynced = row.syncedHours;
+              rec.rows[row.empId].ot = row.effectiveHours;
+            }
+            onDay.push({ empId: row.empId, hours: row.effectiveHours, overridden: !!row.overridden });
+          });
+          var paid = onDay.filter(function (x) { return x.hours > 0; }).length;
+          applied.sync.push({ date: date, rows: onDay, missing: (j.missing || []).indexOf(date) >= 0 });
+          if ((j.missing || []).indexOf(date) >= 0) done.notes.push("Daily Manpower for " + date + " is not started: the OT sync fills it once it is");
+          else done.notes.push("OT hours on Daily Manpower " + date + ": " + paid + " " + (paid === 1 ? "person" : "people"));
+        }, function (err) {
+          /* the report is saved; the nightly sync (10 PM) will put the hours on */
+          applied.sync.push({ date: date, error: err.message });
+          done.notes.push("The OT sync did not run now (" + err.message + "); the 10 PM sync puts the hours on Daily Manpower");
+        });
+      });
+    });
+    return chain.then(function () { done.applied = applied; return done; });
   }
   function decideOnly(host, key, status) {
     var f = findGroup(host, key);
@@ -682,6 +920,11 @@
     flagsFor: flagsFor,
     groupReports: groupReports,
     longDate: longDate,
+    otHtml: otHtml,
+    otPlanForAccept: otPlanForAccept,
+    planDoc: planDoc,
+    reportDoc: reportDoc,
+    saveOt: saveOt,
     peopleOf: peopleOf,
     planAccept: planAccept,
     posterHtml: posterHtml,
