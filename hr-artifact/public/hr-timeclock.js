@@ -6,6 +6,12 @@
  * employee number is not typed: it comes from the 201 file (Jeffrey, 8 Dec
  * 2026: "make employee number be automatic"), so the selfie beside the 201
  * photo is how HR knows the right person punched.
+ *
+ * Since 2026-12-08j a punch needs a location, and a punch sent late from a
+ * phone with no signal counts at its picture time (counted_at; for a row
+ * saved before the 08j columns existed, worked out the same way from
+ * taken_at and punched_at). HR sees "no signal" with both times, and a red
+ * flag when the phone's clock looks changed (clock_check).
  * This screen lists those punches by day and site with the photo, a map link
  * and flags. Jeffrey, 8 Dec 2026: nothing reaches Daily Manpower or payroll
  * until HR accepts; Accept fills only an empty time in / time out cell, and
@@ -139,6 +145,20 @@
     var x = clockMinutes(a), y = clockMinutes(b);
     return x != null && x === y;
   }
+  /* The time a punch counts at: counted_at, or for a row without it, the
+     picture time when it arrived more than 10 minutes late. */
+  function isOffline(p) {
+    if (!p) return false;
+    if (p.offline === true) return true;
+    if (p.offline === false && p.counted_at) return false;
+    var taken = Date.parse(str(p.taken_at)), got = Date.parse(str(p.punched_at));
+    return isFinite(taken) && isFinite(got) && got - taken > LATE_UPLOAD_MIN * 60000 && got - taken <= 7 * 86400000;
+  }
+  function timeOf(p) {
+    if (!p) return "";
+    if (p.counted_at) return str(p.counted_at);
+    return isOffline(p) ? str(p.taken_at) : str(p.punched_at);
+  }
   function addDays(day, n) {
     var t = Date.parse(day + "T00:00:00Z");
     return isFinite(t) ? new Date(t + n * 86400000).toISOString().slice(0, 10) : day;
@@ -150,7 +170,7 @@
     var order = [];
     (rows || []).forEach(function (r) {
       if (!r || !r.emp_id) return;
-      var date = str(r.work_date).slice(0, 10) || dayOf(r.punched_at);
+      var date = str(r.work_date).slice(0, 10) || dayOf(timeOf(r));
       var key = date + "|" + r.emp_id;
       if (!map[key]) {
         map[key] = { key: key, date: date, empId: str(r.emp_id), name: str(r.emp_name), empNo: str(r.emp_no), project: str(r.emp_project), punches: [] };
@@ -160,7 +180,7 @@
     });
     return order.map(function (k) {
       var g = map[k];
-      g.punches.sort(function (a, b) { return str(a.punched_at).localeCompare(str(b.punched_at)); });
+      g.punches.sort(function (a, b) { return timeOf(a).localeCompare(timeOf(b)); });
       var live = g.punches.filter(function (p) { return p.status !== "Rejected"; });
       var ins = live.filter(function (p) { return p.kind === "in"; });
       var outs = live.filter(function (p) { return p.kind === "out"; });
@@ -196,10 +216,15 @@
         var m = metersBetween({ lat: lat, lng: lng }, { lat: num(pin.lat), lng: num(pin.lng) });
         if (m > radius) out.push({ k: "outside", level: "bad", text: label + ": " + (m >= 1000 ? (m / 1000).toFixed(1) + " km" : m + " m") + " from " + (c.site || "the site") + " (radius " + radius + " m)" + (p.near_site && p.near_site !== c.site && num(p.near_site_m) != null && num(p.near_site_m) <= num(p.near_site_radius_m) ? " — at " + p.near_site : "") });
       }
-      var taken = Date.parse(str(p.taken_at)), got = Date.parse(str(p.punched_at));
-      if (isFinite(taken) && isFinite(got) && got - taken > LATE_UPLOAD_MIN * 60000) {
-        out.push({ k: "late_upload", level: "warn", text: label + ": sent " + Math.round((got - taken) / 60000) + " min after the picture (no signal?)" });
+      if (isOffline(p)) {
+        out.push({ k: "offline", level: "info", text: label + ": no signal — picture " + clockOf(timeOf(p)) + ", sent " + (dayOf(p.punched_at) !== dayOf(timeOf(p)) ? dayOf(p.punched_at) + " " : "") + clockOf(p.punched_at) + "; the picture time counts" });
       }
+      var chk = str(p.clock_check);
+      if (chk === "changed") out.push({ k: "clock_changed", level: "bad", text: label + ": the phone's clock was changed between the punch and sending it — check the time" });
+      else if (chk === "moved_back") out.push({ k: "clock_changed", level: "bad", text: label + ": the phone's clock was moved back — check the time" });
+      else if (chk === "no_sync") out.push({ k: "clock_unchecked", level: "warn", text: label + ": the phone had not reached the server before — the time is the phone's own clock" });
+      else if (chk === "future") out.push({ k: "clock_changed", level: "bad", text: label + ": the phone's clock is ahead of the server — check the time" });
+      else if (chk === "too_old") out.push({ k: "clock_unchecked", level: "warn", text: label + ": sent more than 7 days late — the arrival time is used" });
     });
     if (!pin) out.push({ k: "no_pin", level: "info", text: (c.site || "This site") + " has no map pin yet — Settings → Projects" });
     if ((g.outs || []).length && !(g.ins || []).length) out.push({ k: "out_without_in", level: "bad", text: "Time out without a time in" });
@@ -218,7 +243,7 @@
   /* What Accept writes. Only empty cells, unless HR chose the phone time
      for a cell that already has a different time. */
   function planAccept(g, dm, choice) {
-    var want = { in: g.firstIn ? clockOf(g.firstIn.punched_at) : "", out: g.lastOut ? clockOf(g.lastOut.punched_at) : "" };
+    var want = { in: g.firstIn ? clockOf(timeOf(g.firstIn)) : "", out: g.lastOut ? clockOf(timeOf(g.lastOut)) : "" };
     var set = {}, kept = {}, conflicts = [];
     ["in", "out"].forEach(function (f) {
       if (!want[f]) return;
@@ -344,7 +369,8 @@
     var lat = num(p.lat), lng = num(p.lng);
     return '<div style="display:flex;gap:8px;align-items:flex-start">'
       + (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener" title="Open the picture"><img src="' + esc(url) + '" alt="" style="width:64px;height:85px;object-fit:cover;border-radius:6px;border:1px solid var(--line,#ddd)"></a>' : '<span class="lbl">no picture</span>')
-      + '<div style="white-space:nowrap"><b style="font-size:15px">' + esc(clockOf(p.punched_at)) + "</b>"
+      + '<div style="white-space:nowrap"><b style="font-size:15px">' + esc(clockOf(timeOf(p))) + "</b>"
+      + (isOffline(p) ? '<br><span class="lbl" title="Made with no signal; the picture time counts">no signal · sent ' + esc(clockOf(p.punched_at)) + "</span>" : "")
       + (p.status === "Accepted" ? ' <span class="pill ok">accepted</span>' : p.status === "Rejected" ? ' <span class="pill mut">rejected</span>' : "")
       + (okLatLng(lat, lng) ? '<br><a href="' + esc(mapUrl(lat, lng)) + '" target="_blank" rel="noopener">Map</a>' + (num(p.accuracy_m) != null ? ' <span class="lbl">±' + Math.round(num(p.accuracy_m)) + " m</span>" : "") : '<br><span class="lbl">no GPS</span>')
       + "</div></div>";
@@ -399,32 +425,39 @@
     return o && /corcondev-hr/i.test(o) ? o + "/clock" : LIVE_CLOCK;
   }
 
-  /* The A4 poster for the site: scan, pick your name, selfie, tap. */
+  /* The A4 poster for the site: scan, allow location, pick your name, selfie, tap. */
   function posterHtml(link, qrSvg, site, head) {
     var steps = [
       ["Scan this code with your phone camera.", "I-scan kini gamit ang camera sa imong phone."],
+      ["Allow location and camera when the phone asks.", "Tugoti ang location ug camera kung mangutana ang phone."],
       ["Pick your name.", "Pilia ang imong ngalan."],
       ["Take a picture of your face.", "Kuhai og litrato ang imong nawong."],
       ["Tap Time in or Time out.", "Pindota ang Time in o Time out."],
     ];
+    /* One A4 page with the letterhead and a site name (2026-12-08j: five
+       steps and the no-signal box, so the QR is 72 mm and the spacing tight). */
     return (head || "")
       + '<div class="tc-poster" style="text-align:center;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#111">'
-      + '<div style="font-size:34pt;font-weight:800;letter-spacing:.02em;margin:6mm 0 0">TIME IN / TIME OUT</div>'
-      + '<div style="font-size:14pt;font-style:italic;color:#444;margin:1mm 0 0">Pag-time in ug pag-time out gamit ang imong phone</div>'
-      + (site ? '<div style="font-size:18pt;font-weight:700;margin:4mm 0 0">' + esc(site) + "</div>" : "")
-      + '<div style="margin:6mm auto 2mm;width:105mm">' + qrSvg + "</div>"
-      + '<div style="font-size:13pt;font-weight:600;margin:0 0 6mm">' + esc(link.replace(/^https?:\/\//, "")) + "</div>"
-      + '<table style="margin:0 auto;border-collapse:collapse;text-align:left;font-size:13pt;max-width:160mm">'
+      + '<div style="font-size:30pt;font-weight:800;letter-spacing:.02em;margin:4mm 0 0">TIME IN / TIME OUT</div>'
+      + '<div style="font-size:13pt;font-style:italic;color:#444;margin:1mm 0 0">Pag-time in ug pag-time out gamit ang imong phone</div>'
+      + (site ? '<div style="font-size:17pt;font-weight:700;margin:2.5mm 0 0">' + esc(site) + "</div>" : "")
+      + '<div style="margin:4mm auto 1mm;width:72mm">' + qrSvg + "</div>"
+      + '<div style="font-size:12.5pt;font-weight:600;margin:0 0 3.5mm">' + esc(link.replace(/^https?:\/\//, "")) + "</div>"
+      + '<table style="margin:0 auto;border-collapse:collapse;text-align:left;font-size:12.5pt;max-width:160mm">'
       + steps.map(function (st, i) {
-          return '<tr><td style="vertical-align:top;padding:1.6mm 4mm 1.6mm 0;font-weight:800;font-size:16pt">' + (i + 1) + "</td>"
-            + '<td style="padding:1.6mm 0"><b>' + esc(st[0]) + '</b><br><i style="color:#444">' + esc(st[1]) + "</i></td></tr>";
+          return '<tr><td style="vertical-align:top;padding:1mm 4mm 1mm 0;font-weight:800;font-size:16pt">' + (i + 1) + "</td>"
+            + '<td style="padding:1mm 0;line-height:1.3"><b>' + esc(st[0]) + '</b><br><i style="color:#444">' + esc(st[1]) + "</i></td></tr>";
         }).join("")
       + "</table>"
-      + '<div style="font-size:10.5pt;color:#333;margin:7mm auto 0;max-width:165mm;line-height:1.45">'
-      + "Turn on Location (GPS). The time recorded is the company server's clock, not your phone's. "
+      + '<div style="font-size:9.5pt;color:#333;margin:4mm auto 0;max-width:170mm;line-height:1.4;text-align:left">'
+      + '<div style="padding:2.5mm 3.5mm;border:1px solid #999;border-radius:2mm">'
+      + "<b>No signal at the site?</b> Add this page to your Home Screen, then open it from the Home Screen once where there is signal. "
+      + "After that it opens with no signal, still takes your location, and sends your punch when the signal is back. The time of your picture is what counts."
+      + "<br><i>Walay signal sa site? I-add kini nga page sa imong Home Screen, dayon ablihi gikan sa Home Screen kausa kung naay signal. "
+      + "Pagkahuman, maabli kini bisan walay signal, makuha gihapon ang lokasyon, ug ma-send ang punch inig balik sa signal. Ang oras sa imong litrato ang maihap.</i></div>"
+      + '<div style="margin-top:2.5mm;text-align:center">'
       + "Your photo, location and time are used for attendance and payroll only (Data Privacy Act of 2012)."
-      + '<br><i>I-on ang Location (GPS). Ang oras nga marekord kay ang oras sa server sa kompanya, dili sa imong phone. '
-      + "Ang imong litrato, lokasyon ug oras gamiton lang para sa attendance ug payroll.</i></div>"
+      + "<br><i>Ang imong litrato, lokasyon ug oras gamiton lang para sa attendance ug payroll.</i></div></div>"
       + "</div>";
   }
 
@@ -433,7 +466,7 @@
     if (!qr || typeof qr.svg !== "function") { toast(host, "The QR maker did not load. Reload the portal and try again.", "err"); return false; }
     var link = clockLink(host);
     var head = typeof host.pfHead === "function" ? host.pfHead() : "";
-    var body = posterHtml(link, qr.svg(link, { px: 397, title: "QR code: " + link }), str(site).trim(), head);
+    var body = posterHtml(link, qr.svg(link, { px: 272, title: "QR code: " + link }), str(site).trim(), head); /* 72 mm */
     if (typeof host.printDoc === "function") return host.printDoc("", body, "timeclock-poster");
     toast(host, "Printing is not available on this screen.", "err");
     return false;
@@ -476,6 +509,7 @@
       + '<span class="lbl">punches wait here until HR accepts them</span></div></div><div class="card-b stack">'
       + '<div class="note">Workers open <b>' + esc(link) + '</b> on their phone, pick their name, take a selfie and tap Time in or Time out. '
       + 'The employee number fills itself from the 201 file, so <b>check each selfie against the 201 photo</b> before you Accept. '
+      + 'A punch needs a location. With no signal it waits on the phone and counts at the time of the picture; a changed phone clock is flagged red. '
       + 'The time is the server\'s, not the phone\'s. <b>Nothing here reaches Daily Manpower or payroll until you press Accept</b>, and Accept fills only an empty time in / time out.</div>'
       + '<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center">'
       + (qr ? '<div title="Workers can scan this off the screen" style="line-height:0">' + qr + "</div>" : "")
@@ -781,6 +815,8 @@
     DEFAULT_RADIUS_M: DEFAULT_RADIUS_M,
     clockMinutes: clockMinutes,
     clockOf: clockOf,
+    isOffline: isOffline,
+    timeOf: timeOf,
     dayOf: dayOf,
     flagsFor: flagsFor,
     groupPunches: groupPunches,
