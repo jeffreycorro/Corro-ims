@@ -63,8 +63,8 @@ function load(forms) {
 }
 
 describe("2026-12-07a ISO badge and form numbers on every printed form", () => {
-  it("is build 2026-12-08c", () => {
-    assert.match(html, /const BUILD = "2026-12-08c"/);
+  it("is build 2026-12-08e", () => {
+    assert.match(html, /const BUILD = "2026-12-08e"/);
   });
 
   it("numbers every controlled form and dates every revision", () => {
