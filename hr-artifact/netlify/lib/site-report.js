@@ -89,7 +89,8 @@ function crewOf(o) {
     const e = emps[r.empId] || {};
     const row = dayRows[r.empId];
     const where = (row && row.site) || e.project || OFFICE;
-    const here = siteKey(where) === site;
+    /* 08o: "ADMINS" is CORCONDEV Office, "Tawason" is Tawason Yard 2 (the alias list) */
+    const here = siteKey(clock.sitePin(where)) === siteKey(clock.sitePin(o.site));
     if (!here && !punchedHere[r.empId]) return;
     out.push({ id: r.id, name: r.name, timedIn: !!punchedIn[r.empId], fromElsewhere: !here });
   });

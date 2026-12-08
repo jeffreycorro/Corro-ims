@@ -473,7 +473,7 @@ describe("2026-12-08j the offline worker", () => {
 });
 
 describe("2026-12-08j build", () => {
-  it("is build 2026-12-08n", () => {
-    assert.match(html, /const BUILD = "2026-12-08n"/);
+  it("is build 2026-12-08o", () => {
+    assert.match(html, /const BUILD = "2026-12-08o"/);
   });
 });

@@ -31,6 +31,7 @@
  */
 
 const crypto = require("crypto");
+const sitePay = require("../../public/hr-project-pay"); /* 08o: Jeffrey's project alias list */
 
 const KINDS = Object.freeze(["in", "out"]);
 const STATUSES = Object.freeze(["New", "Accepted", "Rejected"]);
@@ -246,7 +247,8 @@ function siteKey(name) {
 
 function siteFor(emp, dayRow) {
   const fromDay = dayRow && typeof dayRow === "object" ? str(dayRow.site).trim() : "";
-  return (fromDay || str(emp && emp.project).trim()).replace(/\s+/g, " ").slice(0, 160);
+  /* 08o: an old name ("ADMINS", "Tawason") means the project it was renamed to */
+  return sitePay.paySiteForPin(fromDay || str(emp && emp.project)).slice(0, 160);
 }
 
 /* The pins the phone checks against, kept on the phone for no-signal sites. */
@@ -502,6 +504,7 @@ module.exports = {
   rosterSites,
   siteFor,
   siteKey,
+  sitePin: sitePay.paySiteForPin,
   sepRosterMap,
   statusIsLive,
   statusIsSeparated,
