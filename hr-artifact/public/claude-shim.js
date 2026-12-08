@@ -1057,6 +1057,8 @@
     loadCompanion("/hr-qr.js", "data-hr-qr");
     /* Phone Time Clock: HR reviews punches from /clock before they reach Daily Manpower */
     loadCompanion("/hr-timeclock.js", "data-hr-timeclock");
+    /* Site Reports: morning and afternoon reports from /report; HR accepts into Daily Manpower */
+    loadCompanion("/hr-sitereport.js", "data-hr-sitereport");
     /* after hr-doc-approval.js: send approved documents to employees to sign */
     loadCompanion("/hr-doc-sign.js", "data-hr-doc-sign");
   }

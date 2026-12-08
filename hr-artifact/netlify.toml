@@ -41,6 +41,10 @@
 [functions.time-clock]
   timeout = 20
 
+# Morning and afternoon site reports with photos (up to 8 a report)
+[functions.site-report]
+  timeout = 26
+
 [functions.doc-sign]
   timeout = 20
 
@@ -88,6 +92,12 @@
 [[redirects]]
   from = "/clock"
   to = "/clock.html"
+  status = 200
+
+# Morning and afternoon site reports: corcondev-hr.netlify.app/report (no login).
+[[redirects]]
+  from = "/report"
+  to = "/report.html"
   status = 200
 
 # Employee signing page: corcondev-hr.netlify.app/sign#t=<token> (no login).

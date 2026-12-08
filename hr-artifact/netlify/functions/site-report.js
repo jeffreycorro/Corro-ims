@@ -1,0 +1,292 @@
+"use strict";
+
+/**
+ * POST /.netlify/functions/site-report — morning and afternoon site reports
+ * (build 2026-12-08k; see netlify/lib/site-report.js for Jeffrey's choices).
+ *
+ * The person filing (no login, corcondev-hr.netlify.app/report):
+ *   start   {}                     → {now, today, sites:[name], people:[{id, name}]}
+ *   crew    {site}                 → {site, people:[{id, name, timedIn, fromElsewhere}]}
+ *   report  {clientId, site, part: am|pm, filerId, people:[{id, present}],
+ *            work, photos:[jpeg data URLs, 1..8], lat, lng, accuracy,
+ *            takenAt, phoneTime, sentAt, clock}  → receipt
+ * HR (signed in):
+ *   list    {from, to}             → {rows, photos:{path: url}}
+ *   decide  {ids, status, note, applied} → {rows}
+ *
+ * Reports live in public.hr_site_reports
+ * (supabase/migrations/20261208000004_hr_site_reports.sql), photos in the
+ * private Storage bucket hr-site-reports, both written only here with the
+ * service role. Nothing here touches Daily Manpower: HR's Accept in the
+ * portal does that (public/hr-sitereport.js).
+ */
+
+const { json, readSession } = require("../lib/session");
+const supabase = require("../lib/supabase");
+const clock = require("../lib/time-clock");
+const sr = require("../lib/site-report");
+
+const TABLE = "/rest/v1/hr_site_reports";
+const BUCKET = "hr-site-reports";
+const PHOTO_URL_SECONDS = 3600;
+
+let SEP_ROSTER = null;
+function sepRoster() {
+  if (SEP_ROSTER) return SEP_ROSTER;
+  try {
+    SEP_ROSTER = clock.sepRosterMap(require("../../public/separated-roster.json"));
+  } catch (e) {
+    SEP_ROSTER = {};
+  }
+  return SEP_ROSTER;
+}
+
+function enc(v) {
+  return encodeURIComponent(String(v == null ? "" : v));
+}
+
+const EMP_SELECT = [
+  "id",
+  "name:data->>name",
+  "empNo:data->>empNo",
+  "status:data->>status",
+  "separatedOn:data->>separatedOn",
+  "rehireDate:data->>rehireDate",
+  "project:data->>project",
+  "deleted:data->>deleted",
+].join(",");
+
+async function storageCall(method, path, body, contentType) {
+  const url = supabase.supabaseUrl();
+  const key = supabase.serviceRole();
+  if (!url || !key) {
+    const err = new Error("Supabase Storage is not configured on this site.");
+    err.statusCode = 500;
+    throw err;
+  }
+  const res = await fetch(url + "/storage/v1" + path, {
+    method: method,
+    headers: {
+      apikey: key,
+      authorization: "Bearer " + key,
+      "content-type": contentType || "application/json",
+      "x-upsert": "true",
+    },
+    body: body == null ? undefined : contentType ? body : JSON.stringify(body),
+  });
+  const text = await res.text();
+  let out = null;
+  try { out = text ? JSON.parse(text) : null; } catch (e) { out = { raw: text }; }
+  return { ok: res.ok, status: res.status, json: out };
+}
+
+function defaultStore() {
+  return {
+    async employees() {
+      const rows = await supabase.rest({ method: "GET", path: "/rest/v1/docs", query: "collection=eq.employees&select=" + EMP_SELECT });
+      return Array.isArray(rows) ? rows : [];
+    },
+    async tombstones() {
+      const row = await supabase.getDoc("meta", "employeeTombstones");
+      return (row && row.data && row.data.byId) || {};
+    },
+    async projects() {
+      const rows = await supabase.rest({ method: "GET", path: "/rest/v1/docs", query: "collection=eq.projects&select=id,data" });
+      return (Array.isArray(rows) ? rows : []).map(function (r) { return r && r.data; }).filter(Boolean);
+    },
+    /* the latest Daily Manpower day on or before `date`: where HR has put people */
+    async latestDay(date) {
+      const id = "d" + String(date).replace(/-/g, "");
+      const rows = await supabase.rest({ method: "GET", path: "/rest/v1/docs", query: "collection=eq.daily&id=lte." + enc(id) + "&order=id.desc&limit=1&select=id,rows:data->rows" });
+      return Array.isArray(rows) && rows[0] ? { id: rows[0].id, rows: rows[0].rows || {} } : null;
+    },
+    /* today's phone time clock punches; none if that table is not there */
+    async punches(date) {
+      try {
+        const rows = await supabase.rest({ method: "GET", path: "/rest/v1/hr_time_punches", query: "work_date=eq." + enc(date) + "&status=neq.Rejected&select=emp_id,kind,near_site&limit=5000" });
+        return Array.isArray(rows) ? rows : [];
+      } catch (e) {
+        return [];
+      }
+    },
+    async putPhoto(path, bytes) {
+      let res = await storageCall("POST", "/object/" + BUCKET + "/" + path, bytes, "image/jpeg");
+      if (!res.ok && (res.status === 404 || /bucket not found/i.test(JSON.stringify(res.json || "")))) {
+        /* the migration makes the bucket; this covers a site where it was not run yet */
+        await storageCall("POST", "/bucket", { id: BUCKET, name: BUCKET, public: false, file_size_limit: 1048576, allowed_mime_types: ["image/jpeg"] });
+        res = await storageCall("POST", "/object/" + BUCKET + "/" + path, bytes, "image/jpeg");
+      }
+      if (!res.ok) {
+        const err = new Error("A photo did not save. Try again.");
+        err.statusCode = 502;
+        throw err;
+      }
+      return true;
+    },
+    async signPhotos(paths) {
+      if (!paths.length) return {};
+      const res = await storageCall("POST", "/object/sign/" + BUCKET, { expiresIn: PHOTO_URL_SECONDS, paths: paths });
+      const out = {};
+      if (!res.ok || !Array.isArray(res.json)) return out;
+      const base = supabase.supabaseUrl() + "/storage/v1";
+      res.json.forEach(function (r) {
+        const u = r && (r.signedURL || r.signedUrl);
+        if (r && r.path && u) out[r.path] = /^https?:/i.test(u) ? u : base + (u.charAt(0) === "/" ? "" : "/") + u;
+      });
+      return out;
+    },
+    async getReport(id) {
+      const rows = await supabase.rest({ method: "GET", path: TABLE, query: "id=eq." + enc(id) + "&select=" + sr.LIST_COLUMNS.join(",") });
+      return Array.isArray(rows) && rows[0] ? rows[0] : null;
+    },
+    async insertReport(row) {
+      const rows = await supabase.rest({ method: "POST", path: TABLE, query: "on_conflict=id", prefer: "resolution=ignore-duplicates,return=representation", body: row });
+      return Array.isArray(rows) ? rows[0] || null : rows;
+    },
+    async listReports(from, to) {
+      const query = "select=" + sr.LIST_COLUMNS.join(",") + "&work_date=gte." + enc(from) + "&work_date=lte." + enc(to)
+        + "&order=work_date.desc,site.asc,counted_at.asc&limit=2000";
+      const rows = await supabase.rest({ method: "GET", path: TABLE, query: query });
+      return Array.isArray(rows) ? rows : [];
+    },
+    async patchReports(ids, fromStatus, patch) {
+      const query = "id=in.(" + ids.map(enc).join(",") + ")&status=eq." + enc(fromStatus) + "&select=" + sr.LIST_COLUMNS.join(",");
+      const rows = await supabase.rest({ method: "PATCH", path: TABLE, query: query, prefer: "return=representation", body: patch });
+      return Array.isArray(rows) ? rows : [];
+    },
+  };
+}
+
+/* A public page that takes photos: a cap per phone address so a stuck
+   retry loop or a prank cannot fill the bucket. */
+function makeThrottle(max, windowMs) {
+  const hits = {};
+  return {
+    take(key, t) {
+      const list = (hits[key] || []).filter(function (x) { return t - x < windowMs; });
+      if (list.length >= max) { hits[key] = list; return false; }
+      list.push(t);
+      hits[key] = list;
+      return true;
+    },
+  };
+}
+
+/* The same opaque ids as the time clock list: no new key. */
+function defaultSecret() {
+  const explicit = process.env.HR_TIME_CLOCK_SECRET || "";
+  if (explicit) return explicit;
+  const role = supabase.serviceRole();
+  return role ? require("crypto").createHash("sha256").update("hr-time-clock:" + role).digest("hex") : "";
+}
+
+function makeHandler(deps) {
+  deps = deps || {};
+  const store = deps.store || defaultStore();
+  const now = deps.now || function () { return new Date(); };
+  const session = deps.session || readSession;
+  const throttle = deps.throttle || makeThrottle(30, 15 * 60 * 1000);
+  const secretOf = function () { return deps.secret !== undefined ? deps.secret : defaultSecret(); };
+
+  async function liveRoster(at) {
+    const [emps, dead] = await Promise.all([store.employees(), store.tombstones()]);
+    const list = clock.rosterOf(emps, { tombstones: dead, sepRoster: sepRoster(), today: clock.manilaDate(at), secret: secretOf() });
+    const byPid = {};
+    list.forEach(function (p) { byPid[p.id] = p; });
+    return { list: list, byPid: byPid, employees: emps };
+  }
+
+  async function start() {
+    const at = now();
+    const [r, projects] = await Promise.all([liveRoster(at), store.projects()]);
+    return json(200, {
+      ok: true,
+      now: at.toISOString(),
+      today: clock.manilaDate(at),
+      sites: sr.activeSites(projects),
+      people: r.list.map(function (p) { return { id: p.id, name: p.name }; }),
+    });
+  }
+
+  async function crew(body) {
+    const at = now();
+    const today = clock.manilaDate(at);
+    const [r, projects, day, punches] = await Promise.all([liveRoster(at), store.projects(), store.latestDay(today), store.punches(today)]);
+    const site = sr.findSite(sr.activeSites(projects), body.site);
+    if (!site) return json(400, { code: "bad_site", error: "Pick your site from the list." });
+    const people = sr.crewOf({ site: site, list: r.list, employees: r.employees, day: day, punches: punches });
+    return json(200, { ok: true, now: at.toISOString(), site: site, people: people });
+  }
+
+  async function report(body, event) {
+    const at = now();
+    const ip = clock.clientIp(event.headers) || "unknown";
+    const id = sr.reportId(body.clientId);
+    if (id) {
+      /* the phone retrying a report the server already has */
+      const had = await store.getReport(id);
+      if (had) return json(200, Object.assign(sr.receipt(had), { repeat: true, now: at.toISOString() }));
+    }
+    if (!throttle.take("ip:" + ip, at.getTime())) {
+      return json(429, { code: "rate_limited", error: "Too many reports from this phone. Wait 15 minutes or ask HR." });
+    }
+    const [r, projects] = await Promise.all([liveRoster(at), store.projects()]);
+    const made = sr.reportRow(body, {
+      filer: r.byPid[String(body.filerId || "").slice(0, 40)] || null,
+      byPid: r.byPid,
+      sites: sr.activeSites(projects),
+      pins: clock.pinnedSites(projects),
+      meta: { ip: ip, userAgent: (event.headers && (event.headers["user-agent"] || event.headers["User-Agent"])) || "" },
+    }, at);
+    if (made.status !== 200) return json(made.status, made.error);
+    await Promise.all(made.row.photo_paths.map(function (p, i) { return store.putPhoto(p, made.photos[i]); }));
+    const saved = await store.insertReport(made.row);
+    if (!saved) {
+      const had = await store.getReport(made.row.id);
+      return json(200, Object.assign(sr.receipt(had || made.row), { repeat: true, now: at.toISOString() }));
+    }
+    return json(200, Object.assign(sr.receipt(Object.assign({}, made.row, saved)), { now: at.toISOString() }));
+  }
+
+  async function list(body) {
+    const range = clock.rangeOf(body, now());
+    if (range.error) return json(400, range.error);
+    const rows = await store.listReports(range.from, range.to);
+    const paths = [];
+    rows.forEach(function (r) { (r.photo_paths || []).forEach(function (p) { if (p) paths.push(p); }); });
+    let photos = {};
+    try { photos = await store.signPhotos(paths); } catch (e) { photos = {}; }
+    return json(200, { ok: true, from: range.from, to: range.to, rows: rows, photos: photos });
+  }
+
+  async function decide(body, who) {
+    const d = sr.decision(body, who, now());
+    if (d.error) return json(400, d.error);
+    const rows = await store.patchReports(d.ids, d.from, d.patch);
+    return json(200, { ok: true, rows: rows, changed: rows.length });
+  }
+
+  return async function handler(event) {
+    try {
+      if (event.httpMethod === "OPTIONS") return { statusCode: 204, body: "" };
+      if (event.httpMethod !== "POST") return json(405, { error: "Method not allowed" });
+      const body = JSON.parse(event.body || "{}");
+      const action = String(body.action || "").trim();
+      if (action === "start") return await start();
+      if (action === "crew") return await crew(body);
+      if (action === "report") return await report(body, event);
+      const who = session(event);
+      if (!who) return json(401, { code: "needs_reauth", error: "Sign in to the HR portal first." });
+      if (action === "list") return await list(body);
+      if (action === "decide") return await decide(body, who);
+      return json(400, { code: "bad_request", error: "Unknown action." });
+    } catch (err) {
+      const code = err && err.statusCode ? err.statusCode : err instanceof SyntaxError ? 400 : 500;
+      return json(code, { code: "server_error", error: (err && err.message) || "Something went wrong." });
+    }
+  };
+}
+
+exports.handler = makeHandler();
+exports.makeHandler = makeHandler;
+exports.defaultStore = defaultStore;
