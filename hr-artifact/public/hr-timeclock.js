@@ -331,6 +331,13 @@
     for (var k in all) {
       if (all[k] && str(all[k].name).trim().toLowerCase() === want) return all[k];
     }
+    /* 2026-12-08o: an old name ("ADMINS", "Tawason") finds the pin of the
+       project Jeffrey's alias list says it means */
+    var pin = host.paySiteForPin || (typeof paySiteForPin === "function" ? paySiteForPin : null);
+    if (typeof pin === "function") {
+      var meant = str(pin(name));
+      if (meant && meant.toLowerCase() !== want) return projectFor(host, S, meant);
+    }
     return null;
   }
 
@@ -818,6 +825,8 @@
     DEFAULT_RADIUS_M: DEFAULT_RADIUS_M,
     clockMinutes: clockMinutes,
     clockOf: clockOf,
+    contextFor: contextFor,
+    projectFor: projectFor,
     isOffline: isOffline,
     timeOf: timeOf,
     dayOf: dayOf,
