@@ -1051,6 +1051,8 @@
     loadCompanion("/hr-discipline.js", "data-hr-discipline");
     /* after hr-approver.js: COE, notices, memos and contracts wait for Jeffrey */
     loadCompanion("/hr-doc-approval.js", "data-hr-doc-approval");
+    /* Phone Time Clock: HR reviews punches from /clock before they reach Daily Manpower */
+    loadCompanion("/hr-timeclock.js", "data-hr-timeclock");
   }
 
   var apiObj = {

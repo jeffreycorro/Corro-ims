@@ -1,0 +1,679 @@
+/**
+ * Phone Time Clock — HR's review screen (2026-12-08e).
+ *
+ * Workers punch on corcondev-hr.netlify.app/clock: name, employee number,
+ * selfie, GPS, and the server's time (netlify/functions/time-clock.js).
+ * This screen lists those punches by day and site with the photo, a map link
+ * and flags. Jeffrey, 8 Dec 2026: nothing reaches Daily Manpower or payroll
+ * until HR accepts; Accept fills only an empty time in / time out cell, and
+ * where a time is already typed HR sees both and picks one. A punch away from
+ * the site is flagged, never refused; HR pins each project in
+ * Settings → Projects (radius 300 m unless set).
+ *
+ * Accept writes through dailySave (index.html), the one way a day is written,
+ * so the change lands in the day's edit log like any HR edit. It refuses a
+ * day Daily Manpower has not started, a person not on that day, and a
+ * session that may not edit time in / time out.
+ *
+ * Loaded by claude-shim.js. Does not rewrite the artifact.
+ */
+(function (root, factory) {
+  var api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  if (root) root.hrTimeClock = api;
+  if (typeof window !== "undefined" && window && window.document) {
+    window.hrTimeClock = api;
+    var go = function () {
+      try { api.attach(window); } catch (e) { /* the portal keeps working without it */ }
+    };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", go);
+    else go();
+  }
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  "use strict";
+
+  var API = "/.netlify/functions/time-clock";
+  var VIEW = "timeclock";
+  var DEFAULT_RADIUS_M = 300;
+  var WEAK_GPS_M = 100;
+  var LATE_UPLOAD_MIN = 10;
+  var MANILA_MS = 8 * 3600 * 1000;
+  var WORKING = /^(present|present\/late|undertime|half day|regular holiday)?$/i;
+
+  function str(v) { return v == null ? "" : String(v); }
+  function esc(s) {
+    return str(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function num(v) {
+    if (v == null || v === "") return null;
+    var n = Number(v);
+    return isFinite(n) ? n : null;
+  }
+
+  /* ---- pins: "10.2951, 123.8912" or a Google Maps link ---- */
+  function okLatLng(lat, lng) {
+    return lat != null && lng != null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0);
+  }
+  function parsePin(text) {
+    var s = str(text).trim();
+    if (!s) return null;
+    try { s = decodeURIComponent(s); } catch (e) { /* keep as typed */ }
+    var pats = [
+      /!3d(-?\d{1,3}(?:\.\d+)?)!4d(-?\d{1,3}(?:\.\d+)?)/,              /* place data: the pin itself */
+      /[?&](?:q|query|ll|destination|center)=(-?\d{1,3}(?:\.\d+)?),\s*(-?\d{1,3}(?:\.\d+)?)/,
+      /\/place\/(-?\d{1,3}(?:\.\d+)?),\s*(-?\d{1,3}(?:\.\d+)?)/,
+      /@(-?\d{1,3}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)/,                   /* map view centre */
+      /^\s*\(?(-?\d{1,3}(?:\.\d+)?)\s*[,\s]\s*(-?\d{1,3}(?:\.\d+)?)\)?\s*$/,
+    ];
+    for (var i = 0; i < pats.length; i++) {
+      var m = pats[i].exec(s);
+      if (!m) continue;
+      var lat = Number(m[1]), lng = Number(m[2]);
+      if (okLatLng(lat, lng)) return { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6 };
+    }
+    return null;
+  }
+  function pinError(text) {
+    if (/goo\.gl|maps\.app/i.test(str(text))) {
+      return "That is a short Google Maps link. Open it, long-press the pin, and copy the two numbers it shows (like 10.2951, 123.8912).";
+    }
+    return "Paste a Google Maps link or the two numbers of the pin, like 10.2951, 123.8912.";
+  }
+  function pinText(p) {
+    return p && okLatLng(num(p.lat), num(p.lng)) ? num(p.lat).toFixed(6) + ", " + num(p.lng).toFixed(6) : "";
+  }
+  function mapUrl(lat, lng) {
+    return "https://www.google.com/maps?q=" + encodeURIComponent(lat + "," + lng);
+  }
+  function metersBetween(a, b) {
+    var R = 6371000, rad = Math.PI / 180;
+    var dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
+    var s = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+      + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return Math.round(2 * R * Math.asin(Math.min(1, Math.sqrt(s))));
+  }
+
+  /* ---- time, in Manila ---- */
+  function manilaShift(iso) {
+    var t = Date.parse(str(iso));
+    return isFinite(t) ? new Date(t + MANILA_MS) : null;
+  }
+  function dayOf(iso) {
+    var d = manilaShift(iso);
+    return d ? d.toISOString().slice(0, 10) : "";
+  }
+  function todayManila(now) {
+    return new Date((now ? now.getTime() : Date.now()) + MANILA_MS).toISOString().slice(0, 10);
+  }
+  /* Daily Manpower's own spelling: "7:52 AM" */
+  function clockOf(iso) {
+    var d = manilaShift(iso);
+    if (!d) return "";
+    var h = d.getUTCHours(), m = d.getUTCMinutes();
+    return (h % 12 === 0 ? 12 : h % 12) + ":" + String(m).padStart(2, "0") + " " + (h < 12 ? "AM" : "PM");
+  }
+  /* Same reading as index.html clockMinutes. */
+  function clockMinutes(raw) {
+    var s = str(raw).trim().toLowerCase().replace(/\./g, "").replace(/\s+/g, " ");
+    if (!s) return null;
+    var m = s.match(/^(\d{1,2})(?::(\d{2}))?(?::\d{2})?\s*(am|pm|nn)?$/);
+    if (!m) return null;
+    var h = Number(m[1]), min = m[2] == null ? 0 : Number(m[2]), ap = m[3] || "";
+    if (ap === "nn") { h = 12; ap = "pm"; }
+    if (ap === "am") { if (h === 12) h = 0; } else if (ap === "pm") { if (h < 12) h += 12; }
+    if (h === 24 && min === 0) h = 0;
+    if (h > 23 || min > 59 || h < 0) return null;
+    return h * 60 + min;
+  }
+  function sameClock(a, b) {
+    var x = clockMinutes(a), y = clockMinutes(b);
+    return x != null && x === y;
+  }
+  function addDays(day, n) {
+    var t = Date.parse(day + "T00:00:00Z");
+    return isFinite(t) ? new Date(t + n * 86400000).toISOString().slice(0, 10) : day;
+  }
+
+  /* ---- punches → one line per person per day ---- */
+  function groupPunches(rows) {
+    var map = {};
+    var order = [];
+    (rows || []).forEach(function (r) {
+      if (!r || !r.emp_id) return;
+      var date = str(r.work_date).slice(0, 10) || dayOf(r.punched_at);
+      var key = date + "|" + r.emp_id;
+      if (!map[key]) {
+        map[key] = { key: key, date: date, empId: str(r.emp_id), name: str(r.emp_name), empNo: str(r.emp_no), project: str(r.emp_project), punches: [] };
+        order.push(key);
+      }
+      map[key].punches.push(r);
+    });
+    return order.map(function (k) {
+      var g = map[k];
+      g.punches.sort(function (a, b) { return str(a.punched_at).localeCompare(str(b.punched_at)); });
+      var live = g.punches.filter(function (p) { return p.status !== "Rejected"; });
+      var ins = live.filter(function (p) { return p.kind === "in"; });
+      var outs = live.filter(function (p) { return p.kind === "out"; });
+      g.ins = ins;
+      g.outs = outs;
+      g.firstIn = ins[0] || null;
+      g.lastOut = outs.length ? outs[outs.length - 1] : null;
+      g.waiting = g.punches.filter(function (p) { return p.status === "New"; });
+      g.status = g.waiting.length ? "New"
+        : live.length ? "Accepted"
+        : "Rejected";
+      return g;
+    });
+  }
+
+  /* ctx: {pin:{lat,lng,radius}|null, site, dm:{exists,onDay,in,out,s}, today} */
+  function flagsFor(g, ctx) {
+    var c = ctx || {};
+    var out = [];
+    var pin = c.pin && okLatLng(num(c.pin.lat), num(c.pin.lng)) ? c.pin : null;
+    var radius = pin && num(pin.radius) > 0 ? num(pin.radius) : DEFAULT_RADIUS_M;
+    var live = (g.ins || []).concat(g.outs || []);
+    live.forEach(function (p) {
+      var label = p.kind === "in" ? "Time in" : "Time out";
+      var lat = num(p.lat), lng = num(p.lng);
+      if (!okLatLng(lat, lng)) {
+        out.push({ k: "no_gps", level: "bad", text: label + ": no GPS" + (p.gps_error ? " (" + p.gps_error + ")" : "") });
+        return;
+      }
+      var acc = num(p.accuracy_m);
+      if (acc != null && acc > WEAK_GPS_M) out.push({ k: "weak_gps", level: "warn", text: label + ": weak GPS ±" + Math.round(acc) + " m" });
+      if (pin) {
+        var m = metersBetween({ lat: lat, lng: lng }, { lat: num(pin.lat), lng: num(pin.lng) });
+        if (m > radius) out.push({ k: "outside", level: "bad", text: label + ": " + (m >= 1000 ? (m / 1000).toFixed(1) + " km" : m + " m") + " from " + (c.site || "the site") + " (radius " + radius + " m)" + (p.near_site && p.near_site !== c.site && num(p.near_site_m) != null && num(p.near_site_m) <= num(p.near_site_radius_m) ? " — at " + p.near_site : "") });
+      }
+      var taken = Date.parse(str(p.taken_at)), got = Date.parse(str(p.punched_at));
+      if (isFinite(taken) && isFinite(got) && got - taken > LATE_UPLOAD_MIN * 60000) {
+        out.push({ k: "late_upload", level: "warn", text: label + ": sent " + Math.round((got - taken) / 60000) + " min after the picture (no signal?)" });
+      }
+    });
+    if (!pin) out.push({ k: "no_pin", level: "info", text: (c.site || "This site") + " has no map pin yet — Settings → Projects" });
+    if ((g.outs || []).length && !(g.ins || []).length) out.push({ k: "out_without_in", level: "bad", text: "Time out without a time in" });
+    if ((g.ins || []).length && !(g.outs || []).length && c.today && g.date < c.today) out.push({ k: "no_out", level: "warn", text: "No time out that day" });
+    if ((g.ins || []).length > 1 || (g.outs || []).length > 1) out.push({ k: "repeat", level: "info", text: "Punched more than once — first in and last out are used" });
+    if (live.some(function (p) { return p.no_check; })) out.push({ k: "no_check", level: "warn", text: "No employee no. on the 201 file — could not check it" });
+    var dm = c.dm || {};
+    if (dm.exists && dm.onDay && dm.s && !WORKING.test(str(dm.s).trim())) {
+      out.push({ k: "dm_status", level: "warn", text: "Daily Manpower says " + dm.s });
+    }
+    if (dm.exists && !dm.onDay) out.push({ k: "dm_missing", level: "warn", text: "Not on Daily Manpower that day" });
+    if (!dm.exists) out.push({ k: "dm_not_started", level: "info", text: "Daily Manpower for this day is not started" });
+    return out;
+  }
+
+  /* What Accept writes. Only empty cells, unless HR chose the phone time
+     for a cell that already has a different time. */
+  function planAccept(g, dm, choice) {
+    var want = { in: g.firstIn ? clockOf(g.firstIn.punched_at) : "", out: g.lastOut ? clockOf(g.lastOut.punched_at) : "" };
+    var set = {}, kept = {}, conflicts = [];
+    ["in", "out"].forEach(function (f) {
+      if (!want[f]) return;
+      var have = str(dm && dm[f]).trim();
+      if (!have) { set[f] = want[f]; return; }
+      if (sameClock(have, want[f])) return;
+      conflicts.push({ f: f, have: have, phone: want[f] });
+      if (choice && choice[f] === "phone") set[f] = want[f];
+      else kept[f] = have;
+    });
+    return { want: want, set: set, kept: kept, conflicts: conflicts };
+  }
+
+  /* ---- the portal side ---- */
+  function bindStore(host) {
+    var a = host && host.hrApprover;
+    if (a && typeof a.bindStore === "function") return a.bindStore(host);
+    if (host && host.__hrS) return host.__hrS;
+    try {
+      var s = host.document.createElement("script");
+      s.textContent = "window.__hrS=S;";
+      (host.document.documentElement || host.document.head).appendChild(s);
+      if (s.parentNode) s.parentNode.removeChild(s);
+    } catch (e) { /* not in the portal */ }
+    return (host && host.__hrS) || {};
+  }
+  function state(S) {
+    S.ui = S.ui || {};
+    if (!S.ui.tc) S.ui.tc = { date: "", rows: [], photos: {}, loadedFor: "", loading: false, error: "", site: "", show: "waiting", choice: {} };
+    return S.ui.tc;
+  }
+  function toast(host, msg, kind) {
+    if (host && typeof host.toast === "function") host.toast(msg, kind);
+  }
+  function rerender(host) {
+    var S = bindStore(host);
+    if (S.ui && S.ui.view === VIEW && typeof host.render === "function") host.render();
+    else if (typeof host.renderNav === "function") host.renderNav();
+  }
+
+  function api(body) {
+    return fetch(API, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      credentials: "same-origin",
+      cache: "no-store",
+      body: JSON.stringify(body),
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (j) {
+        if (!res.ok) throw new Error(j.error || "The time clock did not answer (" + res.status + ").");
+        return j;
+      });
+    });
+  }
+
+  function load(host, date) {
+    var S = bindStore(host);
+    var tc = state(S);
+    tc.date = date;
+    tc.loading = true;
+    tc.error = "";
+    rerender(host);
+    return api({ action: "list", from: date, to: date }).then(function (j) {
+      if (tc.date !== date) return;
+      tc.rows = j.rows || [];
+      tc.photos = j.photos || {};
+      tc.loadedFor = date;
+      tc.loading = false;
+      rerender(host);
+    }).catch(function (err) {
+      if (tc.date !== date) return;
+      tc.loading = false;
+      tc.error = err.message;
+      rerender(host);
+    });
+  }
+
+  function projectFor(host, S, name) {
+    if (!name) return null;
+    if (typeof host.projectByName === "function") {
+      try { var p = host.projectByName(name); if (p) return p; } catch (e) { /* fall through */ }
+    }
+    var want = str(name).trim().toLowerCase();
+    var all = S.projects || {};
+    for (var k in all) {
+      if (all[k] && str(all[k].name).trim().toLowerCase() === want) return all[k];
+    }
+    return null;
+  }
+
+  /* Where the person works that day, as Daily Manpower has it. */
+  function contextFor(host, S, g, today) {
+    var emp = (S.employees || {})[g.empId] || null;
+    var rec = typeof host.dailyGet === "function" ? host.dailyGet(g.date) : null;
+    var site = g.project || "";
+    try {
+      if (emp && typeof host.dailySiteOf === "function") {
+        site = host.dailySiteOf(rec || (typeof host.dailyBlank === "function" ? host.dailyBlank(g.date) : { date: g.date, rows: {} }), emp) || site;
+      }
+    } catch (e) { /* keep the 201 project */ }
+    var raw = rec && rec.rows ? rec.rows[g.empId] : null;
+    var shown = raw;
+    try { if (rec && emp && typeof host.dailyRow === "function") shown = host.dailyRow(rec, emp); } catch (e) { /* raw row */ }
+    var pj = projectFor(host, S, site);
+    return {
+      emp: emp,
+      site: site || "Unassigned",
+      pin: pj && okLatLng(num(pj.lat), num(pj.lng)) ? { lat: num(pj.lat), lng: num(pj.lng), radius: num(pj.radius) || DEFAULT_RADIUS_M } : null,
+      dm: { exists: !!rec, onDay: !!raw, in: str(raw && raw.in), out: str(raw && raw.out), s: str(shown && shown.s) },
+      today: today,
+    };
+  }
+
+  function flagHtml(f) {
+    var cls = f.level === "bad" ? "crit" : f.level === "warn" ? "warn" : "mut";
+    return '<span class="pill ' + cls + '" style="white-space:normal;margin:2px 4px 2px 0;display:inline-block">' + esc(f.text) + "</span>";
+  }
+
+  function punchCell(p, photos) {
+    if (!p) return '<span class="lbl">—</span>';
+    var url = photos[p.photo_path] || "";
+    var lat = num(p.lat), lng = num(p.lng);
+    return '<div style="display:flex;gap:8px;align-items:flex-start">'
+      + (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener" title="Open the picture"><img src="' + esc(url) + '" alt="" style="width:64px;height:85px;object-fit:cover;border-radius:6px;border:1px solid var(--line,#ddd)"></a>' : '<span class="lbl">no picture</span>')
+      + '<div><b style="font-size:15px">' + esc(clockOf(p.punched_at)) + "</b>"
+      + (p.status === "Accepted" ? ' <span class="pill ok">accepted</span>' : p.status === "Rejected" ? ' <span class="pill mut">rejected</span>' : "")
+      + (okLatLng(lat, lng) ? '<br><a href="' + esc(mapUrl(lat, lng)) + '" target="_blank" rel="noopener">Map</a>' + (num(p.accuracy_m) != null ? ' <span class="lbl">±' + Math.round(num(p.accuracy_m)) + " m</span>" : "") : '<br><span class="lbl">no GPS</span>')
+      + "</div></div>";
+  }
+
+  function groupsFor(host, S, tc, today) {
+    return groupPunches(tc.rows).map(function (g) {
+      var ctx = contextFor(host, S, g, today);
+      g.ctx = ctx;
+      g.flags = flagsFor(g, ctx);
+      g.plan = planAccept(g, ctx.dm, tc.choice[g.key]);
+      return g;
+    });
+  }
+
+  function viewHtml(host, S) {
+    var tc = state(S);
+    var today = todayManila();
+    if (!tc.date) tc.date = today;
+    var link = (host.location && host.location.origin ? host.location.origin : "https://corcondev-hr.netlify.app") + "/clock";
+    var groups = tc.loadedFor === tc.date ? groupsFor(host, S, tc, today) : [];
+    var sites = {};
+    groups.forEach(function (g) { sites[g.ctx.site] = (sites[g.ctx.site] || 0) + 1; });
+    var shown = groups.filter(function (g) {
+      if (tc.site && g.ctx.site !== tc.site) return false;
+      if (tc.show === "waiting") return g.status === "New";
+      if (tc.show === "accepted") return g.status === "Accepted";
+      if (tc.show === "rejected") return g.status === "Rejected";
+      return true;
+    });
+    var unpinned = Object.keys(S.projects || {}).map(function (k) { return S.projects[k]; }).filter(function (p) {
+      return p && str(p.status || "Active") === "Active" && !okLatLng(num(p.lat), num(p.lng));
+    });
+
+    var h = '<div class="card"><div class="card-h"><h3>Phone Time Clock</h3><div class="sp">'
+      + '<span class="lbl">punches wait here until HR accepts them</span></div></div><div class="card-b stack">'
+      + '<div class="note">Workers open <b>' + esc(link) + '</b> on their phone, pick their name, type their employee number, take a selfie and tap Time in or Time out. '
+      + 'The time is the server\'s, not the phone\'s. <b>Nothing here reaches Daily Manpower or payroll until you press Accept</b>, and Accept fills only an empty time in / time out.</div>'
+      + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">'
+      + '<button class="btn sm" data-tc-copy="' + esc(link) + '">Copy the workers\' link</button>'
+      + '<a class="btn sm" href="' + esc(link) + '" target="_blank" rel="noopener">Open it</a>'
+      + '<span style="flex:1"></span>'
+      + '<button class="btn sm" data-tc-day="-1" title="Day before">◀</button>'
+      + '<input type="date" data-tc-date value="' + esc(tc.date) + '" max="' + esc(today) + '">'
+      + '<button class="btn sm" data-tc-day="1" title="Next day"' + (tc.date >= today ? " disabled" : "") + '>▶</button>'
+      + '<select data-tc-site><option value="">All sites</option>' + Object.keys(sites).sort().map(function (s) {
+          return '<option value="' + esc(s) + '"' + (tc.site === s ? " selected" : "") + ">" + esc(s) + " (" + sites[s] + ")</option>";
+        }).join("") + "</select>"
+      + '<select data-tc-show>' + [["waiting", "Waiting"], ["accepted", "Accepted"], ["rejected", "Rejected"], ["all", "All"]].map(function (o) {
+          return '<option value="' + o[0] + '"' + (tc.show === o[0] ? " selected" : "") + ">" + o[1] + "</option>";
+        }).join("") + "</select>"
+      + '<button class="btn sm" data-tc-refresh>Refresh</button></div>'
+      + (unpinned.length
+          ? '<div class="note" style="border-left-color:var(--warn)"><b>' + unpinned.length + " active project" + (unpinned.length === 1 ? " has" : "s have")
+            + ' no map pin</b>, so punches there cannot be checked against the site: ' + esc(unpinned.map(function (p) { return p.name; }).join(", "))
+            + '. Paste each pin in <a href="#" data-nav="settings">Settings → Projects</a>.</div>'
+          : "")
+      + "</div></div>";
+
+    if (tc.loading) h += '<div class="card"><div class="card-b">Loading punches for ' + esc(tc.date) + "…</div></div>";
+    else if (tc.error) h += '<div class="card"><div class="card-b"><div class="note" style="border-left-color:var(--crit)">' + esc(tc.error) + "</div></div></div>";
+    else if (!shown.length) {
+      h += '<div class="card"><div class="card-b">' + (groups.length ? "Nothing " + esc(tc.show === "all" ? "" : tc.show) + " for this filter." : "No phone punches on " + esc(tc.date) + ".") + "</div></div>";
+    }
+
+    var bySite = {};
+    shown.forEach(function (g) { (bySite[g.ctx.site] = bySite[g.ctx.site] || []).push(g); });
+    Object.keys(bySite).sort().forEach(function (site) {
+      var list = bySite[site].sort(function (a, b) { return a.name.localeCompare(b.name); });
+      h += '<div class="card"><div class="card-h"><h3>' + esc(site) + '</h3><div class="sp"><span class="lbl">' + list.length + " " + (list.length === 1 ? "person" : "people") + "</span></div></div>"
+        + '<div class="tw"><table><thead><tr><th>Name</th><th>Time in</th><th>Time out</th><th>Daily Manpower now</th><th>Flags</th><th></th></tr></thead><tbody>';
+      list.forEach(function (g) {
+        var dm = g.ctx.dm;
+        var choice = tc.choice[g.key] || {};
+        var conflictHtml = g.plan.conflicts.map(function (c) {
+          return '<div style="margin-top:4px"><label class="lbl">' + (c.f === "in" ? "Time in" : "Time out") + ' differs:</label> '
+            + '<select data-tc-choice="' + esc(g.key) + '" data-tc-field="' + c.f + '">'
+            + '<option value="keep"' + (choice[c.f] !== "phone" ? " selected" : "") + ">Keep " + esc(c.have) + "</option>"
+            + '<option value="phone"' + (choice[c.f] === "phone" ? " selected" : "") + ">Use phone " + esc(c.phone) + "</option></select></div>";
+        }).join("");
+        var actions = "";
+        if (g.status === "New") {
+          actions = '<button class="btn sm pri" data-tc-accept="' + esc(g.key) + '">Accept</button> '
+            + '<button class="btn sm" data-tc-reject="' + esc(g.key) + '">Reject</button>';
+        } else if (g.status === "Rejected") {
+          actions = '<button class="btn sm" data-tc-reopen="' + esc(g.key) + '">Reopen</button>';
+        } else {
+          var last = g.punches.filter(function (p) { return p.status === "Accepted"; }).pop();
+          actions = '<span class="lbl">Accepted' + (last && last.decided_by ? " by " + esc(last.decided_by) : "") + "</span>";
+        }
+        h += "<tr><td class=\"nm\">" + esc(g.name) + (g.empNo ? '<br><span class="lbl">' + esc(g.empNo) + "</span>" : "") + "</td>"
+          + "<td>" + punchCell(g.firstIn, tc.photos) + "</td>"
+          + "<td>" + punchCell(g.lastOut, tc.photos) + "</td>"
+          + "<td>" + (dm.exists ? (dm.onDay ? "In <b>" + esc(dm.in || "—") + "</b> · Out <b>" + esc(dm.out || "—") + "</b><br><span class=\"lbl\">" + esc(dm.s || "") + "</span>" : '<span class="lbl">not on the day</span>') : '<span class="lbl">day not started</span>')
+          + conflictHtml + "</td>"
+          + "<td>" + (g.flags.length ? g.flags.map(flagHtml).join("") : '<span class="pill ok">no flags</span>') + "</td>"
+          + '<td style="white-space:nowrap">' + actions + "</td></tr>";
+      });
+      h += "</tbody></table></div></div>";
+    });
+    return h;
+  }
+
+  /* ---- Accept / Reject ---- */
+  function findGroup(host, key) {
+    var S = bindStore(host);
+    var tc = state(S);
+    var hit = groupsFor(host, S, tc, todayManila()).filter(function (g) { return g.key === key; })[0];
+    return { S: S, tc: tc, g: hit || null };
+  }
+
+  function writeDaily(host, S, g, set) {
+    var names = Object.keys(set);
+    if (!names.length) return Promise.resolve(false);
+    if (typeof host.dailySave !== "function" || typeof host.dailyGet !== "function") {
+      return Promise.reject(new Error("Daily Manpower is not loaded. Reload the portal and try again."));
+    }
+    try {
+      var actor = typeof host.hrActor === "function" ? host.hrActor() : null;
+      if (typeof host.dailyInOutLocked === "function" && host.dailyInOutLocked(actor)) {
+        return Promise.reject(new Error("Your account may not change time in / time out on Daily Manpower. Ask HR or admin to accept."));
+      }
+    } catch (e) { /* no actor check available */ }
+    var base = host.dailyGet(g.date);
+    if (!base) {
+      return Promise.reject(new Error("Daily Manpower for " + g.date + " is not started yet. Open that day on Daily Manpower first, then accept."));
+    }
+    var rec = typeof host.clone === "function" ? host.clone(base) : JSON.parse(JSON.stringify(base));
+    if (typeof host.persistRosterOnDay === "function") host.persistRosterOnDay(rec);
+    var row = rec.rows && rec.rows[g.empId];
+    if (!row) {
+      return Promise.reject(new Error(g.name + " is not on Daily Manpower for " + g.date + ". Add them to that day first, then accept."));
+    }
+    rec.rows[g.empId] = Object.assign({}, row, set);
+    return Promise.resolve(host.dailySave(rec, "phone time clock — HR accepted " + g.name + " (" + names.map(function (f) { return (f === "in" ? "time in " : "time out ") + set[f]; }).join(", ") + ")"))
+      .then(function () { return true; });
+  }
+
+  function accept(host, key) {
+    var f = findGroup(host, key);
+    if (!f.g || f.g.status !== "New") return Promise.resolve(false);
+    var g = f.g;
+    var plan = g.plan;
+    var ids = g.waiting.map(function (p) { return p.id; });
+    return writeDaily(host, f.S, g, plan.set).then(function (wrote) {
+      return api({
+        action: "decide",
+        ids: ids,
+        status: "Accepted",
+        applied: { date: g.date, empId: g.empId, set: plan.set, kept: plan.kept, wroteDaily: wrote },
+      });
+    }).then(function (j) {
+      mergeRows(f.tc, j.rows || []);
+      var bits = Object.keys(plan.set).map(function (k) { return (k === "in" ? "time in " : "time out ") + plan.set[k]; });
+      toast(host, g.name + ": accepted" + (bits.length ? " — Daily Manpower now has " + bits.join(" and ") : " — Daily Manpower already had these times"), "ok");
+      rerender(host);
+      return true;
+    }).catch(function (err) {
+      toast(host, err.message, "err");
+      return false;
+    });
+  }
+
+  function decideOnly(host, key, status) {
+    var f = findGroup(host, key);
+    if (!f.g) return Promise.resolve(false);
+    var from = status === "New" ? "Rejected" : "New";
+    var ids = f.g.punches.filter(function (p) { return p.status === from; }).map(function (p) { return p.id; });
+    if (!ids.length) return Promise.resolve(false);
+    return api({ action: "decide", ids: ids, status: status }).then(function (j) {
+      mergeRows(f.tc, j.rows || []);
+      toast(host, f.g.name + ": " + (status === "Rejected" ? "rejected — nothing goes to Daily Manpower" : "back to waiting"), "ok");
+      rerender(host);
+      return true;
+    }).catch(function (err) {
+      toast(host, err.message, "err");
+      return false;
+    });
+  }
+
+  function mergeRows(tc, rows) {
+    var by = {};
+    rows.forEach(function (r) { by[r.id] = r; });
+    tc.rows = tc.rows.map(function (r) { return by[r.id] ? Object.assign({}, r, by[r.id]) : r; });
+  }
+
+  function waitingCount(S) {
+    var tc = S.ui && S.ui.tc;
+    if (!tc || !tc.rows || tc.loadedFor !== tc.date) return 0;
+    return groupPunches(tc.rows).filter(function (g) { return g.status === "New"; }).length;
+  }
+
+  function ensureNav(host) {
+    var doc = host.document;
+    var nav = doc && doc.getElementById("nav");
+    if (!nav) return;
+    var S = bindStore(host);
+    var btn = nav.querySelector('[data-nav="' + VIEW + '"]');
+    if (!btn) {
+      btn = doc.createElement("button");
+      btn.type = "button";
+      btn.setAttribute("data-nav", VIEW);
+      var after = nav.querySelector('[data-nav="daily"]');
+      if (after && after.parentNode) after.parentNode.insertBefore(btn, after.nextSibling);
+      else nav.appendChild(btn);
+    }
+    var n = waitingCount(S);
+    btn.className = "nav-i" + (S.ui && S.ui.view === VIEW ? " on" : "");
+    btn.innerHTML = '<svg><use href="#i-clock"/></svg><span>Phone Time Clock</span>' + (n ? '<span class="cnt">' + n + "</span>" : "");
+  }
+
+  function bindClicks(host) {
+    if (host.__hrTimeClockClicks) return;
+    host.__hrTimeClockClicks = true;
+    var doc = host.document;
+    doc.addEventListener("click", function (ev) {
+      var t = ev.target && ev.target.closest ? ev.target.closest("[data-tc-copy],[data-tc-day],[data-tc-refresh],[data-tc-accept],[data-tc-reject],[data-tc-reopen]") : null;
+      if (!t) return;
+      var S = bindStore(host);
+      var tc = state(S);
+      if (t.hasAttribute("data-tc-copy")) {
+        var link = t.getAttribute("data-tc-copy");
+        var nav = host.navigator;
+        if (nav && nav.clipboard && nav.clipboard.writeText) {
+          nav.clipboard.writeText(link).then(function () { toast(host, "Link copied: " + link, "ok"); }, function () { toast(host, link, "ok"); });
+        } else toast(host, link, "ok");
+        return;
+      }
+      if (t.hasAttribute("data-tc-day")) {
+        var next = addDays(tc.date || todayManila(), Number(t.getAttribute("data-tc-day")) || 0);
+        if (next > todayManila()) return;
+        load(host, next);
+        return;
+      }
+      if (t.hasAttribute("data-tc-refresh")) { load(host, tc.date || todayManila()); return; }
+      if (t.disabled) return;
+      t.disabled = true;
+      var done = function () { t.disabled = false; };
+      if (t.hasAttribute("data-tc-accept")) accept(host, t.getAttribute("data-tc-accept")).then(done, done);
+      else if (t.hasAttribute("data-tc-reject")) decideOnly(host, t.getAttribute("data-tc-reject"), "Rejected").then(done, done);
+      else if (t.hasAttribute("data-tc-reopen")) decideOnly(host, t.getAttribute("data-tc-reopen"), "New").then(done, done);
+    });
+    doc.addEventListener("change", function (ev) {
+      var t = ev.target;
+      if (!t || !t.hasAttribute) return;
+      var S = bindStore(host);
+      var tc = state(S);
+      if (t.hasAttribute("data-tc-date")) {
+        var d = str(t.value).slice(0, 10);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(d)) load(host, d);
+      } else if (t.hasAttribute("data-tc-site")) {
+        tc.site = t.value;
+        rerender(host);
+      } else if (t.hasAttribute("data-tc-show")) {
+        tc.show = t.value;
+        rerender(host);
+      } else if (t.hasAttribute("data-tc-choice")) {
+        var key = t.getAttribute("data-tc-choice");
+        tc.choice[key] = Object.assign({}, tc.choice[key] || {});
+        tc.choice[key][t.getAttribute("data-tc-field")] = t.value;
+        rerender(host);
+      }
+    });
+  }
+
+  function attach(host) {
+    host = host || (typeof window !== "undefined" ? window : null);
+    if (!host || host.__hrTimeClockAttached) return apiObj;
+
+    if (typeof host.renderNav === "function" && !host.renderNav._hrTimeClock) {
+      var origNav = host.renderNav;
+      host.renderNav = function () {
+        var out = origNav.apply(this, arguments);
+        try { ensureNav(host); } catch (e) { /* nav still drawn */ }
+        return out;
+      };
+      host.renderNav._hrTimeClock = true;
+    }
+    if (typeof host.go === "function" && !host.go._hrTimeClock) {
+      var origGo = host.go;
+      host.go = function (view) {
+        if (view === VIEW) {
+          var S = bindStore(host);
+          S.ui = S.ui || {};
+          S.ui.view = VIEW;
+          var tc = state(S);
+          if (typeof host.scrollTo === "function") host.scrollTo(0, 0);
+          load(host, tc.date || todayManila());
+          return;
+        }
+        return origGo.apply(this, arguments);
+      };
+      host.go._hrTimeClock = true;
+    }
+    if (typeof host.render === "function" && !host.render._hrTimeClock) {
+      var origRender = host.render;
+      host.render = function () {
+        var S = bindStore(host);
+        if (S.ui && S.ui.view === VIEW) {
+          if (typeof host.renderNav === "function") host.renderNav();
+          if (typeof host.setCrumb === "function") host.setCrumb("Phone Time Clock", "Payroll");
+          var view = host.document.getElementById("view");
+          if (view) {
+            try { view.innerHTML = viewHtml(host, S); }
+            catch (err) { view.innerHTML = '<div class="card"><div class="card-b">The time clock screen did not draw: ' + esc(err && err.message) + "</div></div>"; }
+          }
+          if (typeof host.wire === "function") { try { host.wire(); } catch (e) { /* this screen wires itself */ } }
+          return;
+        }
+        return origRender.apply(this, arguments);
+      };
+      host.render._hrTimeClock = true;
+    }
+    bindClicks(host);
+    try { ensureNav(host); } catch (e) { /* drawn on the next renderNav */ }
+    host.__hrTimeClockAttached = true;
+    apiObj.attached = true;
+    return apiObj;
+  }
+
+  var apiObj = {
+    attached: false,
+    attach: attach,
+    DEFAULT_RADIUS_M: DEFAULT_RADIUS_M,
+    clockMinutes: clockMinutes,
+    clockOf: clockOf,
+    dayOf: dayOf,
+    flagsFor: flagsFor,
+    groupPunches: groupPunches,
+    mapUrl: mapUrl,
+    metersBetween: metersBetween,
+    parsePin: parsePin,
+    pinError: pinError,
+    pinText: pinText,
+    planAccept: planAccept,
+    sameClock: sameClock,
+    todayManila: todayManila,
+    viewHtml: viewHtml,
+  };
+  return apiObj;
+});
