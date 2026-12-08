@@ -544,6 +544,7 @@ td.num .pay-break-btn{display:inline-flex;align-items:center;justify-content:fle
 <script src="/hr-ot-sync.js"></script>
 <script src="/hr-ot-filing.js"></script>
 <script src="/hr-bot-approve.js"></script>
+<script src="/hr-contract-files.js"></script>
 <script>
 "use strict";
 
@@ -1018,6 +1019,7 @@ const S = {
   otplans:{},                       // afternoon overtime plans
   otreps:{},                        // morning overtime reports
   discipline:{},                    // implemented actions: reprimand, suspension, termination
+  empcontracts:{},                  // uploaded employment and salary-increase contracts
   filed:{},                         // forms issued on paper before the portal, read back off Drive
   compliance:{},                    // statutory filings recorded, keyed obligation|period
   forms:{},                         // controlled-form master list (ISO 9001 cl. 7.5)
@@ -1201,7 +1203,8 @@ const clone = typeof structuredClone==="function"
 const COLLS = ["employees","nte","writeups","tasks","templates","periods",
                "memos","resources","onboarding","series","docreg","applicants","exams","roles",
                "advances","leaves","projects","incidents","genfiles","decisions","daily",
-               "payruns","rfds","otreqs","otplans","otreps","discipline","reminders","filed","compliance","forms"];
+               "payruns","rfds","otreqs","otplans","otreps","discipline","reminders","filed","compliance","forms",
+               "empcontracts"];
 
 /* lsSave stringifies every collection, so calling it once per write turned a
    300-record seed into 300 full serialisations of a growing megabyte. */
@@ -2278,7 +2281,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-12-08j";
+const BUILD = "2026-12-08k";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -4509,7 +4512,14 @@ function defaultContractTpl(e){
 
 /* ============ contract state ============ */
 function contractState(e){
-  const onFile = ((e.docs||{}).contract||{}).s === "on" || (e.contracts||[]).length>0;
+  /* An uploaded employment contract is a signed contract on file. A salary
+     increase is not — that list is separate. */
+  let uploaded=false;
+  try{
+    if(typeof window!=="undefined" && window.hrContractFiles && typeof S!=="undefined" && S && S.empcontracts && e && e.id)
+      uploaded=window.hrContractFiles.listRows(S.empcontracts,{empId:e.id, kind:"employment", removed:false}).length>0;
+  }catch(err){ uploaded=false; }
+  const onFile = ((e.docs||{}).contract||{}).s === "on" || (e.contracts||[]).length>0 || uploaded;
   const term = statusIsProjectBased(e.status) || ["Fixed-term","Consultant","Probationary"].indexOf(e.status)>=0;
   if(e.status==="Separated") return {k:"sep",label:"Separated",sev:"mut",days:null,note:e.separatedOn?("since "+e.separatedOn):""};
   if(!e.status){
@@ -13700,13 +13710,17 @@ function viewEmployees(){
    + '</div></div>';
 
   const ob=obProgress(e);
-  const TABS=[["info","Personal & Employment"],["docs","201 Checklist ("+c.have+"/"+c.need+")"],
+  const upN=contractActiveCount(e.id);
+  const TABS=[["info","Personal & Employment"],
+    ["contracts","Contracts"+(upN?" ("+upN+")":"")],
+    ["docs","201 Checklist ("+c.have+"/"+c.need+")"],
     ["onboard","Onboarding ("+ob.done+"/"+ob.need+")"],
     ["disc","Discipline ("+(empNTEs(e.id).length+empWU(e.id).length+empDA(e.id).length)+")"],["pay","Pay & Attendance"]];
   h+='<div class="tabs">'+TABS.map(([k,n])=>'<button class="tab'+(S.ui.tab===k?" on":"")+'" data-tab="'+k+'"'+(k==="docs"?' id="emp-docs-tab"':"")+'>'+esc(n)+'</button>').join("")+'</div>';
   h+='<div class="card-b">';
 
   if(S.ui.tab==="info") h+=empInfo(e,cs);
+  else if(S.ui.tab==="contracts") h+=contractFilePanel(e.id, {fixed:true});
   else if(S.ui.tab==="docs") h+=empDocs(e,c);
   else if(S.ui.tab==="onboard") h+=empOnboard(e);
   else if(S.ui.tab==="disc") h+=empDisc(e);
@@ -13933,6 +13947,7 @@ function empInfo(e,cs){
    + fld("Previous contract no.","priorContractNo",e.priorContractNo,"mono")
    + '</div>'
    + contractHistory(e)
+   + contractUploadsNote(e)
    + trainingBlock(e)
    + recruitmentBlock(e);
   if(e.status==="Separated" || e.separationReason || e.separationAudit){
@@ -15574,17 +15589,226 @@ function contractNoFor(e){
     .sort((a,b)=>(b.date||"").localeCompare(a.date||""))[0];
   return d?d.no:"";
 }
+/* Uploaded scans (2026-12-08k). Separate from the term read off Drive: the
+   file is private, and the row records who uploaded it and when. */
+function contractFilesApi(){
+  return (typeof window!=="undefined" && window.hrContractFiles) ? window.hrContractFiles : null;
+}
+function contractStamp(iso){
+  if(!iso) return "";
+  const d=new Date(iso);
+  if(isNaN(d.getTime())) return String(iso);
+  try{
+    return d.toLocaleString("en-PH",{timeZone:"Asia/Manila",year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+  }catch(err){ return String(iso); }
+}
+function contractActiveCount(empId){
+  const api=contractFilesApi();
+  if(!api || !S.empcontracts) return 0;
+  return api.listRows(S.empcontracts,{empId:empId, removed:false}).length;
+}
+function contractUploadsNote(e){
+  const n=contractActiveCount(e&&e.id);
+  return '<div class="row" style="margin:8px 0"><button class="btn sm" type="button" data-tab="contracts">Uploaded contracts'+(n?" ("+n+")":"")+'</button>'
+    + '<span class="hint">Employment contracts and salary increase contracts, with the scan or PDF</span></div>';
+}
+function contractFileHref(path, download){
+  const api=contractFilesApi();
+  return api ? api.fileHref(path, download) : "";
+}
+async function contractCall(body){
+  const res=await fetch("/.netlify/functions/contracts",{
+    method:"POST", credentials:"include",
+    headers:{"content-type":"application/json", accept:"application/json"},
+    body:JSON.stringify(body||{}),
+  });
+  let json={};
+  try{ json=await res.json(); }catch(err){ json={}; }
+  if(!res.ok) throw new Error((json&&json.error)||"The contract could not be saved.");
+  return json;
+}
+function contractFileSection(kind, empId, fixed){
+  const api=contractFilesApi();
+  if(!api) return "";
+  const title=api.sectionTitle(kind);
+  const rows=api.listRows(S.empcontracts||{},{kind:kind, empId:empId||"", removed:false});
+  const gone=api.listRows(S.empcontracts||{},{kind:kind, empId:empId||"", removed:true});
+  let h='<div class="sect-h"><h2>'+esc(title)+'</h2><span class="rule"></span><span class="pill mut">'+rows.length+'</span></div>';
+  h+='<div class="card" data-cf-section="'+esc(kind)+'" style="margin-bottom:14px">';
+  if(!rows.length){
+    h+='<div class="empty">'+(kind==="increase"
+      ? "No salary increase contract has been uploaded yet."
+      : "No employment contract has been uploaded yet.")+'</div>';
+  }else{
+    h+='<div class="tw"><table><thead><tr>'
+      +(fixed?"":"<th>Employee</th>")
+      +'<th>File</th><th>Effective</th><th>End</th><th>New rate</th><th>Uploaded</th><th></th>'
+      +'</tr></thead><tbody>';
+    rows.forEach(row=>{
+      const person=S.employees[row.empId];
+      const href=contractFileHref(row.path, false);
+      const dl=contractFileHref(row.path, true);
+      const rate=row.rate!=null && row.rate!=="" ? peso(row.rate)+(row.rateType?" "+row.rateType:"") : "—";
+      h+='<tr>'
+        +(fixed?"":'<td class="nm">'+esc(person?flipName(person.name):(row.empId||"—"))+'</td>')
+        +'<td class="nm">'+esc(row.title||"Contract")+'</td>'
+        +'<td class="mono">'+esc(row.effective||"—")+'</td>'
+        +'<td class="mono">'+esc(row.end||"—")+'</td>'
+        +'<td class="num">'+esc(rate)+'</td>'
+        +'<td>Uploaded by '+esc(row.uploadedBy||"HR")
+        +'<div class="lbl" style="text-transform:none;letter-spacing:0;font-family:var(--f-ui);font-size:11px">'+esc(contractStamp(row.uploadedAt))+'</div></td>'
+        +'<td><div class="row">'
+        +(href?'<a class="btn sm" href="'+esc(href)+'" target="_blank" rel="noopener noreferrer">View</a>':"")
+        +(dl?'<a class="btn sm" href="'+esc(dl)+'" target="_blank" rel="noopener noreferrer">Download</a>':"")
+        +'<button class="btn sm danger" type="button" data-cf-remove="'+esc(row.id)+'">Remove</button>'
+        +'</div></td></tr>';
+    });
+    h+='</tbody></table></div>';
+  }
+  if(gone.length){
+    h+='<div class="card-b"><div class="lbl">Removed uploads</div>'
+      +'<div class="tw"><table><thead><tr>'+(fixed?"":"<th>Employee</th>")
+      +'<th>File</th><th>Uploaded</th><th>Removed</th></tr></thead><tbody>';
+    gone.forEach(row=>{
+      const person=S.employees[row.empId];
+      h+='<tr>'+(fixed?"":'<td>'+esc(person?flipName(person.name):"—")+'</td>')
+        +'<td>'+esc(row.title||"Contract")+'</td>'
+        +'<td>'+esc((row.uploadedBy||"HR")+" · "+contractStamp(row.uploadedAt))+'</td>'
+        +'<td>'+esc((row.removedBy||"HR")+" · "+contractStamp(row.removedAt))+'</td></tr>';
+    });
+    h+='</tbody></table></div></div>';
+  }
+  h+='</div>';
+  return h;
+}
+function contractFilePanel(empId, opts){
+  opts=opts||{};
+  const api=contractFilesApi();
+  if(!api) return '<div class="note">Reload the page. Contract upload did not load.</div>';
+  const fixed=!!opts.fixed;
+  const filter=fixed ? (empId||"") : (S.ui.cfEmp||"");
+  const emp=filter && S.employees ? S.employees[filter] : null;
+  let h='';
+  if(fixed){
+    h+='<div class="row" style="margin-bottom:10px"><button class="btn sm" type="button" data-cf-page="'+esc(empId)+'">Open on the Contracts page</button></div>';
+  }
+  h+='<div class="card" style="margin-bottom:14px"><div class="card-h"><h3>Upload a contract</h3></div><div class="card-b">';
+  h+='<form id="cf-upload" class="stack">';
+  if(fixed){
+    h+='<input type="hidden" id="cf-emp" value="'+esc(empId)+'">';
+    h+='<div class="lbl">For '+esc(emp?flipName(emp.name):"this employee")+'</div>';
+  }else{
+    h+='<div class="f"><label>Employee</label>'+empPicker("cf-emp", filter)+'</div>';
+    h+='<div class="row"><button class="btn sm" type="button" id="cf-show">Show this employee</button>'
+      +'<button class="btn sm" type="button" id="cf-all">Show everyone</button></div>';
+  }
+  h+='<div class="f"><label>Type</label><div class="row" style="gap:16px;margin-top:6px">'
+    +'<label style="font-size:13px"><input type="radio" name="cf-kind" value="employment" checked> Employment Contract</label>'
+    +'<label style="font-size:13px"><input type="radio" name="cf-kind" value="increase"> Salary Increase Contract</label>'
+    +'</div></div>';
+  h+='<div class="grid2">'
+    +'<div class="f"><label for="cf-effective">Effective date</label><input id="cf-effective" type="date" required></div>'
+    +'<div class="f"><label for="cf-end">End date</label><input id="cf-end" type="date">'
+    +'<span class="hint">For a fixed term. Leave blank when the contract has no end.</span></div>'
+    +'</div>';
+  h+='<div class="grid2">'
+    +'<div class="f"><label for="cf-rate">New rate</label><input id="cf-rate" type="number" min="0" step="0.01" placeholder="For a salary increase">'
+    +'<span class="hint">The new rate on a salary increase. Leave blank when this paper does not state one.</span></div>'
+    +'<div class="f"><label for="cf-rate-type">Rate basis</label><select id="cf-rate-type">'
+    +'<option value="">—</option><option value="Daily">Daily</option><option value="Monthly">Monthly</option></select></div>'
+    +'</div>';
+  h+='<div class="f"><label for="cf-file">File</label>'
+    +'<input id="cf-file" type="file" accept="'+esc(api.ACCEPT)+'" required>'
+    +'<span class="hint">PDF or a photo (JPG, PNG, WEBP, GIF, HEIC), up to 20 MB. Stored privately. Only HR and admin can open it.</span></div>';
+  h+='<div class="row"><button class="btn pri" type="submit" id="cf-go">Upload</button></div>';
+  h+='</form></div></div>';
+  h+=contractFileSection("employment", filter, fixed);
+  h+=contractFileSection("increase", filter, fixed);
+  return h;
+}
+async function submitContractUpload(){
+  const api=contractFilesApi();
+  if(!api){ toast("Reload the page. Contract upload did not load.","err"); return; }
+  const fileEl=$("#cf-file");
+  const file=fileEl && fileEl.files && fileEl.files[0];
+  const kindEl=document.querySelector('input[name="cf-kind"]:checked');
+  const raw={
+    empId:($("#cf-emp")&&$("#cf-emp").value)||"",
+    kind:kindEl?kindEl.value:"",
+    effective:($("#cf-effective")&&$("#cf-effective").value)||"",
+    end:($("#cf-end")&&$("#cf-end").value)||"",
+    rate:($("#cf-rate")&&$("#cf-rate").value)||"",
+    rateType:($("#cf-rate-type")&&$("#cf-rate-type").value)||"",
+    title:file?file.name:"",
+    mime:file?(file.type||""):"",
+    size:file?file.size:0,
+  };
+  if(!raw.empId || (S.employees && !S.employees[raw.empId])){
+    toast("Choose the employee this contract belongs to.","err"); return;
+  }
+  const check=api.validateMeta(raw);
+  if(!check.ok){ toast(check.error,"err"); return; }
+  if(!file){ toast("Choose the PDF or photo to upload.","err"); return; }
+  const btn=$("#cf-go");
+  if(btn){ btn.disabled=true; btn.textContent="Uploading…"; }
+  try{
+    const prepared=await contractCall(Object.assign({op:"prepare"}, check.doc));
+    const putRes=await fetch(prepared.uploadUrl,{
+      method:"PUT", credentials:"omit",
+      headers:{"content-type":check.doc.mime, "x-upsert":"true"},
+      body:file,
+    });
+    if(!putRes.ok) throw new Error("The file could not be stored.");
+    const saved=await contractCall(Object.assign({op:"commit", id:prepared.id, path:prepared.path}, check.doc));
+    const row=saved && saved.doc;
+    if(!row || !row.id) throw new Error("The upload was not recorded.");
+    if(!S.empcontracts) S.empcontracts={};
+    S.empcontracts[row.id]=row;
+    toast("Contract uploaded.","ok");
+    render();
+  }catch(err){
+    toast((err&&err.message)||"The file could not be stored.","err");
+    if(btn){ btn.disabled=false; btn.textContent="Upload"; }
+  }
+}
+async function removeContractUpload(id){
+  const row=S.empcontracts && S.empcontracts[id];
+  if(!row || row.removed) return;
+  const api=contractFilesApi();
+  const label=api ? api.kindLabel(row.kind) : "contract";
+  const emp=S.employees && S.employees[row.empId];
+  const who=emp ? flipName(emp.name) : "this employee";
+  const ok=await askConfirm(
+    "Remove this "+label+" from "+who+"'s file?\n\nThe file comes off the list. Who uploaded it, and when, stays on the log.",
+    {title:"Remove this upload?", yes:"Remove"}
+  );
+  if(!ok) return;
+  try{
+    const saved=await contractCall({op:"remove", id:id});
+    const next=saved && saved.doc;
+    if(next && next.id) S.empcontracts[next.id]=next;
+    toast("Removed. The log still shows who uploaded it.","ok");
+    render();
+  }catch(err){
+    toast((err&&err.message)||"The upload could not be removed.","err");
+  }
+}
 function viewContracts(){
   const mode=S.ui.cmode||"board";
   setCrumb("Contracts", mode==="board"?"Expiry and renewal status per employee":"Generate from template");
   let h='<div class="row" style="margin-bottom:14px"><div class="seg">'
    + '<button class="'+(mode==="board"?"on":"")+'" data-cmode="board">Contract dashboard</button>'
+   + '<button class="'+(mode==="files"?"on":"")+'" data-cmode="files">Uploaded</button>'
    + '<button class="'+(mode==="gen"?"on":"")+'" data-cmode="gen">Generate</button>'
    + '<button class="'+(mode==="tpl"?"on":"")+'" data-cmode="tpl">Templates</button></div>'
    + '<button class="btn" id="scan-contracts"><svg><use href="#i-link"/></svg> Read contracts from Drive</button>'
    + (S.settings.contractScan&&S.settings.contractScan.on?'<span class="lbl">last read '+esc(S.settings.contractScan.on)+' · '
        +(S.settings.contractScan.files||0)+' files</span>':"")
    + '</div>';
+  if(mode==="files"){
+    setCrumb("Contracts", "Uploaded employment contracts and salary increase contracts");
+    return h+contractFilePanel("", {fixed:false});
+  }
   if(mode==="gen") return h+contractGen();
   if(mode==="tpl") return h+templateManager("contract");
 
@@ -15642,6 +15866,7 @@ function viewContracts(){
     h+='</tbody></table></div></div>';
   });
   if(!emps.length) h+='<div class="card"><div class="empty">No active employees on file.</div></div>';
+  h+='<div class="note">Signed scans are uploaded under <b>Uploaded</b>, in two lists: Contracts, and Salary Increase Contracts. This dashboard still follows the term on the 201 file.</div>';
   h+='<div class="note">Probation end dates are computed as six months from the date hired. A probationary employee allowed to work past that date is a regular employee by operation of law — which is why lapsed probations sit in the critical band rather than the advisory one.</div>';
   return h;
 }
@@ -27677,6 +27902,8 @@ const DOC_ACTIONS = {
     $("#hp-print").onclick=()=>printDoc((emp.empNo||"")+"-RECRUITMENT", pack.body);
     $("#hp-html").onclick=()=>saveFile((emp.empNo||"rec")+"-recruitment.html", pack.html);
   },
+  "data-cf-remove": el=>removeContractUpload(el.dataset.cfRemove),
+  "data-cf-page": el=>{ S.ui.cmode="files"; S.ui.cfEmp=el.dataset.cfPage||""; go("contracts"); },
   "data-ct-add":  el=>contractEditor(el.dataset.ctAdd,null),
   "data-ct-edit": el=>{ const [id,i]=el.dataset.ctEdit.split("|"); contractEditor(id,+i); },
   "data-ct-del":  el=>{ const [id,i]=el.dataset.ctDel.split("|"); contractEditor(id,+i); },
@@ -28408,6 +28635,16 @@ function wire(){
   const te=$("#tr-enroll"); if(te) te.onclick=()=>enrolEditor("");
   const cpd=$("#cp-days"); if(cpd) cpd.onclick=compEditor;
   on("[data-cmode]","click",e=>{ S.ui.cmode=e.currentTarget.dataset.cmode; render(); });
+  const cfForm=$("#cf-upload", v);
+  if(cfForm) cfForm.addEventListener("submit", function(ev){ ev.preventDefault(); submitContractUpload(); });
+  const cfShow=$("#cf-show", v);
+  if(cfShow) cfShow.onclick=function(){
+    const box=$("#cf-emp");
+    S.ui.cfEmp=(box&&box.value)||"";
+    render();
+  };
+  const cfAll=$("#cf-all", v);
+  if(cfAll) cfAll.onclick=function(){ S.ui.cfEmp=""; render(); };
   on("[data-rmode]","click",e=>{ S.ui.rmode=e.currentTarget.dataset.rmode; render(); });
   on("[data-omode]","click",e=>{ S.ui.omode=e.currentTarget.dataset.omode; render(); });
   on("[data-ntef]","click",e=>{ S.ui.nteFilter=e.currentTarget.dataset.ntef; render(); });

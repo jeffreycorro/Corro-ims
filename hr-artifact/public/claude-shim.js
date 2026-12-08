@@ -1051,6 +1051,7 @@
     loadCompanion("/hr-ask-attach.js", "data-hr-ask-attach");
     loadCompanion("/hr-ca-numbers.js", "data-hr-ca-numbers");
     loadCompanion("/hr-discipline.js", "data-hr-discipline");
+    loadCompanion("/hr-contract-files.js", "data-hr-contract-files");
     /* after hr-approver.js: COE, notices, memos and contracts wait for Jeffrey */
     loadCompanion("/hr-doc-approval.js", "data-hr-doc-approval");
     /* QR codes: the Phone Time Clock poster (and the iPad signing panel, with hr-doc-sign.js) */
