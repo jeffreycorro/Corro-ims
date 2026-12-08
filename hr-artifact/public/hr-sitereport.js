@@ -1,6 +1,6 @@
 /**
  * Site Reports — HR's screen for the morning and afternoon site reports
- * (build 2026-12-08k).
+ * (build 2026-12-08l).
  *
  * Jeffrey, 8 Dec 2026: "how about filing of morning and afternoon report ...
  * QR also to make it easier for them where they can attach photos ... and hr

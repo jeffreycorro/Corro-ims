@@ -1,4 +1,4 @@
-/* Site report: lets /report open with no signal (build 2026-12-08k).
+/* Site report: lets /report open with no signal (build 2026-12-08l).
  *
  * The same rule as the time clock (public/clock-sw.js): scope /report only,
  * the page from the network when it answers within 5 seconds and kept for

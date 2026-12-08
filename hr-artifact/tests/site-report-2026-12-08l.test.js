@@ -1,6 +1,6 @@
 "use strict";
 
-/* 2026-12-08k — morning and afternoon site reports.
+/* 2026-12-08l — morning and afternoon site reports.
    Jeffrey, 8 Dec 2026: "how about filing of morning and afternoon report ...
    QR also to make it easier for them where they can attach photos ... and hr
    collates and makes the final reports". His choices: the manpower list and
@@ -26,7 +26,7 @@ const swSrc = fs.readFileSync(path.join(ROOT, "public/report-sw.js"), "utf8");
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "public/report.webmanifest"), "utf8"));
 const shim = fs.readFileSync(path.join(ROOT, "public/claude-shim.js"), "utf8");
 const toml = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
-const sql = fs.readFileSync(path.join(ROOT, "supabase/migrations/20261208000004_hr_site_reports.sql"), "utf8");
+const sql = fs.readFileSync(path.join(ROOT, "supabase/migrations/20261208000005_hr_site_reports.sql"), "utf8");
 
 const SECRET = "test-secret";
 const NOW = new Date("2026-12-08T00:40:00.000Z"); /* 8:40 AM Manila */
@@ -95,7 +95,7 @@ function reportBody(extra) {
   }, extra || {});
 }
 
-describe("2026-12-08k the phone's lists", () => {
+describe("2026-12-08l the phone's lists", () => {
   it("start: every open site (the office too) and the names, with opaque ids only", async () => {
     const out = await run(handler(store()), { action: "start" });
     assert.equal(out.status, 200);
@@ -134,7 +134,7 @@ describe("2026-12-08k the phone's lists", () => {
   });
 });
 
-describe("2026-12-08k filing a report", () => {
+describe("2026-12-08l filing a report", () => {
   it("saves the report, the photos and who is here; the receipt says so", async () => {
     const s = store();
     const out = await run(handler(s), reportBody());
@@ -262,7 +262,7 @@ describe("2026-12-08k filing a report", () => {
   });
 });
 
-describe("2026-12-08k HR collates", () => {
+describe("2026-12-08l HR collates", () => {
   const am = { id: "sr_" + "a".repeat(32), work_date: "2026-12-08", part: "am", site: "Tawason Yard 2", filer_name: "Dela Cruz, Juan", status: "New",
     counted_at: "2026-12-08T00:40:00.000Z", submitted_at: "2026-12-08T00:40:00.000Z", work_done: "Formworks", photo_paths: ["2026-12-08/a-1.jpg"], site_m: 40, site_radius_m: 300,
     people: [{ empId: "e1253", name: "Dela Cruz, Juan", present: true }, { empId: "e1255", name: "Santos, Pedro", present: false }, { empId: "e1254", name: "Reyes, Ana", present: true }, { empId: "e1256", name: "Lim, Rosa", present: true }] };
@@ -430,7 +430,7 @@ describe("2026-12-08k HR collates", () => {
   });
 });
 
-describe("2026-12-08k the phone page", () => {
+describe("2026-12-08l the phone page", () => {
   const src = page.split("<script>")[1].split("</script>")[0];
 
   it("its script parses and talks to the site-report function without cookies", () => {
@@ -505,7 +505,7 @@ describe("2026-12-08k the phone page", () => {
   });
 });
 
-describe("2026-12-08k wiring", () => {
+describe("2026-12-08l wiring", () => {
   it("route, function, migration and the companion", () => {
     assert.match(toml, /from = "\/report"\n  to = "\/report\.html"/);
     assert.match(toml, /\[functions\.site-report\]\n  timeout = 26/);
@@ -519,7 +519,7 @@ describe("2026-12-08k wiring", () => {
     assert.doesNotMatch(sql, /\b(drop|delete|truncate|update)\b/i);
   });
 
-  it("is build 2026-12-08k", () => {
-    assert.match(html, /const BUILD = "2026-12-08k"/);
+  it("is build 2026-12-08l", () => {
+    assert.match(html, /const BUILD = "2026-12-08l"/);
   });
 });

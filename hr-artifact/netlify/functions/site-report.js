@@ -2,7 +2,7 @@
 
 /**
  * POST /.netlify/functions/site-report — morning and afternoon site reports
- * (build 2026-12-08k; see netlify/lib/site-report.js for Jeffrey's choices).
+ * (build 2026-12-08l; see netlify/lib/site-report.js for Jeffrey's choices).
  *
  * The person filing (no login, corcondev-hr.netlify.app/report):
  *   start   {}                     → {now, today, sites:[name], people:[{id, name}]}
@@ -15,7 +15,7 @@
  *   decide  {ids, status, note, applied} → {rows}
  *
  * Reports live in public.hr_site_reports
- * (supabase/migrations/20261208000004_hr_site_reports.sql), photos in the
+ * (supabase/migrations/20261208000005_hr_site_reports.sql), photos in the
  * private Storage bucket hr-site-reports, both written only here with the
  * service role. Nothing here touches Daily Manpower: HR's Accept in the
  * portal does that (public/hr-sitereport.js).

@@ -1,4 +1,4 @@
--- CorConDev HR — morning and afternoon site reports (build 2026-12-08k).
+-- CorConDev HR — morning and afternoon site reports (build 2026-12-08l).
 -- Run this in the Supabase SQL editor for the HR project
 -- (kfflyzprxcidmsdjhuej, "Corcondev Portal" in the dashboard). A deploy does
 -- not run it. It adds one table and one private Storage bucket; nothing
