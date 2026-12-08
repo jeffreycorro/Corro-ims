@@ -659,7 +659,7 @@
   }
   /* What Accept will save, worked out before anything is written. */
   function otPlanForAccept(host, S, g, now) {
-    var out = { plans: [], reports: [], syncDates: [] };
+    var out = { plans: [], reports: [], syncDates: [], notes: [] };
     var hr = whoIs(host);
     var nowIso = (now || new Date()).toISOString();
     var plans = S.otplans || {};
@@ -670,13 +670,23 @@
     }
     if (am && am.status === "New" && am.ot && am.ot.kind === "confirm" && (am.ot.rows || []).length && !reps["otr_" + am.id]) {
       var ids = am.ot.planIds || [];
-      var plan = null;
-      for (var i = 0; i < ids.length && !plan; i++) if (plans[ids[i]]) plan = Object.assign({ id: ids[i] }, plans[ids[i]]);
-      if (ids.length && !plan) {
-        return { error: g.site + ": the morning report confirms the overtime plan of " + longDate(am.ot.otDate) + ", which is not in the portal yet. Accept that afternoon's site report first (Site Reports, " + am.ot.otDate + "), then accept this one." };
+      /* 08q: one Morning OT Report per plan. A second one with other times
+         is a second clock span to the OT sync: double pay. */
+      var already = Object.keys(reps).filter(function (k) {
+        var rep = reps[k];
+        return k !== "otr_" + am.id && rep && rep.planId && ids.indexOf(rep.planId) >= 0;
+      });
+      if (already.length) {
+        out.notes = ["Overtime not added: the portal already has Morning OT Report " + already.join(", ") + " for that plan. Compare it with this site report on the OT forms"];
+      } else {
+        var plan = null;
+        for (var i = 0; i < ids.length && !plan; i++) if (plans[ids[i]]) plan = Object.assign({ id: ids[i] }, plans[ids[i]]);
+        if (ids.length && !plan) {
+          return { error: g.site + ": the morning report confirms the overtime plan of " + longDate(am.ot.otDate) + ", which is not in the portal yet. Accept that afternoon's site report first (Site Reports, " + am.ot.otDate + "), then accept this one." };
+        }
+        out.reports.push(reportDoc(S, g, am, plan, hr, nowIso));
+        out.syncDates.push(str(am.ot.otDate).slice(0, 10));
       }
-      out.reports.push(reportDoc(S, g, am, plan, hr, nowIso));
-      out.syncDates.push(str(am.ot.otDate).slice(0, 10));
     }
     var check = function (fnName, doc) {
       var fn = host[fnName];
@@ -709,7 +719,7 @@
     });
   }
   function saveOt(host, S, work) {
-    var done = { notes: [], applied: null };
+    var done = { notes: ((work && work.notes) || []).slice(), applied: null };
     if (!work || (!work.plans.length && !work.reports.length)) return Promise.resolve(done);
     if (typeof host.put !== "function") return Promise.reject(new Error("The portal's save is not loaded. Reload the portal and try again."));
     S.otplans = S.otplans || {};

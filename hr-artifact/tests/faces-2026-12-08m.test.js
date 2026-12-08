@@ -211,9 +211,9 @@ describe("2026-12-08m the 201 register draws the face", () => {
     assert.match(clockSrc, /the face saved on 201 Photos comes first/);
   });
 
-  it("the companion loads after Site Reports, and this is build 2026-12-08p", () => {
+  it("the companion loads after Site Reports, and this is build 2026-12-08q", () => {
     assert.match(shim, /loadCompanion\("\/hr-201-faces\.js", "data-hr-201-faces"\)/);
     assert.ok(shim.indexOf("/hr-201-faces.js") > shim.indexOf("/hr-sitereport.js"));
-    assert.match(html, /const BUILD = "2026-12-08p"/);
+    assert.match(html, /const BUILD = "2026-12-08q"/);
   });
 });
