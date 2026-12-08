@@ -1,8 +1,11 @@
 /**
  * Phone Time Clock — HR's review screen (2026-12-08e).
  *
- * Workers punch on corcondev-hr.netlify.app/clock: name, employee number,
- * selfie, GPS, and the server's time (netlify/functions/time-clock.js).
+ * Workers punch on corcondev-hr.netlify.app/clock: name, selfie, GPS, and the
+ * server's time (netlify/functions/time-clock.js). Since 2026-12-08i the
+ * employee number is not typed: it comes from the 201 file (Jeffrey, 8 Dec
+ * 2026: "make employee number be automatic"), so the selfie beside the 201
+ * photo is how HR knows the right person punched.
  * This screen lists those punches by day and site with the photo, a map link
  * and flags. Jeffrey, 8 Dec 2026: nothing reaches Daily Manpower or payroll
  * until HR accepts; Accept fills only an empty time in / time out cell, and
@@ -173,7 +176,7 @@
     });
   }
 
-  /* ctx: {pin:{lat,lng,radius}|null, site, dm:{exists,onDay,in,out,s}, today} */
+  /* ctx: {pin:{lat,lng,radius}|null, site, dm:{exists,onDay,in,out,s}, today, emp, photo201} */
   function flagsFor(g, ctx) {
     var c = ctx || {};
     var out = [];
@@ -202,7 +205,7 @@
     if ((g.outs || []).length && !(g.ins || []).length) out.push({ k: "out_without_in", level: "bad", text: "Time out without a time in" });
     if ((g.ins || []).length && !(g.outs || []).length && c.today && g.date < c.today) out.push({ k: "no_out", level: "warn", text: "No time out that day" });
     if ((g.ins || []).length > 1 || (g.outs || []).length > 1) out.push({ k: "repeat", level: "info", text: "Punched more than once — first in and last out are used" });
-    if (live.some(function (p) { return p.no_check; })) out.push({ k: "no_check", level: "warn", text: "No employee no. on the 201 file — could not check it" });
+    if (c.emp && c.photo201 === false) out.push({ k: "no_201_photo", level: "warn", text: "No 201 photo to compare the selfie with" });
     var dm = c.dm || {};
     if (dm.exists && dm.onDay && dm.s && !WORKING.test(str(dm.s).trim())) {
       out.push({ k: "dm_status", level: "warn", text: "Daily Manpower says " + dm.s });
@@ -326,6 +329,7 @@
       pin: pj && okLatLng(num(pj.lat), num(pj.lng)) ? { lat: num(pj.lat), lng: num(pj.lng), radius: num(pj.radius) || DEFAULT_RADIUS_M } : null,
       dm: { exists: !!rec, onDay: !!raw, in: str(raw && raw.in), out: str(raw && raw.out), s: str(shown && shown.s) },
       today: today,
+      photo201: emp ? !!photo201Of(host, emp) : null,
     };
   }
 
@@ -395,12 +399,11 @@
     return o && /corcondev-hr/i.test(o) ? o + "/clock" : LIVE_CLOCK;
   }
 
-  /* The A4 poster for the site: scan, pick your name, number, selfie, tap. */
+  /* The A4 poster for the site: scan, pick your name, selfie, tap. */
   function posterHtml(link, qrSvg, site, head) {
     var steps = [
       ["Scan this code with your phone camera.", "I-scan kini gamit ang camera sa imong phone."],
       ["Pick your name.", "Pilia ang imong ngalan."],
-      ["Type your employee number.", "I-type ang imong employee number."],
       ["Take a picture of your face.", "Kuhai og litrato ang imong nawong."],
       ["Tap Time in or Time out.", "Pindota ang Time in o Time out."],
     ];
@@ -471,7 +474,8 @@
 
     var h = '<div class="card"><div class="card-h"><h3>Phone Time Clock</h3><div class="sp">'
       + '<span class="lbl">punches wait here until HR accepts them</span></div></div><div class="card-b stack">'
-      + '<div class="note">Workers open <b>' + esc(link) + '</b> on their phone, pick their name, type their employee number, take a selfie and tap Time in or Time out. '
+      + '<div class="note">Workers open <b>' + esc(link) + '</b> on their phone, pick their name, take a selfie and tap Time in or Time out. '
+      + 'The employee number fills itself from the 201 file, so <b>check each selfie against the 201 photo</b> before you Accept. '
       + 'The time is the server\'s, not the phone\'s. <b>Nothing here reaches Daily Manpower or payroll until you press Accept</b>, and Accept fills only an empty time in / time out.</div>'
       + '<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center">'
       + (qr ? '<div title="Workers can scan this off the screen" style="line-height:0">' + qr + "</div>" : "")

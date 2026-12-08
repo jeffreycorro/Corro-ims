@@ -384,8 +384,8 @@ describe("2026-12-08e 201 photo and the QR poster", () => {
 });
 
 describe("2026-12-08e wiring", () => {
-  it("is build 2026-12-08h and loads the time clock companion", () => {
-    assert.match(html, /const BUILD = "2026-12-08h"/);
+  it("is build 2026-12-08i and loads the time clock companion", () => {
+    assert.match(html, /const BUILD = "2026-12-08i"/);
     assert.match(shim, /loadCompanion\("\/hr-timeclock\.js", "data-hr-timeclock"\)/);
     assert.match(shim, /loadCompanion\("\/hr-qr\.js", "data-hr-qr"\)/);
   });

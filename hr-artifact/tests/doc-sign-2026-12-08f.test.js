@@ -321,8 +321,8 @@ describe("2026-12-08f approver records which document is drawing", () => {
 });
 
 describe("2026-12-08f page, site and database wiring", () => {
-  it("is build 2026-12-08h; pfSign prints the date it is given", () => {
-    assert.match(html, /const BUILD = "2026-12-08h"/);
+  it("is build 2026-12-08i; pfSign prints the date it is given", () => {
+    assert.match(html, /const BUILD = "2026-12-08i"/);
     assert.match(html, /typeof pfColumnDate==="function"/);
     assert.match(html, /Date: '\+\(c\.date\?'<u>'\+esc\(c\.date\)\+'<\/u>':'______________'\)/);
     assert.match(html, /html\.printing body\{background:#fff!important\}/);

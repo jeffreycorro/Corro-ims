@@ -42,11 +42,15 @@ function normNo(v) {
   return str(v).replace(/[^0-9]/g, "").replace(/^0+(?=\d)/, "");
 }
 
+/* Jeffrey, 8 Dec 2026: "make employee number be automatic" — the page no
+   longer asks for it; the number is taken from the 201 file, and HR checks
+   the selfie against the 201 photo before Accept. A number that IS sent (a
+   phone still showing the old page, or a punch it queued) is still checked. */
 function empNoCheck(onFile, typed) {
   const want = normNo(onFile);
   const got = normNo(typed);
+  if (!got) return { ok: true, unchecked: true };
   if (!want) return { ok: true, unchecked: true };
-  if (!got) return { ok: false, code: "no_emp_no", error: "Type your employee number." };
   if (got !== want) return { ok: false, code: "wrong_emp_no", error: "That employee number does not match the name you picked." };
   return { ok: true, unchecked: false };
 }
@@ -312,6 +316,7 @@ function receipt(row) {
     clock: manilaClock(new Date(row.punched_at)),
     date: str(row.work_date),
     name: str(row.emp_name),
+    empNo: str(row.emp_no),
   };
 }
 
