@@ -15,6 +15,9 @@
  * day Daily Manpower has not started, a person not on that day, and a
  * session that may not edit time in / time out.
  *
+ * The screen also shows the 201 photo beside each selfie, and prints the A4
+ * QR poster for the sites (one link, one QR for everyone; hr-qr.js).
+ *
  * Loaded by claude-shim.js. Does not rewrite the artifact.
  */
 (function (root, factory) {
@@ -33,6 +36,8 @@
   "use strict";
 
   var API = "/.netlify/functions/time-clock";
+  /* A printed poster must point at the live site, whatever screen printed it. */
+  var LIVE_CLOCK = "https://corcondev-hr.netlify.app/clock";
   var VIEW = "timeclock";
   var DEFAULT_RADIUS_M = 300;
   var WEAK_GPS_M = 100;
@@ -335,10 +340,100 @@
     var lat = num(p.lat), lng = num(p.lng);
     return '<div style="display:flex;gap:8px;align-items:flex-start">'
       + (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener" title="Open the picture"><img src="' + esc(url) + '" alt="" style="width:64px;height:85px;object-fit:cover;border-radius:6px;border:1px solid var(--line,#ddd)"></a>' : '<span class="lbl">no picture</span>')
-      + '<div><b style="font-size:15px">' + esc(clockOf(p.punched_at)) + "</b>"
+      + '<div style="white-space:nowrap"><b style="font-size:15px">' + esc(clockOf(p.punched_at)) + "</b>"
       + (p.status === "Accepted" ? ' <span class="pill ok">accepted</span>' : p.status === "Rejected" ? ' <span class="pill mut">rejected</span>' : "")
       + (okLatLng(lat, lng) ? '<br><a href="' + esc(mapUrl(lat, lng)) + '" target="_blank" rel="noopener">Map</a>' + (num(p.accuracy_m) != null ? ' <span class="lbl">±' + Math.round(num(p.accuracy_m)) + " m</span>" : "") : '<br><span class="lbl">no GPS</span>')
       + "</div></div>";
+  }
+
+  /* The 201 photo, for HR to compare with the selfie. In order: an image kept
+     on the 201 record, a file on the checklist's Photo row, then the Drive
+     link in photoLink (a Drive thumbnail shows only to a browser signed in to
+     Google with access; otherwise the link opens it). */
+  function driveId(url) {
+    var m = /drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=\w+&)?id=|thumbnail\?id=)([A-Za-z0-9_-]{10,})/.exec(str(url))
+      || /docs\.google\.com\/uc\?(?:export=\w+&)?id=([A-Za-z0-9_-]{10,})/.exec(str(url));
+    return m ? m[1] : "";
+  }
+  function photo201(emp, files) {
+    if (!emp) return null;
+    var inline = [emp.photo, emp.photoData].filter(function (v) { return /^data:image\//i.test(str(v)); })[0];
+    if (inline) return { src: inline, href: "" };
+    var list = (files || []).map(function (f) { return str(f && (f.url || f)); }).filter(Boolean);
+    if (emp.photoLink) list.push(str(emp.photoLink));
+    for (var i = 0; i < list.length; i++) {
+      var u = list[i];
+      if (/^\/\.netlify\/functions\/files\?path=/.test(u) && !/\.(pdf|heic|heif)(?:$|&)/i.test(decodeURIComponent(u))) return { src: u, href: u };
+      var id = driveId(u);
+      if (id) return { src: "https://drive.google.com/thumbnail?id=" + encodeURIComponent(id) + "&sz=w240", href: u };
+    }
+    return list.length && /^https?:\/\//i.test(list[0]) ? { src: "", href: list[0] } : null;
+  }
+  function photo201Of(host, emp) {
+    var files = [];
+    try {
+      var slot = emp && emp.docs && emp.docs.photo;
+      if (slot) {
+        files = typeof host.docFiles === "function" ? host.docFiles(slot)
+          : [slot.link].concat(Array.isArray(slot.links) ? slot.links : []).filter(Boolean);
+      }
+    } catch (e) { files = []; }
+    return photo201(emp, files);
+  }
+  function photo201Cell(ph) {
+    if (!ph) return '<span class="lbl">no 201 photo</span>';
+    var open = ph.href ? '<a href="' + esc(ph.href) + '" target="_blank" rel="noopener noreferrer">Open 201 photo</a>' : "";
+    if (!ph.src) return open;
+    /* a picture this browser cannot load (Drive without a Google sign-in) becomes the link's text */
+    var img = '<img src="' + esc(ph.src) + '" alt="201 photo" referrerpolicy="no-referrer" style="width:64px;height:85px;object-fit:cover;border-radius:6px;border:1px solid var(--line,#ddd)"'
+      + " onerror=\"this.outerHTML='" + (ph.href ? "Open 201 photo" : "201 photo did not load") + "'\">";
+    return ph.href ? '<a href="' + esc(ph.href) + '" target="_blank" rel="noopener noreferrer" title="Open the 201 photo">' + img + "</a>" : img;
+  }
+
+  function clockLink(host) {
+    var o = host && host.location && host.location.origin;
+    return o && /corcondev-hr/i.test(o) ? o + "/clock" : LIVE_CLOCK;
+  }
+
+  /* The A4 poster for the site: scan, pick your name, number, selfie, tap. */
+  function posterHtml(link, qrSvg, site, head) {
+    var steps = [
+      ["Scan this code with your phone camera.", "I-scan kini gamit ang camera sa imong phone."],
+      ["Pick your name.", "Pilia ang imong ngalan."],
+      ["Type your employee number.", "I-type ang imong employee number."],
+      ["Take a picture of your face.", "Kuhai og litrato ang imong nawong."],
+      ["Tap Time in or Time out.", "Pindota ang Time in o Time out."],
+    ];
+    return (head || "")
+      + '<div class="tc-poster" style="text-align:center;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#111">'
+      + '<div style="font-size:34pt;font-weight:800;letter-spacing:.02em;margin:6mm 0 0">TIME IN / TIME OUT</div>'
+      + '<div style="font-size:14pt;font-style:italic;color:#444;margin:1mm 0 0">Pag-time in ug pag-time out gamit ang imong phone</div>'
+      + (site ? '<div style="font-size:18pt;font-weight:700;margin:4mm 0 0">' + esc(site) + "</div>" : "")
+      + '<div style="margin:6mm auto 2mm;width:105mm">' + qrSvg + "</div>"
+      + '<div style="font-size:13pt;font-weight:600;margin:0 0 6mm">' + esc(link.replace(/^https?:\/\//, "")) + "</div>"
+      + '<table style="margin:0 auto;border-collapse:collapse;text-align:left;font-size:13pt;max-width:160mm">'
+      + steps.map(function (st, i) {
+          return '<tr><td style="vertical-align:top;padding:1.6mm 4mm 1.6mm 0;font-weight:800;font-size:16pt">' + (i + 1) + "</td>"
+            + '<td style="padding:1.6mm 0"><b>' + esc(st[0]) + '</b><br><i style="color:#444">' + esc(st[1]) + "</i></td></tr>";
+        }).join("")
+      + "</table>"
+      + '<div style="font-size:10.5pt;color:#333;margin:7mm auto 0;max-width:165mm;line-height:1.45">'
+      + "Turn on Location (GPS). The time recorded is the company server's clock, not your phone's. "
+      + "Your photo, location and time are used for attendance and payroll only (Data Privacy Act of 2012)."
+      + '<br><i>I-on ang Location (GPS). Ang oras nga marekord kay ang oras sa server sa kompanya, dili sa imong phone. '
+      + "Ang imong litrato, lokasyon ug oras gamiton lang para sa attendance ug payroll.</i></div>"
+      + "</div>";
+  }
+
+  function printPoster(host, site) {
+    var qr = host.hrQr;
+    if (!qr || typeof qr.svg !== "function") { toast(host, "The QR maker did not load. Reload the portal and try again.", "err"); return false; }
+    var link = clockLink(host);
+    var head = typeof host.pfHead === "function" ? host.pfHead() : "";
+    var body = posterHtml(link, qr.svg(link, { px: 397, title: "QR code: " + link }), str(site).trim(), head);
+    if (typeof host.printDoc === "function") return host.printDoc("", body, "timeclock-poster");
+    toast(host, "Printing is not available on this screen.", "err");
+    return false;
   }
 
   function groupsFor(host, S, tc, today) {
@@ -355,7 +450,11 @@
     var tc = state(S);
     var today = todayManila();
     if (!tc.date) tc.date = today;
-    var link = (host.location && host.location.origin ? host.location.origin : "https://corcondev-hr.netlify.app") + "/clock";
+    var link = clockLink(host);
+    var qr = host.hrQr && typeof host.hrQr.svg === "function" ? host.hrQr.svg(link, { px: 132, title: "QR code: " + link }) : "";
+    var projNames = Object.keys(S.projects || {}).map(function (k) { return S.projects[k]; })
+      .filter(function (p) { return p && str(p.status || "Active") === "Active" && p.name; })
+      .map(function (p) { return str(p.name); }).sort();
     var groups = tc.loadedFor === tc.date ? groupsFor(host, S, tc, today) : [];
     var sites = {};
     groups.forEach(function (g) { sites[g.ctx.site] = (sites[g.ctx.site] || 0) + 1; });
@@ -374,9 +473,16 @@
       + '<span class="lbl">punches wait here until HR accepts them</span></div></div><div class="card-b stack">'
       + '<div class="note">Workers open <b>' + esc(link) + '</b> on their phone, pick their name, type their employee number, take a selfie and tap Time in or Time out. '
       + 'The time is the server\'s, not the phone\'s. <b>Nothing here reaches Daily Manpower or payroll until you press Accept</b>, and Accept fills only an empty time in / time out.</div>'
+      + '<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center">'
+      + (qr ? '<div title="Workers can scan this off the screen" style="line-height:0">' + qr + "</div>" : "")
+      + '<div style="display:flex;flex-direction:column;gap:8px;align-items:flex-start">'
+      + '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" data-tc-copy="' + esc(link) + '">Copy the workers\' link</button>'
+      + '<a class="btn sm" href="' + esc(link) + '" target="_blank" rel="noopener">Open it</a></div>'
+      + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input data-tc-poster-site list="tc-poster-sites" placeholder="Site name on the poster (optional)" value="' + esc(tc.posterSite || "") + '" style="min-width:240px">'
+      + '<datalist id="tc-poster-sites">' + projNames.map(function (n) { return '<option value="' + esc(n) + '">'; }).join("") + "</datalist>"
+      + '<button class="btn sm pri" data-tc-poster>Print the QR poster</button></div>'
+      + '<span class="lbl">one link and one QR for every site: post it where the crew gathers</span></div></div>'
       + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">'
-      + '<button class="btn sm" data-tc-copy="' + esc(link) + '">Copy the workers\' link</button>'
-      + '<a class="btn sm" href="' + esc(link) + '" target="_blank" rel="noopener">Open it</a>'
       + '<span style="flex:1"></span>'
       + '<button class="btn sm" data-tc-day="-1" title="Day before">◀</button>'
       + '<input type="date" data-tc-date value="' + esc(tc.date) + '" max="' + esc(today) + '">'
@@ -406,7 +512,7 @@
     Object.keys(bySite).sort().forEach(function (site) {
       var list = bySite[site].sort(function (a, b) { return a.name.localeCompare(b.name); });
       h += '<div class="card"><div class="card-h"><h3>' + esc(site) + '</h3><div class="sp"><span class="lbl">' + list.length + " " + (list.length === 1 ? "person" : "people") + "</span></div></div>"
-        + '<div class="tw"><table><thead><tr><th>Name</th><th>Time in</th><th>Time out</th><th>Daily Manpower now</th><th>Flags</th><th></th></tr></thead><tbody>';
+        + '<div class="tw"><table><thead><tr><th>Name</th><th>201 photo</th><th>Time in</th><th>Time out</th><th>Daily Manpower now</th><th>Flags</th><th></th></tr></thead><tbody>';
       list.forEach(function (g) {
         var dm = g.ctx.dm;
         var choice = tc.choice[g.key] || {};
@@ -427,6 +533,7 @@
           actions = '<span class="lbl">Accepted' + (last && last.decided_by ? " by " + esc(last.decided_by) : "") + "</span>";
         }
         h += "<tr><td class=\"nm\">" + esc(g.name) + (g.empNo ? '<br><span class="lbl">' + esc(g.empNo) + "</span>" : "") + "</td>"
+          + "<td>" + photo201Cell(photo201Of(host, g.ctx.emp)) + "</td>"
           + "<td>" + punchCell(g.firstIn, tc.photos) + "</td>"
           + "<td>" + punchCell(g.lastOut, tc.photos) + "</td>"
           + "<td>" + (dm.exists ? (dm.onDay ? "In <b>" + esc(dm.in || "—") + "</b> · Out <b>" + esc(dm.out || "—") + "</b><br><span class=\"lbl\">" + esc(dm.s || "") + "</span>" : '<span class="lbl">not on the day</span>') : '<span class="lbl">day not started</span>')
@@ -552,7 +659,7 @@
     host.__hrTimeClockClicks = true;
     var doc = host.document;
     doc.addEventListener("click", function (ev) {
-      var t = ev.target && ev.target.closest ? ev.target.closest("[data-tc-copy],[data-tc-day],[data-tc-refresh],[data-tc-accept],[data-tc-reject],[data-tc-reopen]") : null;
+      var t = ev.target && ev.target.closest ? ev.target.closest("[data-tc-copy],[data-tc-poster],[data-tc-day],[data-tc-refresh],[data-tc-accept],[data-tc-reject],[data-tc-reopen]") : null;
       if (!t) return;
       var S = bindStore(host);
       var tc = state(S);
@@ -562,6 +669,12 @@
         if (nav && nav.clipboard && nav.clipboard.writeText) {
           nav.clipboard.writeText(link).then(function () { toast(host, "Link copied: " + link, "ok"); }, function () { toast(host, link, "ok"); });
         } else toast(host, link, "ok");
+        return;
+      }
+      if (t.hasAttribute("data-tc-poster")) {
+        var box = doc.querySelector("[data-tc-poster-site]");
+        tc.posterSite = box ? str(box.value).trim() : str(tc.posterSite);
+        printPoster(host, tc.posterSite);
         return;
       }
       if (t.hasAttribute("data-tc-day")) {
@@ -586,6 +699,8 @@
       if (t.hasAttribute("data-tc-date")) {
         var d = str(t.value).slice(0, 10);
         if (/^\d{4}-\d{2}-\d{2}$/.test(d)) load(host, d);
+      } else if (t.hasAttribute("data-tc-poster-site")) {
+        tc.posterSite = str(t.value).trim();
       } else if (t.hasAttribute("data-tc-site")) {
         tc.site = t.value;
         rerender(host);
@@ -668,6 +783,10 @@
     mapUrl: mapUrl,
     metersBetween: metersBetween,
     parsePin: parsePin,
+    photo201: photo201,
+    posterHtml: posterHtml,
+    clockLink: clockLink,
+    LIVE_CLOCK: LIVE_CLOCK,
     pinError: pinError,
     pinText: pinText,
     planAccept: planAccept,

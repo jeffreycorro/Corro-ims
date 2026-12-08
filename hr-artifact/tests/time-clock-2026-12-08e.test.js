@@ -341,10 +341,53 @@ describe("2026-12-08e HR review: pins, flags and Accept", () => {
   });
 });
 
+describe("2026-12-08e 201 photo and the QR poster", () => {
+  const qr = require("../public/hr-qr");
+
+  it("picks the 201 photo HR can compare with the selfie", () => {
+    assert.equal(tc.photo201(null), null);
+    assert.equal(tc.photo201({ photo: "data:image/jpeg;base64,AAAA" }).src, "data:image/jpeg;base64,AAAA");
+    const file = tc.photo201({ photoLink: "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view" }, [{ url: "/.netlify/functions/files?path=201%2F1253%2Fphoto.jpg" }]);
+    assert.equal(file.src, "/.netlify/functions/files?path=201%2F1253%2Fphoto.jpg", "a file on the checklist Photo row comes first");
+    const drive = tc.photo201({ photoLink: "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view?usp=sharing" });
+    assert.equal(drive.src, "https://drive.google.com/thumbnail?id=1AbCdEfGhIjKlMnOp&sz=w240");
+    assert.equal(drive.href, "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view?usp=sharing");
+    assert.deepEqual(tc.photo201({ photoLink: "https://example.com/me" }), { src: "", href: "https://example.com/me" });
+    assert.equal(tc.photo201({}, [{ url: "/.netlify/functions/files?path=201%2Fscan.pdf" }]), null, "a PDF is not a picture");
+  });
+
+  it("the poster points at the live site, in English and Cebuano", () => {
+    assert.equal(tc.clockLink({ location: { origin: "http://localhost:8899" } }), "https://corcondev-hr.netlify.app/clock");
+    assert.equal(tc.clockLink({ location: { origin: "https://corcondev-hr.netlify.app" } }), "https://corcondev-hr.netlify.app/clock");
+    const svg = qr.svg(tc.LIVE_CLOCK, { px: 397 });
+    const out = tc.posterHtml(tc.LIVE_CLOCK, svg, "Tawason Yard 2", "<div>HEAD</div>");
+    assert.match(out, /^<div>HEAD<\/div>/);
+    assert.match(out, /TIME IN \/ TIME OUT/);
+    assert.match(out, /Tawason Yard 2/);
+    assert.match(out, /corcondev-hr\.netlify\.app\/clock/);
+    assert.match(out, /Pilia ang imong ngalan/);
+    assert.match(out, /Data Privacy Act of 2012/);
+    assert.ok(out.includes(svg));
+    assert.equal(qr.encode(tc.LIVE_CLOCK).size >= 21, true);
+  });
+
+  it("the review screen shows the 201 photo column and the poster button", () => {
+    const S = { ui: { view: "timeclock", tc: { date: "2026-12-08", loadedFor: "2026-12-08", rows: [
+      { id: "tp_" + "a".repeat(32), emp_id: "e1253", emp_name: "Dela Cruz, Juan", kind: "in", work_date: "2026-12-08", punched_at: "2026-12-07T23:52:30Z", status: "New" },
+    ], photos: {}, choice: {}, show: "all", site: "" } }, employees: { e1253: emp({ photoLink: "https://drive.google.com/open?id=1AbCdEfGhIjKlMnOp" }) }, projects: {} };
+    const out = tc.viewHtml({ hrQr: qr }, S);
+    assert.match(out, /<th>201 photo<\/th>/);
+    assert.match(out, /drive\.google\.com\/thumbnail\?id=1AbCdEfGhIjKlMnOp/);
+    assert.match(out, /data-tc-poster>Print the QR poster/);
+    assert.match(out, /<svg xmlns/);
+  });
+});
+
 describe("2026-12-08e wiring", () => {
   it("is build 2026-12-08e and loads the time clock companion", () => {
     assert.match(html, /const BUILD = "2026-12-08e"/);
     assert.match(shim, /loadCompanion\("\/hr-timeclock\.js", "data-hr-timeclock"\)/);
+    assert.match(shim, /loadCompanion\("\/hr-qr\.js", "data-hr-qr"\)/);
   });
 
   it("Settings → Projects takes a pin and a radius", () => {
@@ -376,6 +419,7 @@ describe("2026-12-08e wiring", () => {
     assert.match(toml, /\[functions\.time-clock\]\n  timeout = 20/);
     assert.match(sql, /create table if not exists public\.hr_time_punches/);
     assert.match(sql, /enable row level security/);
+    assert.match(sql, /Photos are kept: nothing deletes a punch or its picture automatically/);
     assert.match(sql, /revoke all on table public\.hr_time_punches from anon, authenticated/);
     assert.match(sql, /'hr-time-punches', 'hr-time-punches', false/);
     assert.doesNotMatch(sql, /\bdaily\b.*update|update .*docs/i, "the migration does not touch attendance");

@@ -15,6 +15,9 @@
 -- writes a time into Daily Manpower, and only into an empty cell; applied
 -- records what it wrote.
 --
+-- Photos are kept: nothing deletes a punch or its picture automatically
+-- (Jeffrey, 8 Dec 2026: "keep photos in database").
+--
 -- No anon or authenticated access: only the time-clock Netlify function
 -- reads and writes, with the service role. The photos sit in the private
 -- bucket hr-time-punches and are shown to HR through short-lived signed
