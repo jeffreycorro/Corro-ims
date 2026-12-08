@@ -103,8 +103,8 @@ function projectWorker(over) {
 }
 
 describe("2026-12-08b a renewal from the last contract on file", () => {
-  it("is build 2026-12-08b", () => {
-    assert.match(html, /const BUILD = "2026-12-08b"/);
+  it("is build 2026-12-08c", () => {
+    assert.match(html, /const BUILD = "2026-12-08c"/);
   });
 
   it("starts the day after 2026 - 97 ends, runs the same three months, and names it as the prior contract", () => {
@@ -142,12 +142,21 @@ describe("2026-12-08b a renewal from the last contract on file", () => {
     assert.match(text, /Four Hundred Sixty-Eight Pesos \(₱468\.00\) per day/);
   });
 
-  it("leaves no allowance blank and says so, rather than inventing one", () => {
+  it("says N/A for the allowance when none is on the register (2026-12-08c)", () => {
     const e = projectWorker();
     const api = load(baseState(e));
     const a = api.contractAuto(e, null, RENEW_BODY);
-    assert.equal(a.ctx.ALLOWANCE, undefined);
-    assert.ok(a.notes.some((n) => /No allowance/.test(n)));
+    assert.equal(a.ctx.ALLOWANCE, "N/A");
+    assert.equal(a.rows.find((r) => r.t === "ALLOWANCE").src, "rate register (none on file)");
+    const text = api.mergeDoc(RENEW_BODY, api.mergeCtx(e, Object.assign({}, a.ctx, { DOC_NO: "2026 - 120" })));
+    assert.match(text, /with an additional allowance of N\/A\.$/);
+    assert.doesNotMatch(text, /N\/A \(N\/A\)|\{\{ALLOWANCE/);
+  });
+
+  it("keeps a real allowance in words and figures", () => {
+    const api = load(baseState(projectWorker()));
+    const text = api.mergeDoc(RENEW_BODY, { ALLOWANCE: "₱20.00", ALLOWANCE_WORDS: "Twenty Pesos" });
+    assert.match(text, /allowance of Twenty Pesos \(₱20\.00\)/);
   });
 
   it("says when there is no earlier contract to renew", () => {
