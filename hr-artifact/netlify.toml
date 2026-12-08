@@ -41,6 +41,9 @@
 [functions.time-clock]
   timeout = 20
 
+[functions.doc-sign]
+  timeout = 20
+
 [functions.hr-approve]
   timeout = 60
   included_files = [
@@ -85,4 +88,10 @@
 [[redirects]]
   from = "/clock"
   to = "/clock.html"
+  status = 200
+
+# Employee signing page: corcondev-hr.netlify.app/sign#t=<token> (no login).
+[[redirects]]
+  from = "/sign"
+  to = "/sign.html"
   status = 200
