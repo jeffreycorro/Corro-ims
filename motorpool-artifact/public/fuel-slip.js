@@ -69,11 +69,30 @@
     return pay === "P.O." && (r.draftLines || []).some(function (l) { return l && isFuelCat(l.cat); });
   }
 
+  /**
+   * Any station fuel VRF (Jeffrey, 9 Dec 2026: "yes all station fuel VRFs with the check"): a site VRF sent "Paid by P.O.",
+   * or Motorpool's own VRF whose fuel is bought at a station (work FUEL-STN), never a FUEL RESERVE draw. Whether it is
+   * already paid another way (ORF, Petty Cash / GCash voucher) is checked by the server before a number is given.
+   */
+  function isStation(reserve) {
+    var r = reserve || {};
+    if (r.site && r.site.route) return paidByPo(r);
+    var fuel = (r.draftLines || []).filter(function (l) { return l && isFuelCat(l.cat); });
+    if (!fuel.length) return false;
+    var stn = String(r.work || "").toUpperCase() === "FUEL-STN" || /station/i.test(String(r.job || "")) ||
+      fuel.some(function (l) { return String(l.work || "").toUpperCase() === "FUEL-STN"; });
+    var fromReserve = fuel.every(function (l) { return /^fuel reserve$/i.test(String(l.supplier || "").trim()); });
+    return stn && !fromReserve;
+  }
+
   function stationOf(reserve) {
     var r = reserve || {};
     var s = r.site && r.site.route && String(r.site.route.supplier || "").trim();
     if (s) return s;
-    var line = (r.draftLines || []).filter(function (l) { return l && isFuelCat(l.cat) && String(l.supplier || "").trim(); })[0];
+    var line = (r.draftLines || []).filter(function (l) {
+      var sup = String(l && l.supplier || "").trim();
+      return l && isFuelCat(l.cat) && sup && !/^fuel reserve$/i.test(sup);
+    })[0];
     return line ? String(line.supplier).trim() : "";
   }
 
@@ -170,11 +189,34 @@
     "table.fps td.k{width:38%;font-size:9px;text-transform:uppercase;letter-spacing:.06em;color:#444;background:#f4f4f4}",
     "table.fps td.big{font-size:15px;font-weight:800}",
     ".fps-note{font-size:10px;margin-top:8px;line-height:1.35}",
-    ".fps-sign{display:flex;gap:14px;margin-top:22px}",
-    ".fps-sign div{flex:1;border-top:1px solid #111;font-size:9px;padding-top:3px;text-align:center}"
+    ".fps-sign{display:flex;gap:14px;margin-top:22px;align-items:flex-end}",
+    ".fps-sign .col{flex:1;text-align:center}",
+    ".fps-sign .ink{height:58px;display:flex;align-items:flex-end;justify-content:center}",
+    ".fps-sign .ink img{max-height:56px;max-width:170px;object-fit:contain}",
+    ".fps-sign .nm{font-size:11px;font-weight:700;border-bottom:1px solid #111;padding-bottom:2px;min-height:15px}",
+    ".fps-sign .rl{font-size:9px;padding-top:3px}"
   ].join("\n");
 
   /** One page for the station: what may be filled, and up to how much. */
+  /* Jeffrey's specimen (the one the VRF print uses) — only on a slip he approved in the portal: the slip is made from that
+     in-app approval (Jeffrey, 9 Dec 2026: "put driver name and my signature on the fuel slip … since i approved the VRF already").
+     Other approvers print their name only, no specimen. */
+  var JEFFREY_SIG = "/signatures/jeffrey-slip.png";   /* jeffrey.png cropped to the ink (2728×280 → 496×218), so it fills the line */
+  function approverSig(name) { return /jeffrey/i.test(String(name || "")) ? JEFFREY_SIG : ""; }
+  /* the approval may carry a short name ("Jeffrey"): the slip prints the full one */
+  function approverName(name) { return /jeffrey/i.test(String(name || "")) ? "Jeffrey James M. Corro" : String(name || ""); }
+  function signBlock(s) {
+    var sig = approverSig(s.approvedBy);
+    function col(ink, name, role) {
+      return "<div class=\"col\"><div class=\"ink\">" + ink + "</div><div class=\"nm\">" + esc(name || "") + "</div><div class=\"rl\">" + esc(role) + "</div></div>";
+    }
+    return "<div class=\"fps-sign\">" +
+      col("", s.driver, "Driver — received the fuel") +
+      col("", "", "Station attendant") +
+      col(sig ? "<img src=\"" + sig + "\" alt=\"signature\">" : "", approverName(s.approvedBy), "Approved by") +
+      "</div>";
+  }
+
   function printHtml(slip) {
     var s = slip || {}, b = brand();
     var rows = [
@@ -188,7 +230,7 @@
       ["Price per liter", num(s.price) > 0 ? peso(s.price) + (s.priceFrom && s.priceFrom !== "request" ? " (" + s.priceFrom + ")" : "") : "at the pump"],
       ["Ceiling amount", "Up to " + peso(s.ceiling), "big"],
       ["Project charged", s.project],
-      ["Approved by", s.approvedBy + (s.approvedAt ? " · " + String(s.approvedAt).slice(0, 16).replace("T", " ") : "")]
+      ["Approved by", approverName(s.approvedBy) + (s.approvedAt ? " · " + String(s.approvedAt).slice(0, 16).replace("T", " ") : "")]
     ];
     var body =
       "<div class=\"vrfdoc\"><div class=\"fps-top\">" + (b ? b.brandHtml() : "<b>" + esc("CORRO CONST. DEVELOPMENT AND TRADE CORPORATION") + "</b>") +
@@ -200,7 +242,7 @@
       }).join("") + "</table>" +
       "<div class=\"fps-note\"><b>To the station:</b> fill only the vehicle named above, no more than the approved liters and the ceiling amount. " +
       "Write this slip number on your sales invoice. This slip is not cash and cannot be used twice.</div>" +
-      "<div class=\"fps-sign\"><div>Driver (received the fuel)</div><div>Station attendant</div><div>Approved by: " + esc(s.approvedBy || "") + "</div></div>" +
+      signBlock(s) +
       (b ? b.controlHtml(FORM_KEY) : "") + "</div>";
     return "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
       "<title>" + esc(s.no || "Fuel Purchase Slip") + "</title><style>" + (b ? b.CSS : "") + "\n" + CSS + "</style></head><body>" + body + "</body></html>";
@@ -215,11 +257,13 @@
     isFuelCat: isFuelCat,
     fuelKind: fuelKind,
     paidByPo: paidByPo,
+    isStation: isStation,
     stationOf: stationOf,
     buildSlip: buildSlip,
     missing: missing,
     limit: limit,
     printHtml: printHtml,
+    approverSig: approverSig,
     peso: peso
   };
 });

@@ -109,7 +109,7 @@ describe("2026-12-08q Accept never makes a second Morning OT Report for one plan
 });
 
 describe("the current build", () => {
-  it("this is build 2026-12-09c", () => {
-    assert.match(html, /const BUILD = "2026-12-09c"/);
+  it("this is build 2026-12-09e", () => {
+    assert.match(html, /const BUILD = "2026-12-09e"/);
   });
 });

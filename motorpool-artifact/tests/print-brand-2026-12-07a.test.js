@@ -8,9 +8,9 @@ const path = require("node:path");
 const brand = require("../public/print-brand.js");
 const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
 
-describe("2026-12-09 b letterhead, ISO badge and form numbers on motorpool forms", () => {
-  it("is build 2026-12-09 b and loads print-brand.js before the slips", () => {
-    assert.match(html, /var BUILD = "2026-12-09 b"/);
+describe("2026-12-09 d letterhead, ISO badge and form numbers on motorpool forms", () => {
+  it("is build 2026-12-09 d and loads print-brand.js before the slips", () => {
+    assert.match(html, /var BUILD = "2026-12-09 d"/);
     const at = html.indexOf('<script src="/print-brand.js"></script>');
     assert.ok(at > 0);
     assert.ok(at < html.indexOf('<script src="/withdrawal-slip.js"></script>'));

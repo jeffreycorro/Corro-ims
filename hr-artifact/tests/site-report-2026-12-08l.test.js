@@ -446,7 +446,7 @@ describe("2026-12-08l the phone page", () => {
     assert.match(page, /data-part="am">Morning/);
     assert.match(page, /data-part="pm">Afternoon/);
     assert.match(page, /<span class="n">4<\/span>Who is at the site/);
-    assert.match(page, /<span class="n">5<\/span>Work done and photos/);
+    assert.match(page, /<span class="n">5<\/span>Work done, photos and files/);
     assert.match(page, /capture="environment"/);
     assert.match(page, /id="pick-file" accept="image\/\*" multiple/);
     assert.match(src, /var MAX_PHOTOS = 8;/);
@@ -519,7 +519,7 @@ describe("2026-12-08l wiring", () => {
     assert.doesNotMatch(sql, /\b(drop|delete|truncate|update)\b/i);
   });
 
-  it("is build 2026-12-09c", () => {
-    assert.match(html, /const BUILD = "2026-12-09c"/);
+  it("is build 2026-12-09e", () => {
+    assert.match(html, /const BUILD = "2026-12-09e"/);
   });
 });

@@ -103,8 +103,8 @@ function projectWorker(over) {
 }
 
 describe("2026-12-08b a renewal from the last contract on file", () => {
-  it("is build 2026-12-09c", () => {
-    assert.match(html, /const BUILD = "2026-12-09c"/);
+  it("is build 2026-12-09e", () => {
+    assert.match(html, /const BUILD = "2026-12-09e"/);
   });
 
   it("starts the day after 2026 - 97 ends, runs the same three months, and names it as the prior contract", () => {

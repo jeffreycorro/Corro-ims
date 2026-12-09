@@ -120,6 +120,16 @@ describe("vrf-orf function", () => {
     h = createHandler({ io: fakeIo({ reserve: reserve() }), session: { name: "Sophie Batas" }, callWebapp: cw });
     assert.equal((await h(ev("POST", {}, { action: "file", vrf: "6610", payBy: "P.O." }))).statusCode, 400);
   });
+  it("refuses an ORF on a VRF that has a Fuel Purchase Slip (paid on the station's account)", async () => {
+    const io = fakeIo({ reserve: reserve() });
+    await io.setDoc("ops", "fuel-slip-6610", { no: "FPS-0003", vrf: "6610" });
+    let filed = 0;
+    const h = createHandler({ io, session: { name: "Sophie Batas" }, callWebapp: async (fn) => { if (fn === "mp_orf") filed++; return { orfNo: "ORF-1" }; } });
+    const r = await h(ev("POST", {}, { action: "file", vrf: "6610", payBy: "Cash" }));
+    assert.equal(r.statusCode, 409);
+    assert.match(parse(r).error, /Fuel Purchase Slip FPS-0003/);
+    assert.equal(filed, 0);
+  });
 });
 
 describe("page wiring", () => {

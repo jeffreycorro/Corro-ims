@@ -485,7 +485,7 @@ var CONTAINER_L = 20, REORDER_L = 200, CRITICAL_L = 80;
    This label is inside the page function. The shim reads window.BUILD when it
    sends a save. Without that copy every save goes out with an empty build and
    the server answers "Reload the page". */
-var BUILD = "2026-12-09 b";
+var BUILD = "2026-12-09 d";
 try { window.BUILD = BUILD; } catch (e) {}
 var DAY = 86400000, MO = 30.44;
 
@@ -18284,15 +18284,18 @@ function fuelSlipPreviewBanner(r, budget){
   return bx;
 }
 function fuelSlipCard(reserve, vrfNo){
-  var FSm=window.FuelSlip; if(!FSm||!reserve||!FSm.paidByPo(reserve)) return null;
+  var FSm=window.FuelSlip; if(!FSm||!reserve||!FSm.isStation(reserve)) return null;
   if(String(reserve.status||"")!=="Approved"&&!reserve.liquidatedAt) return null;
+  var own=!reserve.site;   /* Motorpool's own station VRF: the slip is a choice, the ORF below is the other (cash) */
   var c=el("div","card"); c.style.marginTop="var(--space-3)";
   var hd=el("div","hd"); hd.appendChild(el("h3",null,"Fuel Purchase Slip")); c.appendChild(hd);
   var bd=el("div","bd"); bd.appendChild(el("div","hint","Loading…")); c.appendChild(bd);
   function draw(slip){
     bd.innerHTML="";
     if(!slip){
-      bd.appendChild(el("div","hint","No slip yet for VRF "+vrfNo+". It is made at approval; make it now if that did not happen."));
+      bd.appendChild(el("div","hint",own
+        ? "Fuel on the station's account? Make the purchase slip — QuickBooks gets the Bill from the receipt after liquidation. Paid in cash? File the ORF below instead. Whichever is used first is the only one."
+        : "No slip yet for VRF "+vrfNo+". It is made at approval; make it now if that did not happen."));
       var mk=el("button","btn pri","Make the purchase slip");
       mk.addEventListener("click",async function(){
         mk.disabled=true; mk.textContent="Making…";
@@ -18370,7 +18373,11 @@ function vrfOrfCard(reserve, vrfNo){
     [["Cash","Cash — the office picks Petty Cash, GCash or DV"],["Check","Check"]].forEach(function(x){ pay.appendChild(new Option(x[1],x[0])); });
     var sp=VO.sitePay(reserve); if(sp) pay.value=sp;
     row.appendChild(pay);
-    var to=el("input"); to.type="text"; to.placeholder="Pay to (shop, mechanic) — optional"; to.value=VO.payToOf(chk.lines); to.style.minWidth="220px";
+    /* pay to: the motorpool supplier list (Jeffrey, 9 Dec 2026: "this supplier better be dropdown") */
+    var to=el("select"); to.style.minWidth="220px";
+    fillSupplierSelect(to,"bulk",VO.payToOf(chk.lines),true);
+    for(var oi=to.options.length-1;oi>=0;oi--) if(to.options[oi].value===ADD_SUPPLIER_VALUE) to.remove(oi);
+    if(to.options[0]&&!to.options[0].value) to.options[0].text="— pay to (station, shop, mechanic) —";
     row.appendChild(to);
     var go=el("button","btn pri","File the ORF");
     go.addEventListener("click",async function(){
@@ -18401,6 +18408,17 @@ function vrfOrfCard(reserve, vrfNo){
     bd.appendChild(rf);
   }
   function load(){
+    /* a station VRF with a Fuel Purchase Slip is paid on the station's account: no ORF */
+    var FSm=window.FuelSlip;
+    if(FSm&&FSm.isStation(reserve)){
+      fuelSlipApi("GET","?vrf="+encodeURIComponent(vrfNo)).then(function(b){
+        if(b&&b.slip&&b.slip.no){ bd.innerHTML=""; bd.appendChild(el("div","hint","Paid on the station's account by Fuel Purchase Slip "+b.slip.no+" — no ORF.")); return; }
+        vrfOrfApi("GET","?vrf="+encodeURIComponent(vrfNo)).then(draw)
+          .catch(function(e){ bd.innerHTML=""; bd.appendChild(el("div","banner warn","The ORF could not be loaded: "+(e&&e.message||""))); });
+      }, function(){ vrfOrfApi("GET","?vrf="+encodeURIComponent(vrfNo)).then(draw)
+          .catch(function(e){ bd.innerHTML=""; bd.appendChild(el("div","banner warn","The ORF could not be loaded: "+(e&&e.message||""))); }); });
+      return;
+    }
     vrfOrfApi("GET","?vrf="+encodeURIComponent(vrfNo)).then(draw)
       .catch(function(e){ bd.innerHTML=""; bd.appendChild(el("div","banner warn","The ORF could not be loaded: "+(e&&e.message||""))); });
   }

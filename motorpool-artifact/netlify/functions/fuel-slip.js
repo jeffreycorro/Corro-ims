@@ -6,8 +6,10 @@
  * Staff (signed in):
  *   GET  ?vrf=6501                  the slip of that VRF (or slip:null)
  *   GET  ?no=FPS-0001&print=1       the slip as one printable page (phone or paper at the station)
- *   POST { action:"make", vrf }     make the slip of an APPROVED site VRF paid by P.O. One slip per VRF: a second call
- *                                   returns the same slip. Then closes the site's PSRF lines in the web app (mp_slip).
+ *   POST { action:"make", vrf }     make the slip of an APPROVED station fuel VRF (a site VRF paid by P.O., or Motorpool's
+ *                                   own FUEL-STN VRF) that nothing else pays: no live ORF out, no Petty Cash / GCash voucher
+ *                                   naming it (web app mp_paid), no voucher no. on it. One slip per VRF: a second call
+ *                                   returns the same slip. Then closes a site VRF's PSRF lines in the web app (mp_slip).
  *   POST { action:"settle", vrf }   retry closing the PSRF lines when the web app did not answer the first time.
  * Finance (the company portal, header X-Cash-Link-Secret = CASH_LINK_SECRET, the same key as cash-link.js):
  *   GET  ?view=list&days=60         slips with their liquidation (actual liters / amount, receipts) and booked Bill
@@ -23,6 +25,7 @@ const { json, requireSession, safeEqual } = require("../lib/session");
 const sb = require("../lib/supabase");
 const { resolveApprover } = require("../lib/approvers");
 const FS = require("../../public/fuel-slip.js");
+const VO = require("../../public/vrf-orf.js");
 
 const COUNTER = "fps-counter";
 const slipId = (vrf) => "fuel-slip-" + String(vrf);
@@ -87,6 +90,31 @@ async function settleSite(deps, slip, reserve, by) {
     { liters: slip.liters, price: slip.price, ceiling: slip.ceiling, project: slip.project, approvedBy: slip.approvedBy }], by, deps);
 }
 
+/* Is this VRF already paid another way? (Jeffrey, 9 Dec 2026: "yes all station fuel VRFs with the check", "there are no
+   payments made in relation to motorpool without a vrf".) A live ORF out, a Petty Cash / GCash voucher naming the VRF in
+   the web app, or a voucher no. on the request or its liquidation. Answers { vrf: ["ORF ORF-0712 (Cash)", …] }.
+   The web app's answer is required: when it cannot be read, this throws, and no slip or Bill goes ahead. */
+async function paidElsewhere(io, deps, items, by) {
+  const out = {};
+  if (!items.length) return out;
+  items.forEach((it) => { out[it.vrf] = []; });
+  const call = deps.callWebapp || require("./site-vrf").callWebapp;
+  await Promise.all(items.map(async (it) => {
+    const orf = await io.getDoc("ops", "vrf-orf-" + it.vrf).catch(() => null);
+    if (!(orf && orf.data && orf.data.orfNo)) return;
+    let st = null;
+    try { const res = await call("mp_orfs", [[orf.data.orfNo]], by, deps); st = (res && res[String(orf.data.orfNo).toUpperCase()]) || null; } catch (e) { st = null; }
+    if (!st || !VO.dead(st.status)) out[it.vrf].push("ORF " + orf.data.orfNo + (orf.data.payBy ? " (" + orf.data.payBy + ")" : ""));
+  }));
+  const paid = await call("mp_paid", [items.map((it) => it.vrf)], by, deps);
+  const byVrf = (paid && paid.byVrf) || {};
+  items.forEach((it) => {
+    (byVrf[it.vrf] || []).forEach((v) => out[it.vrf].push((v.fund || "Voucher") + " " + v.no));
+    (it.vouchers || []).forEach((no) => { if (no && !out[it.vrf].some((x) => x.indexOf(no) >= 0)) out[it.vrf].push("voucher " + no); });
+  });
+  return out;
+}
+
 async function makeSlip(io, deps, vrf, by) {
   const have = await readSlip(io, vrf);
   if (have) return { slip: have.data, made: false };
@@ -94,7 +122,11 @@ async function makeSlip(io, deps, vrf, by) {
   if (!reserve) throw err(404, "VRF " + vrf + " was not found.");
   if (String(reserve.status || "") !== "Approved" && !reserve.liquidatedAt) throw err(409, "VRF " + vrf + " is not approved yet — the slip comes with the approval.");
   if (!resolveApprover(reserve.approvedBy).ok) throw err(409, "VRF " + vrf + " carries no approval by Jeffrey or Carmel.");
-  if (!FS.paidByPo(reserve)) throw err(400, "VRF " + vrf + " is not fuel paid by P.O. — no purchase slip.");
+  if (!FS.isStation(reserve)) throw err(400, "VRF " + vrf + " is not station fuel — no purchase slip.");
+  let other;
+  try { other = await paidElsewhere(io, deps, [{ vrf, vouchers: [reserve.voucherNo] }], by); }
+  catch (e) { throw err(503, "Could not check the cash desks for VRF " + vrf + " (" + cleanText(e && e.message, 120) + "). Nothing was made — try again."); }
+  if (other[vrf].length) throw err(409, "VRF " + vrf + " is already paid by " + other[vrf].join(", ") + " — no purchase slip, so it is not paid twice.");
   const station = FS.stationOf(reserve);
   let hint = 0;
   const probe = FS.buildSlip(reserve, vehicles, {});
@@ -152,18 +184,28 @@ async function ledgerFor(io, vrfs) {
   return out;
 }
 
-async function listSlips(io, days) {
+async function listSlips(io, days, deps, by) {
   const ids = (await io.listIds("ops")).filter((id) => /^fuel-slip-\d+$/.test(id));
   const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
   const docs = await Promise.all(ids.map((id) => io.getDoc("ops", id).catch(() => null)));
   const slips = docs.map((d) => d && d.data).filter((s) => s && s.no && String(s.date || "9999") >= since);
   const ledger = await ledgerFor(io, slips.map((s) => s.vrf));
   const metas = await Promise.all(slips.map((s) => io.listPhotoMeta("LIQ-" + s.vrf).catch(() => [])));
-  return slips.map((s, i) => {
+  const rows = slips.map((s, i) => {
     const liq = liqOf(ledger[s.vrf]);
     const receipts = (metas[i] || []).map((m) => ({ id: m.id, kind: m.kind || "photo", url: m.url || "", mime: m.mime || "", caption: cleanText(m.caption, 160) }));
     return Object.assign({}, s, { liq, receipts, check: liq ? FS.limit(s, liq) : null });
-  }).sort((a, b) => FS.seqOf(b.no) - FS.seqOf(a.no));
+  });
+  /* before any Bill: the same "paid another way" check as at the slip, for each liquidated slip not booked yet
+     (an ORF or a voucher may have come after the slip). A failed check is passed on, and the portal makes no Bill. */
+  const due = rows.filter((s) => s.liq && !(s.bill && s.bill.id));
+  if (due.length) {
+    try {
+      const other = await paidElsewhere(io, deps || {}, due.map((s) => ({ vrf: s.vrf, vouchers: [s.liq.voucherNo] })), by || "Finance");
+      due.forEach((s) => { s.paidElsewhere = other[s.vrf] || []; });
+    } catch (e) { due.forEach((s) => { s.paidCheckError = cleanText(e && e.message, 200) || "the cash desks could not be read"; }); }
+  }
+  return rows.sort((a, b) => FS.seqOf(b.no) - FS.seqOf(a.no));
 }
 
 /* every picture / PDF that goes on the QuickBooks Bill (Jeffrey, 9 Dec 2026: "it will include all attachments in QBO, right?"):
@@ -219,7 +261,7 @@ function createHandler(deps) {
             if (q.view === "file") return json(200, Object.assign({ ok: true }, await oneFile(io, have.data, String(q.id || ""))));
             return json(200, { ok: true, vrf, files: await fileList(io, have.data) });
           }
-          return json(200, { ok: true, slips: await listSlips(io, Math.max(1, Math.min(400, Number(q.days) || 60))) });
+          return json(200, { ok: true, slips: await listSlips(io, Math.max(1, Math.min(400, Number(q.days) || 60)), deps, "Finance") });
         }
         if (event.httpMethod === "POST") {
           let body = {};
