@@ -50,3 +50,8 @@
 # Site VRF decisions wait for the web app, which may make a P.O. form or a withdrawal slip PDF.
 [functions.site-vrf]
   timeout = 26
+
+# Fuel purchase slips (2026-12-09): making one may ask the web app for the station price and close the site's PSRF
+# lines; Finance's list reads the slips, their ledger lines and receipt names in one call.
+[functions.fuel-slip]
+  timeout = 26
