@@ -182,7 +182,7 @@ describe("2026-12-08n 201 Photos: a face it is not sure of", () => {
     assert.match(out, /Save 0 ticked/);
   });
 
-  it("this is build 2026-12-09g", () => {
-    assert.match(html, /const BUILD = "2026-12-09g"/);
+  it("this is build 2026-12-09h", () => {
+    assert.match(html, /const BUILD = "2026-12-09h"/);
   });
 });

@@ -2292,7 +2292,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-12-09g";
+const BUILD = "2026-12-09h";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -23179,6 +23179,82 @@ function closeModal(){ $("#modal-root").innerHTML=""; COMPOSE=null; document.rem
    "on file / not on file" rather than the numbers themselves. */
 let ASK_BUSY=null;
 const ASK_CAP = 150;      /* most rows any one tool will return */
+/* One model call. The sample function is killed at 26s; this is the client
+   bound so a dead connection cannot leave the card on "Looking up…". */
+const ASK_ROUND_MS = 32000;
+/* The whole question, including a few tool rounds. */
+const ASK_TOTAL_MS = 120000;
+/* attendance_for once per person freezes the tab. After a handful in one
+   burst, stop scanning and tell the model to rank the roster once. */
+let ASK_ATT_BURST = 0, ASK_ATT_BURST_AT = 0;
+function askAttendanceBurst(){
+  const now = Date.now();
+  if(now - ASK_ATT_BURST_AT > 2000){ ASK_ATT_BURST = 0; ASK_ATT_BURST_AT = now; }
+  ASK_ATT_BURST++;
+  return ASK_ATT_BURST;
+}
+function askFailWhy(err){
+  const code = err && err.code;
+  const msg = (err && err.message) || "";
+  if(code==="not_granted") return "Asking was declined for this view.";
+  if(code==="cancelled") return "Stopped. You can ask again.";
+  if(code==="timeout") return "That lookup took too long and was stopped. Nothing was changed. Ask again, or name one employee and a month.";
+  if(code==="rate_limited") return "Too many questions at once — try again in a moment.";
+  if(code==="prompt_too_large") return "That conversation is too long. Press Start again.";
+  if(code==="tool_error" && /too many tool rounds/i.test(msg))
+    return "The lookup stopped after too many steps. Ask the roster question once — it is one ranking, not one lookup per person. Nothing was changed.";
+  if(code==="tool_error" && msg) return msg;
+  const status = err && err.status ? " (server "+err.status+")" : "";
+  return "The lookup did not finish"+status+". Nothing was changed. You can ask again.";
+}
+/* Rejects even when the request underneath never settles. Abort so a late
+   reply cannot write into the next question. */
+function askBound(promise, ms, ctl){
+  return new Promise((resolve, reject)=>{
+    let done=false;
+    const timer=setTimeout(()=>{
+      if(done) return;
+      done=true;
+      try{ if(ctl) ctl.abort(); }catch(e){}
+      const err=new Error("The lookup timed out.");
+      err.code="timeout";
+      reject(err);
+    }, ms);
+    Promise.resolve(promise).then(v=>{
+      if(done) return;
+      done=true; clearTimeout(timer); resolve(v);
+    }, e=>{
+      if(done) return;
+      done=true; clearTimeout(timer); reject(e);
+    });
+  });
+}
+function askRosterRank(i){
+  i=i||{};
+  const api=window.hrAskAttendance;
+  if(!api || typeof api.rankFromDaily!=="function"){
+    throw new Error("Attendance ranking is not loaded. Reload the page and ask again.");
+  }
+  return api.rankFromDaily({
+    daily:S.daily,
+    employees:S.employees,
+    from:i.from, to:i.to, sort:i.sort, limit:i.limit,
+    department:i.department, project:i.project,
+    today:TODAY,
+    beforeRehire: typeof beforeRehire==="function" ? beforeRehire : null,
+    rowShown: typeof dailyRowShown==="function" ? dailyRowShown : null,
+    effectiveStatus: typeof effectiveStatus==="function" ? effectiveStatus : null,
+    rowExcused: typeof rowExcused==="function" ? rowExcused : null
+  });
+}
+function askLookupWho(name, input){
+  input=input||{};
+  const api=window.hrAskAttendance;
+  if(name==="attendance_ranking") return "whole roster";
+  if(name==="attendance_for" && api && api.isRosterWide && api.isRosterWide(input.empNo)) return "whole roster";
+  const id=input.empNo||input.query||"";
+  return id ? String(id) : "";
+}
 
 function askEmp(q){
   const t=String(q||"").toLowerCase().trim();
@@ -23225,17 +23301,26 @@ function askTools(){
   },
   {
     name:"attendance_for",
-    description:"The attendance the daily manpower reports record for one person over a date range: "
+    description:"The attendance the daily manpower reports record for ONE person over a date range: "
       +"one row per recorded day with the date, the status (Present, Present/Late, Absent, Leave, "
       +"Regular Holiday, Special Holiday, Half Day, Rest Day), the reason written on the report and "
       +"the site. Days with no row were never recorded on any report — that is not the same as being "
-      +"present. Also returns counts.",
+      +"present. Also returns counts. For who has the most or least across the roster, call "
+      +"attendance_ranking instead. Never call this once per employee.",
     inputSchema:{type:"object",properties:{
       empNo:{type:"string"},
       from:{type:"string",description:"first date, YYYY-MM-DD"},
       to:{type:"string",description:"last date, YYYY-MM-DD"}},required:["empNo"]},
     execute(i){
-      const e=askEmp(i.empNo); if(!e) throw new Error("No single employee matches \""+i.empNo+"\". Call find_employee first.");
+      /* An all-roster question used to arrive here with no employee. That throw
+         sent the model back for another round, and the card waited forever. */
+      const wide=window.hrAskAttendance && window.hrAskAttendance.isRosterWide
+        && window.hrAskAttendance.isRosterWide(i && i.empNo);
+      if(wide) return askRosterRank(i||{});
+      if(askAttendanceBurst()>4){
+        throw new Error("Too many attendance lookups at once. Call attendance_ranking once for the whole roster.");
+      }
+      const e=askEmp(i.empNo); if(!e) throw new Error("No single employee matches \""+(i&&i.empNo||"")+"\". For one person, call find_employee first. For who has the most or least attendance, call attendance_ranking.");
       const rows=askDayRows(e.id, String(i.from||""), String(i.to||""));
       const count=s=>rows.filter(r=>r.status===s).length;
       return {employee:{empNo:e.empNo, name:e.name},
@@ -23246,6 +23331,23 @@ function askTools(){
         days:rows.slice(0,ASK_CAP),
         truncated: rows.length>ASK_CAP};
     }
+  },
+  {
+    name:"attendance_ranking",
+    description:"Rank the whole roster by attendance over a date range. Use this for who has the most "
+      +"days present, the least absence, the least tardiness, the least undertime, or complete "
+      +"attendance — any question that compares people or asks about everyone, not one named employee. "
+      +"One call. Do not call attendance_for once per person. Read-only: it changes no record. "
+      +"When from and to are omitted, the range is the current month through today, and the result "
+      +"states that range. Days with no manpower row are not counted as present. Returns employee numbers.",
+    inputSchema:{type:"object",properties:{
+      from:{type:"string",description:"first date, YYYY-MM-DD. Omit for the first day of the current month."},
+      to:{type:"string",description:"last date, YYYY-MM-DD. Omit for today."},
+      sort:{type:"string",description:"best (default: complete attendance, then fewest absences, fewest tardies, fewest undertime, most days present), present, absent, tardy, or undertime"},
+      department:{type:"string"},
+      project:{type:"string"}},
+      required:[]},
+    execute(i){ return askRosterRank(i||{}); }
   },
   {
     name:"employee_record",
@@ -23408,6 +23510,11 @@ const ASK_RULES =
 + "- When a question is about leave, call leave_for after find_employee. Always include the type, "
 + "dates, status, AND the Reason for Leave the tool returns. That reason is the leave form field. "
 + "If reason is blank or reasonOnForm is false, say the form has no reason written. Do not invent one.\n"
++ "- When a question asks who has the most or least days present, absences, tardiness, undertime, or "
++ "complete attendance — anyone, everyone, the roster — call attendance_ranking once. Do not call "
++ "attendance_for without an employee number, and do not call it once per person. Say the date range "
++ "in range.statement. If range.defaulted is true, say the current month through today was used because "
++ "no dates were given. Name each employee number. The ranking changes nothing.\n"
 + "- Write dates the way a document does: August 5, 2026.\n"
 + "- Amounts are Philippine pesos.\n\n"
 + "Answer in two or three sentences unless asked for more. Lead with the answer, then the evidence. "
@@ -23432,6 +23539,7 @@ function viewAssistant(){
      + '<div class="lbl">Try one of these</div><div class="row" style="flex-wrap:wrap">'
      + ["Was Glory Mae Abadiano late on August 5?",
         "How many days was 1241 absent in August 2026?",
+        "Who has the most days present and the least absence and tardiness?",
         "What is still missing from Jaica Pedrano's 201 file?",
         "Who has a contract ending in the next 60 days?",
         "Does anyone at Tawason have an unliquidated cash advance?",
@@ -23458,7 +23566,7 @@ function viewAssistant(){
     }else{
       h+='<div class="card" style="margin-right:8%"><div class="card-b">'
        + '<div class="row" style="margin-bottom:5px"><span class="lbl">'
-       + (t.pending?(t.phase==="answering"?"Answering":"Looking up the records"):"From the records")+'</span>'
+       + (t.pending?(t.phase==="answering"?"Answering":"Looking up the records"):(t.failed?"Could not finish":"From the records"))+'</span>'
        + (t.used?'<span class="lbl" style="margin-left:auto">'+esc(t.used)+'</span>':"")+'</div>'
        + '<div style="font-size:13.5px;line-height:1.6;white-space:pre-wrap">'
        + esc(t.content||(t.pending?"…":""))+'</div>'
@@ -23476,12 +23584,12 @@ function viewAssistant(){
         +(a.preview?'<img src="'+esc(a.preview)+'" alt="" style="width:22px;height:22px;object-fit:cover;border-radius:3px;vertical-align:middle;margin-right:4px">':"")
         +esc(a.name||a.kind||"file")+' ×</span>').join("")
    + '</div>'
-   + '<div class="row"><button class="btn pri" id="ask-go">Ask</button>'
+   + '<div class="row"><button class="btn pri" id="ask-go"'+(ASK_BUSY?" disabled":"")+'>Ask</button>'
    + '<button class="btn" id="ask-attach" type="button">Attach</button>'
    + '<input id="ask-files" type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif,application/pdf,text/plain,.pdf,.txt,.csv" hidden>'
    + '<button class="btn" id="ask-stop" disabled>Stop</button>'
    + (turns.length?'<button class="btn" id="ask-clear">Start again</button>':"")
-   + '<span class="lbl" id="ask-status"></span></div>'
+   + '<span class="lbl" id="ask-status" style="text-transform:none;letter-spacing:0;font-family:var(--f-ui);font-size:12px;white-space:normal;flex:1;min-width:12em"></span></div>'
    + '<span class="hint">Reading the records takes half a minute or so — it is looking things up, not '
    + 'recalling them. Attach a photo or PDF when the question is about a form.</span>'
    + '</div></div>';
@@ -28063,7 +28171,7 @@ function wire(){
     let caps=null; try{ caps=await sample.limits(); }catch(e){}
     if(caps && !caps.tools){
       toast("This view cannot run the lookups the assistant needs.","err"); return; }
-    const tools=askTools().slice(0, (caps&&caps.tools&&caps.tools.maxCount) || 8);
+    const tools=askTools().slice(0, (caps&&caps.tools&&caps.tools.maxCount) || 12);
     const api=window.hrAskAttach;
     const content=api&&api.userContent?api.userContent(q,files):q;
     const display=api&&api.historyText?api.historyText(q,files):q;
@@ -28073,10 +28181,16 @@ function wire(){
     /* an empty assistant turn so the answer has somewhere to stream into */
     turns.push({role:"assistant", content:"", pending:true, phase:"looking"});
     S.ui.askFiles=[];
+    const ctl=new AbortController(); ASK_BUSY=ctl;
+    let askClosed=false;
+    const used=[];
+    let answer="";
+    let askFailed=false;
+    try{
     render();
 
-    const ctl=new AbortController(); ASK_BUSY=ctl;
     const sb=$("#ask-stop",v); if(sb) sb.disabled=false;
+    const askGoNow=$("#ask-go",v); if(askGoNow) askGoNow.disabled=true;
     askSay("Looking up the records\u2026");
 
     const bubble=()=>{
@@ -28084,47 +28198,45 @@ function wire(){
       const last=cards[cards.length-1];
       return last ? last.querySelector("div[style*=pre-wrap]") : null;
     };
-    const used=[];
     const watched=tools.map(t=>Object.assign({}, t, {
       execute:(input,ctx)=>{
         used.push(t.name);
-        askSay("Looking up: "+t.name.replace(/_/g," "));
+        const who=askLookupWho(t.name, input);
+        askSay("Looking up: "+t.name.replace(/_/g," ")+(who?" \u2014 "+who:""));
         return t.execute(input,ctx);
       }}));
 
-    let answer="";
-    try{
       const payload=[{role:"user",content:ASK_RULES}]
         .concat(turns.filter(t=>!t.pending).map((t,i,arr)=>{
           if(i===arr.length-1) return {role:t.role, content:content};
           return {role:t.role, content:t.content};
         }));
-      const r=await sample(payload, {
+      const r=await askBound(sample(payload, {
         tools:watched, signal:ctl.signal, cache:false,
+        timeoutMs:ASK_ROUND_MS,
         onText:({text})=>{
+          if(askClosed || (ctl.signal && ctl.signal.aborted)) return;
           answer=text; askSay("Answering\u2026");
           const last=askTurns()[askTurns().length-1];
           if(last&&last.pending) last.phase="answering";
           const b=bubble(); if(b) b.textContent=text;
         }
-      });
+      }), ASK_TOTAL_MS, ctl);
       answer=r.text||answer;
       if(r.truncated) answer+="\n\n(Cut short \u2014 ask for less at a time.)";
     }catch(err){
-      const code=err&&err.code;
-      answer = (err&&err.text) || "";
-      const why = code==="not_granted" ? "Asking was declined for this view."
-        : code==="cancelled" ? "Stopped."
-        : code==="rate_limited" ? "Too many questions at once \u2014 try again in a moment."
-        : code==="prompt_too_large" ? "That conversation is too long. Press Start again."
-        : "The lookup did not finish.";
-      answer = answer ? answer+"\n\n("+why+")" : why;
+      askFailed=true;
+      const why = askFailWhy(err);
+      const prior = (err&&err.text) || "";
+      answer = prior && prior!==why ? prior+"\n\n"+why : why;
     }finally{
+      askClosed=true;
       ASK_BUSY=null;
       const t2=askTurns();
       const last=t2[t2.length-1];
       if(last && last.pending){ last.content=answer||"No answer came back."; delete last.pending;
         delete last.phase;
+        if(askFailed) last.failed=true;
         last.used = used.length ? Array.from(new Set(used)).join(" \u00b7 ") : ""; }
       /* keep the thread inside the prompt budget */
       while(t2.length>12) t2.splice(0,2);
