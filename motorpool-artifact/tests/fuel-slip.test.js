@@ -30,6 +30,17 @@ describe("fuel purchase slip — build and limit", () => {
     assert.equal(FS.paidByPo(reserve({ site: null })), false);
     assert.equal(FS.paidByPo(reserve({ draftLines: [{ cat: "Tires", item: "tire", qty: 1, price: 5000 }] })), false);
   });
+  it("every station fuel VRF can have a slip: site P.O. or Motorpool's own FUEL-STN, never a FUEL RESERVE draw", () => {
+    const line = (o) => Object.assign({ cat: "Fuel — Diesel", item: "Diesel", qty: "60", unit: "liters", liters: "60", price: "83.80", supplier: "Iced Petron", work: "FUEL-STN" }, o || {});
+    assert.equal(FS.isStation(reserve()), true);
+    assert.equal(FS.isStation(reserve({ site: { route: { payBy: "Fuel reserve" } } })), false, "a site route decides for a site VRF");
+    assert.equal(FS.isStation(reserve({ site: null, work: "FUEL-STN", draftLines: [line()] })), true);
+    assert.equal(FS.isStation(reserve({ site: null, work: "", draftLines: [line()] })), true, "the line's work is enough");
+    assert.equal(FS.isStation(reserve({ site: null, work: "FUEL-RES", draftLines: [line({ supplier: "FUEL RESERVE", work: "FUEL-RES" })] })), false);
+    assert.equal(FS.isStation(reserve({ site: null, work: "FUEL-STN", draftLines: [line({ supplier: "FUEL RESERVE" })] })), false);
+    assert.equal(FS.isStation(reserve({ site: null, work: "REPAIR", draftLines: [{ cat: "Tires", item: "tire", qty: 1, price: 5000 }] })), false);
+    assert.equal(FS.stationOf(reserve({ site: null, draftLines: [line()] })), "Iced Petron");
+  });
   it("freezes station, vehicle + plate, driver, fuel, liters, price, ceiling, project, approver", () => {
     const s = FS.buildSlip(reserve(), VEH, { no: "FPS-0001", date: "2026-12-09" });
     assert.equal(s.no, "FPS-0001");
@@ -108,12 +119,14 @@ describe("fuel-slip function", () => {
   it("makes one slip per VRF and closes the site's PSRF lines with mp_slip", async () => {
     const calls = [];
     const io = fakeIo({ reserve: reserve() });
-    const h = createHandler({ io, session: { name: "Carmel" }, callWebapp: async (fn, args) => { calls.push([fn, args]); return { ok: true }; } });
+    const h = createHandler({ io, session: { name: "Carmel" }, callWebapp: async (fn, args) => { calls.push([fn, args]); return fn === "mp_paid" ? { ok: true, byVrf: {} } : { ok: true }; } });
     const a = parse(await h(ev("POST", {}, { action: "make", vrf: "6601" })));
     assert.equal(a.made, true);
     assert.equal(a.slip.no, "FPS-0001");
     assert.ok(a.slip.settled);
-    assert.equal(calls.length, 1);
+    assert.deepEqual(calls.map((c) => c[0]), ["mp_paid", "mp_slip"], "the cash desks are asked before the slip number");
+    assert.deepEqual(calls[0][1], [["6601"]]);
+    calls.shift();
     assert.equal(calls[0][0], "mp_slip");
     assert.deepEqual(calls[0][1].slice(0, 5), [[4101], ["40"], "FPS-0001", "I.C.E.D Petron Service Station", "6601"]);
     const b = parse(await h(ev("POST", {}, { action: "make", vrf: "6601" })));
@@ -125,28 +138,70 @@ describe("fuel-slip function", () => {
     assert.match(page.headers["content-type"], /text\/html/);
     assert.match(page.body, /FPS-0001/);
   });
-  it("keeps the slip when the web app does not answer, and says so", async () => {
+  it("keeps the slip when the web app does not close the PSRF lines, and says so", async () => {
     const io = fakeIo({ reserve: reserve() });
-    const h = createHandler({ io, session: { name: "Carmel" }, callWebapp: async () => { throw new Error("That is not available to the motorpool portal."); } });
+    const h = createHandler({ io, session: { name: "Carmel" }, callWebapp: async (fn) => { if (fn === "mp_paid") return { ok: true, byVrf: {} }; throw new Error("That is not available to the motorpool portal."); } });
     const a = parse(await h(ev("POST", {}, { action: "make", vrf: "6601" })));
     assert.equal(a.slip.no, "FPS-0001");
     assert.match(a.slip.settleError, /not available/);
   });
+  it("makes no slip when the cash desks cannot be checked", async () => {
+    const io = fakeIo({ reserve: reserve() });
+    const h = createHandler({ io, session: { name: "Carmel" }, callWebapp: async () => { throw new Error("timeout"); } });
+    const r = await h(ev("POST", {}, { action: "make", vrf: "6601" }));
+    assert.equal(r.statusCode, 503);
+    assert.match(parse(r).error, /Could not check the cash desks/);
+    assert.equal(await io.getDoc("ops", "fuel-slip-6601"), null);
+    assert.equal(await io.getDoc("config", "fps-counter"), null, "no number used");
+  });
+  it("makes a slip for Motorpool's own station fuel VRF (no site request), with no mp_slip", async () => {
+    const own = reserve({ site: null, work: "FUEL-STN", draftLines: [{ cat: "Fuel — Diesel", item: "Diesel", qty: "60", unit: "liters", liters: "60", price: "83.80", supplier: "Iced Petron", work: "FUEL-STN" }], approvedBudget: 5028, budget: 5028 });
+    const calls = [];
+    const h = createHandler({ io: fakeIo({ reserve: own }), session: { name: "Michelle" }, callWebapp: async (fn, args) => { calls.push(fn); return fn === "mp_paid" ? { ok: true, byVrf: { "6601": [] } } : { ok: true }; } });
+    const a = parse(await h(ev("POST", {}, { action: "make", vrf: "6601" })));
+    assert.equal(a.slip.no, "FPS-0001");
+    assert.equal(a.slip.station, "Iced Petron");
+    assert.equal(a.slip.ceiling, 5028);
+    assert.deepEqual(calls, ["mp_paid"], "no site lines to close");
+  });
+  it("refuses a slip when a voucher, a live ORF or a voucher no. already pays the VRF", async () => {
+    const own = reserve({ site: null, work: "FUEL-STN", draftLines: [{ cat: "Fuel — Diesel", item: "Diesel", qty: "60", unit: "liters", liters: "60", price: "83.80", supplier: "Iced Petron", work: "FUEL-STN" }] });
+    let h = createHandler({ io: fakeIo({ reserve: own }), session: { name: "Michelle" }, callWebapp: async (fn) => fn === "mp_paid" ? { ok: true, byVrf: { "6601": [{ no: "PC2026-2901", fund: "Petty Cash", status: "Released", amount: 5028 }] } } : { ok: true } });
+    let r = await h(ev("POST", {}, { action: "make", vrf: "6601" }));
+    assert.equal(r.statusCode, 409);
+    assert.match(parse(r).error, /already paid by Petty Cash PC2026-2901/);
+    const io = fakeIo({ reserve: own });
+    await io.setDoc("ops", "vrf-orf-6601", { vrf: "6601", orfNo: "ORF-0712", payBy: "Cash" });
+    h = createHandler({ io, session: { name: "Michelle" }, callWebapp: async (fn) => fn === "mp_orfs" ? { "ORF-0712": { status: "Approved" } } : { ok: true, byVrf: {} } });
+    r = await h(ev("POST", {}, { action: "make", vrf: "6601" }));
+    assert.equal(r.statusCode, 409);
+    assert.match(parse(r).error, /ORF ORF-0712 \(Cash\)/);
+    h = createHandler({ io, session: { name: "Michelle" }, callWebapp: async (fn) => fn === "mp_orfs" ? { "ORF-0712": { status: "Rejected" } } : { ok: true, byVrf: {} } });
+    assert.equal(parse(await h(ev("POST", {}, { action: "make", vrf: "6601" }))).slip.no, "FPS-0001", "a rejected ORF no longer pays it");
+    h = createHandler({ io: fakeIo({ reserve: Object.assign({}, own, { voucherNo: "GC2026-0444" }) }), session: { name: "Michelle" }, callWebapp: async () => ({ ok: true, byVrf: {} }) });
+    r = await h(ev("POST", {}, { action: "make", vrf: "6601" }));
+    assert.equal(r.statusCode, 409);
+    assert.match(parse(r).error, /voucher GC2026-0444/);
+  });
   it("refuses a VRF that is not approved, or not paid by P.O.", async () => {
     let h = createHandler({ io: fakeIo({ reserve: reserve({ status: "Requested" }) }), session: { name: "Carmel" }, callWebapp: async () => ({}) });
     assert.equal((await h(ev("POST", {}, { action: "make", vrf: "6601" }))).statusCode, 409);
-    h = createHandler({ io: fakeIo({ reserve: reserve({ site: { route: { payBy: "GCash" } } }) }), session: { name: "Carmel" }, callWebapp: async () => ({}) });
+    h = createHandler({ io: fakeIo({ reserve: reserve({ site: { route: { payBy: "GCash" } } }) }), session: { name: "Carmel" }, callWebapp: async () => ({ ok: true, byVrf: {} }) });
     assert.equal((await h(ev("POST", {}, { action: "make", vrf: "6601" }))).statusCode, 400);
   });
   it("gives Finance the liquidation and the receipts, behind the link key only", async () => {
     const ledger = [{ vrf: "6601", cat: "Fuel — Diesel", item: "Diesel", qty: 39.2, unit: "liters", price: 82.5, total: 3234, liters: 40, vstatus: "Closed",
       liq: { at: "2026-12-10T08:00:00Z", by: "Brin", proof: { date: "2026-12-10", actual: 3234 } } }];
     const io = fakeIo({ reserve: reserve(), ledger });
-    const h = createHandler({ io, session: { name: "Carmel" }, secret: "k".repeat(64), callWebapp: async () => ({ ok: true }) });
+    let paidNow = [];
+    const h = createHandler({ io, session: { name: "Carmel" }, secret: "k".repeat(64), callWebapp: async (fn) => fn === "mp_paid" ? { ok: true, byVrf: { "6601": paidNow } } : { ok: true } });
     await h(ev("POST", {}, { action: "make", vrf: "6601" }));
     assert.equal((await h(ev("GET", { view: "list" }, null, { "x-cash-link-secret": "wrong" }))).statusCode, 401);
     const list = parse(await h(ev("GET", { view: "list" }, null, { "X-Cash-Link-Secret": "k".repeat(64) })));
     assert.equal(list.slips.length, 1);
+    assert.deepEqual(list.slips[0].paidElsewhere, [], "checked again before any Bill");
+    paidNow = [{ no: "GC2026-0450", fund: "GCash" }];
+    assert.deepEqual(parse(await h(ev("GET", { view: "list" }, null, { "X-Cash-Link-Secret": "k".repeat(64) }))).slips[0].paidElsewhere, ["GCash GC2026-0450"]);
     assert.equal(list.slips[0].liq.liters, 39.2);
     assert.equal(list.slips[0].liq.amount, 3234);
     assert.equal(list.slips[0].check.within, true);
@@ -178,5 +233,11 @@ describe("page wiring", () => {
     assert.match(html, /FuelSlip\.paidByPo\(r\)\)\{[^]*?makeFuelSlip\(/);
     assert.match(html, /fuelSlipCard\(supReserveTop/);
     assert.match(html, /fuelSlipPreviewBanner\(r,/);
+  });
+  it("offers the slip on every station VRF, hides the ORF form once a slip exists, and picks the pay-to from the supplier list", () => {
+    assert.match(html, /function fuelSlipCard[^]*?FSm\.isStation\(reserve\)/);
+    assert.match(html, /File the ORF below instead\. Whichever is used first is the only one/);
+    assert.match(html, /no ORF\./);
+    assert.match(html, /fillSupplierSelect\(to,"bulk",VO\.payToOf\(chk\.lines\),true\)/);
   });
 });
