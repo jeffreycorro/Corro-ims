@@ -137,8 +137,8 @@ describe("withdrawal slip — page wiring", () => {
     assert.equal(checked.status, 0, checked.stderr || "node --check failed");
   });
 
-  it("is build 2026-12-09 a and leaves the VRF print gates alone", () => {
-    assert.match(html, /var BUILD = "2026-12-09 a"/);
+  it("is build 2026-12-09 b and leaves the VRF print gates alone", () => {
+    assert.match(html, /var BUILD = "2026-12-09 b"/);
     assert.match(html, /<script src="\/withdrawal-slip\.js"><\/script>/);
     assert.match(html, /return api\.mayPrint\(view\)/);
     assert.match(html, /var VARIANCE_PRINT_MAX=0\.50/);
