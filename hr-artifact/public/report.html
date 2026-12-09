@@ -89,7 +89,7 @@
   .th{position:relative}
   .th img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;display:block}
   .th button{position:absolute;top:3px;right:3px;min-height:0;width:30px;height:30px;padding:0;border-radius:50%;background:rgba(0,0,0,.62);color:#fff;border:0;font-size:19px;line-height:30px}
-  /* 2026-12-09f: the day, the morning match, the Daily Manpower check */
+  /* 2026-12-09g: the day, the morning match, the Daily Manpower check */
   .seg.day{margin-top:8px}
   .seg.day button{min-height:46px;padding:6px 8px}
   .match{font-size:14px;padding:8px 10px;border-radius:8px;background:#f3f5f8;margin-top:10px}
@@ -246,7 +246,7 @@
   var otPm = { on: false, start: "17:00", task: "", reason: "", pick: {} };   /* pick: {crewId: until} */
   var otAm = { ans: {}, extra: [], description: "" };                         /* ans: {crewId: {did, until, noReason, noNote}} */
   var lastNight = null;     /* {otDate, start, task, people:[{id, name, until, hours}]} from the server */
-  /* 2026-12-09f */
+  /* 2026-12-09g */
   var forDate = "";         /* "" = today; yesterday's date for a report filed late */
   var prevPm;               /* the afternoon report this morning is matched with: undefined = not known (no signal), null = none */
   var dmStarted = null;     /* Daily Manpower for the report's day opened by HR; null = not known */
@@ -411,7 +411,7 @@
     ready();
   }
 
-  /* ---- 2026-12-09f: today or yesterday ---- */
+  /* ---- 2026-12-09g: today or yesterday ---- */
   function addDay(d, n) { return new Date(Date.parse(d + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10); }
   function shortDay(d) { return manila(new Date(Date.parse(d + "T12:00:00+08:00")), { weekday: "short", day: "numeric", month: "short" }); }
   function reportDate() { return forDate || today(); }
@@ -435,7 +435,7 @@
     ready();
   }
 
-  /* ---- 2026-12-09f: the morning matched with the last afternoon report;
+  /* ---- 2026-12-09g: the morning matched with the last afternoon report;
      the afternoon checked with Daily Manpower ---- */
   function namesOf(list) { return list.map(function (p) { return esc(p.name); }).join(", "); }
   function drawMatch() {
@@ -590,7 +590,7 @@
   function dayLabel(d) { return manila(new Date(Date.parse(d + "T12:00:00+08:00")), { weekday: "long", day: "numeric", month: "short" }); }
   function drawOt() {
     var box = $("ot-box");
-    /* 09f: a report for yesterday has no overtime */
+    /* 09g: a report for yesterday has no overtime */
     if (!site || !me || !part || forDate) { box.hidden = true; return; }
     box.hidden = false;
     if (part === "pm") drawOtPm(); else drawOtAm();
@@ -960,7 +960,7 @@
     });
   }
   function remember(out) {
-    /* 09f: kept by the day it was sent; a report for yesterday says so */
+    /* 09g: kept by the day it was sent; a report for yesterday says so */
     var d = today();
     var list = store(RECENT_KEY, []).filter(function (r) { return r && (r.sentOn || r.date) === d; });
     list.unshift({ label: out.partLabel + " — " + out.site + (out.late ? " (for " + shortDay(out.date) + ")" : ""), clock: out.clock, date: out.date, sentOn: d, present: out.present, photos: out.photos, files: out.files || 0 });

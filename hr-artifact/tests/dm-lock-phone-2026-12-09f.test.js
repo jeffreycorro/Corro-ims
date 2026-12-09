@@ -437,8 +437,8 @@ describe("2026-12-09f the computer screen (index.html)", () => {
     assert.equal(out.out, "");
   });
 
-  it("is build 2026-12-09f and loads the lock before the time clock", () => {
-    assert.match(html, /const BUILD = "2026-12-09f";/);
+  it("is build 2026-12-09g and loads the lock before the time clock", () => {
+    assert.match(html, /const BUILD = "2026-12-09g";/);
     const a = shim.indexOf('"/hr-dm-lock.js"'), b = shim.indexOf('"/hr-timeclock.js"');
     assert.ok(a > 0 && a < b);
   });

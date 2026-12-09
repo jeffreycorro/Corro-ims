@@ -312,7 +312,7 @@ describe("2026-12-09d Storage and the table", () => {
     try {
       const s = fn.defaultStore();
       assert.deepEqual(await s.listReports("2026-12-09", "2026-12-09"), [{ id: "sr_1" }]);
-      assert.equal(queries.length, 3, "09f: with edits, then without edits, then without files");
+      assert.equal(queries.length, 3, "09g: with edits, then without edits, then without files");
       assert.match(queries[2], /,ot&/);
       has = { files: false, ot: false };
       queries.length = 0;
@@ -424,7 +424,7 @@ describe("2026-12-09d HR's Site Reports screen", () => {
 });
 
 describe("the current build", () => {
-  it("this is build 2026-12-09f", () => {
-    assert.match(html, /const BUILD = "2026-12-09f"/);
+  it("this is build 2026-12-09g", () => {
+    assert.match(html, /const BUILD = "2026-12-09g"/);
   });
 });

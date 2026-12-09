@@ -1,6 +1,6 @@
 "use strict";
 
-/* 2026-12-09f — the date, the morning/afternoon match, HR's edits.
+/* 2026-12-09g — the date, the morning/afternoon match, HR's edits.
    Jeffrey, 9 Dec 2026:
    - "i noticed that you cant choose a date in the morning and afternoon
      report" → today or yesterday; a report for yesterday is flagged as filed
@@ -111,7 +111,7 @@ function reportBody(extra) {
   }, extra || {});
 }
 
-describe("2026-12-09f today or yesterday", () => {
+describe("2026-12-09g today or yesterday", () => {
   it("only the day it is made, or the day before", () => {
     assert.deepEqual(lib.workDateOf("", "2026-12-09"), { date: "2026-12-09", late: false });
     assert.deepEqual(lib.workDateOf("2026-12-09", "2026-12-09"), { date: "2026-12-09", late: false });
@@ -171,7 +171,7 @@ describe("2026-12-09f today or yesterday", () => {
   });
 });
 
-describe("2026-12-09f the morning matched with the last afternoon", () => {
+describe("2026-12-09g the morning matched with the last afternoon", () => {
   const reports = [
     pmOf("sr_pm8a", "2026-12-08", [P("e1253", "Dela Cruz, Juan", true), P("e1255", "Santos, Pedro", true)], { counted_at: "2026-12-08T08:30:00Z" }),
     pmOf("sr_pm8b", "2026-12-08", [P("e1253", "Dela Cruz, Juan", true), P("e1260", "Reyes, Ana", false)], { counted_at: "2026-12-08T09:10:00Z" }),
@@ -247,7 +247,7 @@ describe("2026-12-09f the morning matched with the last afternoon", () => {
   });
 });
 
-describe("2026-12-09f the afternoon checked with Daily Manpower", () => {
+describe("2026-12-09g the afternoon checked with Daily Manpower", () => {
   const day = (rows) => (date) => ({ id: "d" + date.replace(/-/g, ""), rows: rows });
 
   it("each person: ok, not (no detail), missing; nothing when the day is not started", () => {
@@ -281,7 +281,7 @@ describe("2026-12-09f the afternoon checked with Daily Manpower", () => {
   });
 });
 
-describe("2026-12-09f HR edits who is here", () => {
+describe("2026-12-09g HR edits who is here", () => {
   const emps = { e1253: { name: "Dela Cruz, Juan" }, e1255: { name: "Santos, Pedro" }, e1260: { name: "Reyes, Ana" }, e1270: { name: "Old Worker", deleted: true } };
   const row = () => pmOf("sr_" + "a".repeat(32), "2026-12-09", [P("e1253", "Dela Cruz, Juan", true), P("e1255", "Santos, Pedro", false)]);
 
@@ -377,7 +377,7 @@ describe("2026-12-09f HR edits who is here", () => {
   });
 });
 
-describe("2026-12-09f Accept: what HR still does by hand", () => {
+describe("2026-12-09g Accept: what HR still does by hand", () => {
   it("not on the day, morning only, afternoon only, and what was kept", () => {
     const g = sr.groupReports([
       amOf("sr_am", "2026-12-09", [P("e1253", "Dela Cruz, Juan", true), P("e1255", "Santos, Pedro", true), P("e1260", "Reyes, Ana", false), P("e9", "New, Guy", true)]),
@@ -421,7 +421,7 @@ describe("2026-12-09f Accept: what HR still does by hand", () => {
   });
 });
 
-describe("2026-12-09f overtime from 6 PM", () => {
+describe("2026-12-09g overtime from 6 PM", () => {
   it("the phone offers 6 PM; the plan, the morning confirm, both OT forms and the sync keep it", () => {
     assert.match(src, /startOptions|data-ot-start/);
     const byPid = { [pid("e1253")]: { empId: "e1253", name: "Dela Cruz, Juan" } };

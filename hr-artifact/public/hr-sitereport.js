@@ -141,7 +141,7 @@
   function planAccept(g, dmOf, choice) {
     var ch = choice || {};
     var out = { set: {}, conflicts: [], notOnDay: [], changes: [], kept: [] };
-    /* 09f: what an earlier Accept of this site and day wrote. The morning
+    /* 09g: what an earlier Accept of this site and day wrote. The morning
        Accept marks the people not ticked Absent; when the afternoon report
        ticks them, that Absent was ours, not HR's: they become Present.
        ("when someone files the afternoon report, make sure that person is
@@ -182,7 +182,7 @@
     return out;
   }
 
-  /* 09f: the Manila date a report was made, and whether it was for an
+  /* 09g: the Manila date a report was made, and whether it was for an
      earlier day (filed late: the phone lets them pick yesterday) */
   function madeOn(r) {
     var t = Date.parse(str(r && (r.counted_at || r.submitted_at)));
@@ -199,7 +199,7 @@
     return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getUTCDay()] + " " + d.getUTCDate() + " "
       + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()];
   }
-  /* 09f: the afternoon report a morning is matched with: the site's latest
+  /* 09g: the afternoon report a morning is matched with: the site's latest
      afternoon report in the 3 days before (netlify/lib/site-report prevPmOf) */
   function prevPmFor(g, rows) {
     var from = addDays(g.date, -3), to = addDays(g.date, -1);
@@ -246,7 +246,7 @@
       var m = Number(r.site_m), rad = Number(r.site_radius_m);
       if (r.site_m != null && isFinite(m) && isFinite(rad) && m > rad) out.push({ k: "away", level: "warn", text: label + ": filed " + (m >= 1000 ? (m / 1000).toFixed(1) + " km" : Math.round(m) + " m") + " from the site pin" });
     });
-    /* 09f: "morning report is for the previous": matched with the last afternoon report */
+    /* 09g: "morning report is for the previous": matched with the last afternoon report */
     if (g.am && c.prevPm !== undefined) {
       if (!c.prevPm) out.push({ k: "no_prev_pm", level: "warn", text: "Morning: no afternoon report from the day before to match it with" });
       else {
@@ -317,7 +317,7 @@
       sr.rows = j.rows || [];
       sr.photos = j.photos || {};
       sr.files = j.files || {};
-      /* 09f: undefined = an older server that does not send them */
+      /* 09g: undefined = an older server that does not send them */
       sr.prev = Array.isArray(j.prev) ? j.prev : undefined;
       sr.loadedFor = date;
       sr.loading = false;
@@ -430,7 +430,7 @@
   }
   function mark(v) { return v === true ? '<span class="pill ok">here</span>' : v === false ? '<span class="pill warn">not here</span>' : '<span class="lbl">—</span>'; }
 
-  /* ---- 09f: HR's edits of who is on a report ---- */
+  /* ---- 09g: HR's edits of who is on a report ---- */
   function diffPeople(before, after) {
     var b = {}, a = {};
     (before || []).forEach(function (x) { if (x && x.empId) b[x.empId] = x; });
@@ -572,7 +572,7 @@
       + '<span class="hint" style="font-size:12px">Only the waiting reports change. The phone\'s list is kept with the report.</span></div>' };
   }
 
-  /* ---- 09f: what HR still adds on Daily Manpower by hand after Accept ---- */
+  /* ---- 09g: what HR still adds on Daily Manpower by hand after Accept ---- */
   function acceptTodo(g) {
     var people = peopleOf(g);
     var items = [];
@@ -669,7 +669,7 @@
     if (sr.error) return h + '<div class="card"><div class="card-b" style="color:var(--err,#a33)">' + esc(sr.error) + "</div></div>";
     if (sr.loading && sr.loadedFor !== date) return h + '<div class="card"><div class="card-b">Loading…</div></div>';
     var groups = groupsFor(host, S, sr).filter(function (g) { return sr.show === "all" || g.status === "New"; });
-    /* 09f: after Accept, what HR still does on Daily Manpower by hand */
+    /* 09g: after Accept, what HR still does on Daily Manpower by hand */
     if (sr.summary && sr.summary.date === date) h += summaryHtml(sr.summary);
     if (!groups.length) return h + '<div class="card"><div class="card-b">' + (sr.show === "all" ? "No site reports for " + esc(longDate(date)) + "." : "Nothing waiting for " + esc(longDate(date)) + ".") + "</div></div>";
     groups.forEach(function (g) { h += siteCard(host, S, sr, g); });
@@ -1122,7 +1122,7 @@
         return;
       }
       if (t.hasAttribute("data-sr-refresh")) { load(host, sr.date || todayManila()); return; }
-      /* 09f */
+      /* 09g */
       if (t.hasAttribute("data-sr-edit")) { if (startEdit(host, t.getAttribute("data-sr-edit"))) rerender(host); return; }
       if (t.hasAttribute("data-sr-ed-cancel")) { sr.edit = null; rerender(host); return; }
       if (t.hasAttribute("data-sr-sum-close")) { sr.summary = null; rerender(host); return; }
@@ -1149,7 +1149,7 @@
         sr.choice[t.getAttribute("data-sr-choice")] = t.value;
         rerender(host);
       } else if (t.hasAttribute("data-sr-ed-part")) {
-        /* 09f: no redraw, so the next pick is one tap */
+        /* 09g: no redraw, so the next pick is one tap */
         var part = sr.edit && sr.edit.parts[t.getAttribute("data-sr-ed-part")];
         if (part) part.on[t.getAttribute("data-sr-ed-emp")] = t.value;
       } else if (t.hasAttribute("data-sr-ed-add")) {

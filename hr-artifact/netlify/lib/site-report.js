@@ -2,9 +2,9 @@
 
 /**
  * Morning and afternoon site reports (build 2026-12-08l; files 2026-12-09d;
- * the date, the morning/afternoon match and HR's edits 2026-12-09f).
+ * the date, the morning/afternoon match and HR's edits 2026-12-09g).
  *
- * Jeffrey, 9 Dec 2026 (09f): "you cant choose a date" → today or yesterday,
+ * Jeffrey, 9 Dec 2026 (09g): "you cant choose a date" → today or yesterday,
  * a report for yesterday flagged as filed late; "when making morning report
  * you should match it. and note if theres no match or the person in the
  * morning report is not in the afternoon report" → the morning is matched
@@ -137,7 +137,7 @@ function fail(code, error) {
   return { status: 400, error: { code: code, error: error } };
 }
 
-/* ---- 2026-12-09f: the date, the match and HR's edits ---- */
+/* ---- 2026-12-09g: the date, the match and HR's edits ---- */
 
 /* asked = the date the phone picked ("" = today); made = the Manila date the
    report was made (lib/time-clock countedTime). Today or yesterday only. */
@@ -364,11 +364,11 @@ function reportRow(body, ctx, now) {
 
   const at = now || new Date();
   const counted = clock.countedTime(at, b);
-  /* 09f: the report is for the day it is made, or the day before */
+  /* 09g: the report is for the day it is made, or the day before */
   const when = workDateOf(b.forDate, clock.manilaDate(counted.at));
   if (when.status) return when;
   const day = when.date;
-  /* 08p: overtime tonight (afternoon) or last night (morning). 09f: not on
+  /* 08p: overtime tonight (afternoon) or last night (morning). 09g: not on
      a report for yesterday: tonight has passed, and last night's plan is
      the next morning's to answer. */
   if (when.late && otAsked(b.ot)) return fail("bad_ot", "Overtime can't go on a report for yesterday. Untick it; HR files it on the OT forms.");
@@ -651,7 +651,7 @@ function receipt(row) {
     partLabel: PART_LABEL[row.part] || "",
     site: str(row.site),
     date: str(row.work_date),
-    /* 09f: a report for yesterday */
+    /* 09g: a report for yesterday */
     late: str(row.work_date) < clock.manilaDate(counted),
     clock: clock.manilaClock(counted),
     arrivedClock: clock.manilaClock(new Date(row.submitted_at)),
@@ -704,7 +704,7 @@ const LIST_COLUMNS = [
   "work_done", "photo_paths", "lat", "lng", "accuracy_m", "site_m", "site_radius_m", "submitted_at", "counted_at",
   "offline", "clock_check", "status", "decided_at", "decided_by", "decision_note", "applied", "ot", "files", "edits",
 ];
-/* 09f: before migration 20261209000002 the table has no edits column */
+/* 09g: before migration 20261209000002 the table has no edits column */
 const NO_EDITS_LIST_COLUMNS = LIST_COLUMNS.filter(function (c) { return c !== "edits"; });
 /* 2026-12-09d: before migration 20261209000001 the table has no files column */
 const NO_FILES_LIST_COLUMNS = NO_EDITS_LIST_COLUMNS.filter(function (c) { return c !== "files"; });

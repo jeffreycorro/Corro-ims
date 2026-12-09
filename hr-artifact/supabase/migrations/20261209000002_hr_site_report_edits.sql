@@ -1,4 +1,4 @@
--- CorConDev HR — HR's edits of who is on a site report (build 2026-12-09f).
+-- CorConDev HR — HR's edits of who is on a site report (build 2026-12-09g).
 -- Run this in the Supabase SQL editor for the HR project
 -- (kfflyzprxcidmsdjhuej, "Corcondev Portal" in the dashboard, branch main).
 -- A deploy does not run it. Until it runs, the Site Reports screen reads
