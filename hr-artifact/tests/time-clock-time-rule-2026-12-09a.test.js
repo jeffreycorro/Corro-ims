@@ -1,4 +1,8 @@
-/* 2026-12-09a — Phone Time Clock: the 8:00 rule and HR's own times at Accept.
+/* 2026-12-09a/09b — Phone Time Clock: HR's own times at Accept, GPS error, readable Daily Manpower.
+ * 09b (Jeffrey, 9 Dec 2026): "if its below 8:15 rule we accept so that we will
+ * have the exact time rather than editing it to 8am ... then we just compute in
+ * the payroll" — 09a's 8:00 rounding and the early-OT exception are gone; the
+ * exact phone time goes in, and payroll's own 8:15 grace decides late.
  *
  * Jeffrey, 9 Dec 2026: "after time in, usually its 8:00AM if its before 8:15
  * not unless there a early time in approved. let HR edit the time" — "in the
@@ -32,53 +36,28 @@ function punch(id, kind, hm, extra) {
 }
 function group(list) { return tc.groupPunches(list)[0]; }
 const DM_EMPTY = { in: "", out: "" };
-function signedReport(rows, extra) {
-  return Object.assign({
-    id: "otr_x1", otDate: "2026-12-08", rows: rows,
-    deptSign: { signed: true, name: "Engr. A" }, hrSign: { signed: true, name: "HR" },
-  }, extra || {});
-}
-
-describe("2026-12-09a time in: up to 8:15 counts as 8:00 AM", () => {
-  it("rounds an early or within-grace punch to 8:00 AM and says so", () => {
-    assert.deepEqual(tc.ruleIn("7:52 AM", null), { value: "8:00 AM", note: "Punched 7:52 AM — up to 8:15 counts as 8:00 AM" });
-    assert.equal(tc.ruleIn("8:15 AM", null).value, "8:00 AM", "8:15 is still on time on payroll");
-    assert.equal(tc.ruleIn("5:40 AM", null).value, "8:00 AM");
-    assert.deepEqual(tc.ruleIn("8:00 AM", null), { value: "8:00 AM", note: "" });
-    assert.deepEqual(tc.ruleIn("8:16 AM", null), { value: "8:16 AM", note: "" }, "late keeps the real time");
-    assert.deepEqual(tc.ruleIn("12:50 PM", null), { value: "12:50 PM", note: "" }, "an afternoon start is left alone");
-  });
-
-  it("an approved early time in keeps the real time", () => {
-    const early = { id: "otr_x1", kind: "report", from: "6:00 AM" };
-    const r = tc.ruleIn("6:05 AM", early);
-    assert.equal(r.value, "6:05 AM");
-    assert.match(r.note, /Early time in approved \(OT form from 6:00 AM\)/);
-  });
-
-  it("finds the early approval only on a signed OT form for that person and day, starting before 8:00", () => {
-    const S = { otreps: { a: signedReport([{ empId: "e1277", timeFrom: "06:00", timeTo: "08:00" }]) }, otplans: {} };
-    assert.deepEqual(tc.earlyOtFor(S, "e1277", "2026-12-08"), { id: "otr_x1", kind: "report", from: "6:00 AM" });
-    assert.equal(tc.earlyOtFor(S, "e1277", "2026-12-09"), null, "another day");
-    assert.equal(tc.earlyOtFor(S, "e9999", "2026-12-08"), null, "another person");
-    const unsigned = { otreps: { a: signedReport([{ empId: "e1277", timeFrom: "6:00 AM" }], { hrSign: { signed: false } }) } };
-    assert.equal(tc.earlyOtFor(unsigned, "e1277", "2026-12-08"), null, "HR has not signed");
-    const evening = { otreps: { a: signedReport([{ empId: "e1277", timeFrom: "5:00 PM", timeTo: "9:00 PM" }]) } };
-    assert.equal(tc.earlyOtFor(evening, "e1277", "2026-12-08"), null, "evening OT is not an early time in");
-    const noOt = { otreps: { a: signedReport([{ empId: "e1277", timeFrom: "6:00 AM", noOt: true }]) } };
-    assert.equal(tc.earlyOtFor(noOt, "e1277", "2026-12-08"), null);
-    const plan = { otplans: [Object.assign(signedReport([{ empId: "e1277", timeFrom: "6:30 AM" }]), { id: "otp_y" })] };
-    assert.deepEqual(tc.earlyOtFor(plan, "e1277", "2026-12-08"), { id: "otp_y", kind: "plan", from: "6:30 AM" }, "a signed Afternoon OT Plan counts too");
-  });
-
-  it("Accept writes 8:00 AM, or the real time when the early time in is approved", () => {
+describe("2026-12-09b time in: the exact phone time", () => {
+  it("Accept proposes the phone's own time, early or within the grace", () => {
     const g = group([punch("p1", "in", "7:10"), punch("p2", "out", "17:02")]);
-    const plain = tc.planAccept(g, DM_EMPTY);
-    assert.deepEqual(plain.set, { in: "8:00 AM", out: "5:02 PM" });
-    assert.deepEqual(plain.punched, { in: "7:10 AM", out: "5:02 PM" });
-    assert.match(plain.note, /Punched 7:10 AM/);
-    const early = tc.planAccept(g, DM_EMPTY, null, { early: { id: "otr_x1", kind: "report", from: "6:00 AM" } });
-    assert.deepEqual(early.set, { in: "7:10 AM", out: "5:02 PM" });
+    const plan = tc.planAccept(g, DM_EMPTY);
+    assert.deepEqual(plan.set, { in: "7:10 AM", out: "5:02 PM" });
+    assert.deepEqual(plan.proposed, plan.punched);
+    assert.equal(plan.lateMin, 0);
+    assert.deepEqual(tc.planAccept(group([punch("p1", "in", "8:15")]), DM_EMPTY).set, { in: "8:15 AM" });
+    assert.equal(tc.planAccept(group([punch("p1", "in", "8:15")]), DM_EMPTY).lateMin, 0, "8:15 is on time on payroll");
+    assert.equal(tc.planAccept(group([punch("p1", "in", "8:16")]), DM_EMPTY).lateMin, 16);
+  });
+
+  it("payroll charges nothing for an exact time up to 8:15, so no rounding is needed", () => {
+    ["5:40 AM", "7:10 AM", "7:52 AM", "8:08 AM", "8:15 AM"].forEach((t) => {
+      assert.equal(pay.lateForRow({ in: t, s: "Present", day: 1 }, 600).amount, 0, t);
+    });
+    assert.equal(pay.lateForRow({ in: "8:16 AM", s: "Present", day: 1 }, 600).minutes, 16);
+  });
+
+  it("the 8:00 rule and the early-OT lookup are gone", () => {
+    assert.equal(tc.ruleIn, undefined);
+    assert.equal(tc.earlyOtFor, undefined);
   });
 });
 
@@ -130,7 +109,7 @@ describe("2026-12-09a HR edits the times before Accept", () => {
 });
 
 describe("2026-12-09a the screen", () => {
-  function setup(list, extraS) {
+  function setup(list, extraS) { /* extraS: more portal state */
     const saved = [];
     const calls = [];
     const toasts = [];
@@ -189,7 +168,9 @@ describe("2026-12-09a the screen", () => {
     assert.doesNotMatch(out, /Late 228 min/);
 
     const early = setup([punch("p1", "in", "7:40")]);
-    assert.match(tc.viewHtml(early.host, early.S), /Punched 7:40 AM — up to 8:15 counts as 8:00 AM/);
+    const html40 = tc.viewHtml(early.host, early.S);
+    assert.match(html40, /data-tc-field="in" value="7:40 AM"/, "the exact time (2026-12-09b)");
+    assert.doesNotMatch(html40, /counts as 8:00 AM|Late \d+ min/);
   });
 
   it("Accept writes HR's time and keeps the phone's time on the punch", async () => {
@@ -219,15 +200,8 @@ describe("2026-12-09a the screen", () => {
     assert.match(t.toasts.pop().m, /Time in: type a time like 8:00 AM/);
   });
 
-  it("the early approval on a signed OT form reaches the screen", () => {
-    const t = setup([punch("p1", "in", "6:10")], { otreps: { a: signedReport([{ empId: "e1277", timeFrom: "6:00 AM", timeTo: "8:00 AM" }]) } });
-    const out = tc.viewHtml(t.host, t.S);
-    assert.match(out, /data-tc-field="in" value="6:10 AM"/);
-    assert.match(out, /Early time in approved \(OT form from 6:00 AM\)/);
-  });
-
   it("the build is 2026-12-09a", () => {
-    assert.match(html, /const BUILD = "2026-12-09a";/);
+    assert.match(html, /const BUILD = "2026-12-09b";/);
   });
 });
 
