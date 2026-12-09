@@ -57,6 +57,8 @@
 
 [functions.hr-approve]
   timeout = 60
+  # Chromium needs more than the 1024 MB default while it inflates and draws.
+  memory = 2048
   included_files = [
     "public/index.html",
     "public/hr-payroll-sheet.js",
@@ -68,11 +70,9 @@
     "public/separated-roster.json",
     "netlify/lib/fonts/DejaVuSans-subset.ttf",
     "netlify/lib/fonts/DejaVuSans-Bold-subset.ttf",
-    "node_modules/@sparticuz/chromium/**",
-    "node_modules/@sparticuz/chromium/bin/chromium.br",
-    "node_modules/@sparticuz/chromium/bin/fonts.tar.br",
-    "node_modules/@sparticuz/chromium/bin/swiftshader.tar.br",
-    "node_modules/@sparticuz/chromium/bin/al2023.tar.br",
+    "node_modules/@sparticuz/chromium/build/**",
+    "node_modules/@sparticuz/chromium/package.json",
+    "!node_modules/@sparticuz/chromium/bin/**",
     "node_modules/modern-tar/**",
     "node_modules/puppeteer-core/**",
   ]
