@@ -114,13 +114,16 @@ async function signUpload(path) {
   return { uploadUrl, path: clean, token: (json && json.token) || "" };
 }
 
-async function signDownload(path, expiresIn) {
+async function signDownload(path, expiresIn, downloadName) {
   const clean = String(path || "").replace(/^\/+/, "");
   const seconds = Number(expiresIn) > 0 ? Math.floor(Number(expiresIn)) : 120;
+  const body = { expiresIn: seconds };
+  const download = String(downloadName || "").trim();
+  if (download) body.download = download.slice(0, 180);
   const { res, json } = await storageFetch(
     "POST",
     `/object/sign/${BUCKET}/${encodeObjectPath(clean)}`,
-    { expiresIn: seconds }
+    body
   );
   if (!res.ok) throw codedError("upstream_error", storageMessage(json, res.status));
   const signedUrl = absoluteStorageUrl(signedField(json));
@@ -165,6 +168,32 @@ async function putObject(path, bytes, contentType) {
   return { path: clean, size: body.length };
 }
 
+async function removeObject(path) {
+  const clean = String(path || "").replace(/^\/+/, "");
+  if (!clean) throw codedError("bad_request", "A file path is required.");
+  const { res, json } = await storageFetch("DELETE", `/object/${BUCKET}/${encodeObjectPath(clean)}`);
+  if (res.ok || res.status === 404) return { path: clean };
+  throw codedError("upstream_error", storageMessage(json, res.status));
+}
+
+async function statObject(path) {
+  const clean = String(path || "").replace(/^\/+/, "");
+  if (!clean) return false;
+  const { url, key } = requireStorage();
+  let res;
+  try {
+    res = await fetch(`${url}/storage/v1/object/${BUCKET}/${encodeObjectPath(clean)}`, {
+      method: "HEAD",
+      headers: { apikey: key, authorization: `Bearer ${key}` },
+    });
+  } catch {
+    throw codedError("server_unavailable", "Supabase Storage did not answer.");
+  }
+  if (res.status === 400 || res.status === 404) return false;
+  if (!res.ok) throw codedError("upstream_error", `Supabase Storage ${res.status}`);
+  return true;
+}
+
 async function readObject(path) {
   const clean = String(path || "").replace(/^\/+/, "");
   if (!clean || clean.length > 512 || clean.includes("..") || clean.includes("\\") || !/^[A-Za-z0-9._/-]+$/.test(clean)) {
@@ -205,6 +234,8 @@ module.exports = {
   ensureBucket,
   putObject,
   readObject,
+  removeObject,
   signDownload,
   signUpload,
+  statObject,
 };

@@ -287,7 +287,7 @@ describe("Ask the records wiring", () => {
       assert.ok(at > pos, name);
       pos = at;
     }
-    assert.match(html, /const BUILD = "2026-12-09h"/);
+    assert.match(html, /const BUILD = "2026-12-09i"/);
     assert.match(html, /attendance_ranking once/);
     assert.match(html, /range\.statement/);
     assert.match(html, /askRosterRank/);

@@ -33,6 +33,7 @@ const ALLOWED_COLLECTIONS = Object.freeze([
   "discipline",
   "rfds",
   "otbak",
+  "empcontracts",
   "meta",
 ]);
 

@@ -2,6 +2,7 @@
 
 const crypto = require("crypto");
 const { json, requireSession } = require("../lib/session");
+const { canAccessHr } = require("../lib/hr-access");
 const { codedError, errorBody } = require("../lib/coded-error");
 const { formatManilaDate } = require("../lib/manila");
 const {
@@ -70,7 +71,23 @@ function queryPath(event) {
   }
 }
 
-async function uploadUrl(body) {
+function isContractPath(path) {
+  return String(path || "").startsWith("contracts/");
+}
+
+function assertContractAccess(session, path) {
+  if (!isContractPath(path)) return;
+  if (!canAccessHr(session)) {
+    throw codedError("not_granted", "Only HR and admin can open employee contracts.");
+  }
+}
+
+function downloadName(path) {
+  const base = String(path || "").split("/").pop() || "contract";
+  return base.slice(0, 180);
+}
+
+async function uploadUrl(body, session) {
   const size = Number(body && body.size);
   if (!Number.isFinite(size) || size < 0) {
     throw codedError("bad_request", "size is required.");
@@ -82,6 +99,7 @@ async function uploadUrl(body) {
     parentId: body && body.parentId,
     title: body && body.title,
   });
+  assertContractAccess(session, path);
   await ensureBucket();
   const signed = await signUpload(path);
   return { uploadUrl: signed.uploadUrl, path };
@@ -93,11 +111,13 @@ exports.handler = async (event) => {
       return { statusCode: 204, body: "" };
     }
 
-    requireSession(event);
+    const session = requireSession(event);
 
     if (event.httpMethod === "GET") {
       const path = assertSafePath(queryPath(event));
-      const signed = await signDownload(path, DOWNLOAD_TTL);
+      assertContractAccess(session, path);
+      const q = (event && event.queryStringParameters) || {};
+      const signed = await signDownload(path, DOWNLOAD_TTL, q.download ? downloadName(path) : "");
       return {
         statusCode: 302,
         headers: {
@@ -118,7 +138,7 @@ exports.handler = async (event) => {
     if (op !== "upload_url") {
       throw codedError("bad_request", `Unknown file op: ${op || "(none)"}`);
     }
-    return json(200, await uploadUrl(body));
+    return json(200, await uploadUrl(body, session));
   } catch (err) {
     const status = err.statusCode || (err instanceof SyntaxError ? 400 : 500);
     return json(status, errorBody(err));

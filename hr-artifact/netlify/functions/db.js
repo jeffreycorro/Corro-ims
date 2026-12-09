@@ -1,6 +1,7 @@
 "use strict";
 
 const { json, requireSession } = require("../lib/session");
+const { canAccessHr } = require("../lib/hr-access");
 const { parsePath, assertCollection } = require("../lib/collections");
 const {
   acquireLock,
@@ -215,12 +216,31 @@ exports.handler = async (event) => {
 
     const session = requireSession(event);
 
+    function rejectContractWrite(collection) {
+      if (collection !== "empcontracts") return null;
+      return json(403, {
+        error: "Contract files are saved from the upload. They are not edited as a record.",
+        code: "not_granted",
+      });
+    }
+
+    function rejectContractRead(collection) {
+      if (collection !== "empcontracts") return null;
+      if (canAccessHr(session)) return null;
+      return json(403, {
+        error: "Only HR and admin can open employee contracts.",
+        code: "not_granted",
+      });
+    }
+
     const body = JSON.parse(event.body || "{}");
     const op = body.op;
     const tz = { timezone: "Asia/Manila", serverTime: formatManilaIso() };
 
     if (op === "get") {
       const { collection, id } = parsePath(body.path, body.id);
+      const hidden = rejectContractRead(collection);
+      if (hidden) return hidden;
       const row = await getDoc(collection, id);
       if (collection === "employees" && row) {
         const byId = await loadEmployeeTombstones();
@@ -257,6 +277,8 @@ exports.handler = async (event) => {
 
     if (op === "set") {
       const { collection, id } = parsePath(body.path, body.id);
+      const blocked = rejectContractWrite(collection);
+      if (blocked) return blocked;
       if (body.data === undefined) {
         return json(400, { error: "data is required" });
       }
@@ -370,6 +392,8 @@ exports.handler = async (event) => {
 
     if (op === "delete") {
       const { collection, id } = parsePath(body.path, body.id);
+      const blocked = rejectContractWrite(collection);
+      if (blocked) return blocked;
       if (collection === "reminders" || collection === "docreg") {
         await retireReminderNumber(collection, id);
       }
@@ -431,6 +455,8 @@ exports.handler = async (event) => {
 
     if (op === "list") {
       const collection = assertCollection(body.collection || body.name);
+      const hidden = rejectContractRead(collection);
+      if (hidden) return hidden;
       let rows = await listCollection(collection);
       if (collection === "employees") {
         const byId = await loadEmployeeTombstones();
