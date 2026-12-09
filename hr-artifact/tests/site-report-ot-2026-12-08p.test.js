@@ -444,7 +444,7 @@ describe("2026-12-08p the phone page", () => {
 });
 
 describe("2026-12-08p build", () => {
-  it("this is build 2026-12-09b", () => {
-    assert.match(html, /const BUILD = "2026-12-09b"/);
+  it("this is build 2026-12-09d", () => {
+    assert.match(html, /const BUILD = "2026-12-09d"/);
   });
 });

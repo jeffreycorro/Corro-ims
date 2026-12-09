@@ -1,7 +1,7 @@
 "use strict";
 
 /**
- * Morning and afternoon site reports (build 2026-12-08l).
+ * Morning and afternoon site reports (build 2026-12-08l; files 2026-12-09d).
  *
  * Jeffrey, 8 Dec 2026: "how about filing of morning and afternoon report ...
  * QR also to make it easier for them where they can attach photos ... and hr
@@ -27,6 +27,25 @@ const PARTS = Object.freeze(["am", "pm"]);
 const PART_LABEL = Object.freeze({ am: "Morning", pm: "Afternoon" });
 const STATUSES = Object.freeze(["New", "Accepted", "Rejected"]);
 const MAX_PHOTOS = 8;
+/* 2026-12-09d: files beside the photos (Jeffrey, 9 Dec 2026: "can they
+   attach attachments ?" → "Yes, add files"). PDF, Word, Excel, CSV or text,
+   up to 3 in one report and 3 MB in all, so a report with 8 photos still
+   goes in one request (Netlify takes at most 6 MB). Pictures go through the
+   photo buttons, which stamp them. */
+const MAX_FILES = 3;
+const MAX_FILES_BYTES = 3 * 1024 * 1024;
+const MIN_FILE_BYTES = 8;
+const FILE_KINDS = Object.freeze({
+  pdf: { type: "application/pdf", label: "PDF" },
+  doc: { type: "application/msword", label: "Word" },
+  docx: { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", label: "Word" },
+  xls: { type: "application/vnd.ms-excel", label: "Excel" },
+  xlsx: { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", label: "Excel" },
+  csv: { type: "text/csv", label: "CSV" },
+  txt: { type: "text/plain", label: "text" },
+});
+const FILE_TYPES = Object.freeze(Object.keys(FILE_KINDS).map(function (k) { return FILE_KINDS[k].type; }).filter(function (t, i, a) { return a.indexOf(t) === i; }));
+const FILE_DATA_RE = /^data:[^;,]{0,120}(?:;[^;,]{0,60})*;base64,([A-Za-z0-9+/]*={0,2})$/;
 const MAX_WORK = 2000;
 const MAX_PEOPLE = 400;
 const CLIENT_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
@@ -108,14 +127,77 @@ function fail(code, error) {
   return { status: 400, error: { code: code, error: error } };
 }
 
+/* ---- files (2026-12-09d) ---- */
+
+/* "Delivery receipt (DR 0412).pdf": the name HR sees and downloads, with no
+   folder, control or odd characters; the extension says the kind. */
+function fileName(raw) {
+  let n = str(raw).split(/[\\/]/).pop().normalize("NFC");
+  n = n.replace(/[\u0000-\u001f\u007f<>:"|?*;]+/g, " ").replace(/\s+/g, " ").trim();
+  const m = /\.([A-Za-z0-9]{1,5})$/.exec(n);
+  const ext = m ? m[1].toLowerCase() : "";
+  let stem = m ? n.slice(0, -m[0].length).trim() : n;
+  if (stem.length > 90) stem = stem.slice(0, 90).trim();
+  if (!stem) stem = "file";
+  return { name: ext ? stem + "." + ext : stem, ext: ext };
+}
+
+function hasBytes(buf, text, limit) {
+  return buf.subarray(0, limit || buf.length).indexOf(Buffer.from(text, "latin1")) >= 0;
+}
+
+/* The kind comes from the extension, and the first bytes have to agree: a
+   renamed picture or program is refused, whatever the phone called it. */
+function fileKindOf(ext, buf) {
+  const kind = FILE_KINDS[ext];
+  if (!kind) return null;
+  const head = buf.subarray(0, 8);
+  const ole = head.length >= 8 && head.equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]));
+  const zip = buf.length > 4 && buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04;
+  if (ext === "pdf") return hasBytes(buf, "%PDF-", 1024) ? kind : null;
+  if (ext === "doc" || ext === "xls") return ole ? kind : null;
+  if (ext === "docx") return zip && hasBytes(buf, "word/") ? kind : null;
+  if (ext === "xlsx") return zip && hasBytes(buf, "xl/") ? kind : null;
+  /* csv and txt: plain text, no zero bytes */
+  return buf.indexOf(0) < 0 ? kind : null;
+}
+
+/* raw = [{name, data: data URL}] from the phone →
+   {files: [{name, ext, type, bytes}]} or a 400 */
+function filesOf(raw) {
+  if (raw == null) return { files: [] };
+  if (!Array.isArray(raw)) return fail("bad_file", "The files did not come through. Add them again.");
+  if (raw.length > MAX_FILES) return fail("too_many_files", "At most " + MAX_FILES + " files in one report.");
+  const out = [];
+  let total = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const f = raw[i] || {};
+    const label = "File " + (i + 1) + ": ";
+    const nm = fileName(f.name);
+    if (!FILE_KINDS[nm.ext]) {
+      return fail("bad_file", label + "only PDF, Word, Excel, CSV or text files. Add pictures with Take photo or From gallery.");
+    }
+    const m = FILE_DATA_RE.exec(str(f.data));
+    if (!m) return fail("bad_file", label + "it did not come through. Add it again.");
+    const bytes = Buffer.from(m[1], "base64");
+    if (bytes.length < MIN_FILE_BYTES) return fail("bad_file", label + "it is empty. Add it again.");
+    total += bytes.length;
+    if (total > MAX_FILES_BYTES) return fail("files_too_large", "The files are more than 3 MB in all. Send a smaller file, or take photos of the pages instead.");
+    const kind = fileKindOf(nm.ext, bytes);
+    if (!kind) return fail("bad_file", label + nm.name + " is not a real " + FILE_KINDS[nm.ext].label + " file. Save it again and add it, or take a photo of it.");
+    out.push({ name: nm.name, ext: nm.ext, type: kind.type, bytes: bytes });
+  }
+  return { files: out };
+}
+
 /* Check what the phone sent and build the row. ctx:
      filer   the roster entry of the person filing ({id, empId, name}) or null
      byPid   opaque id → roster entry, for the people ticked
      sites   the active site names
      pins    pinnedSites(projects)
      meta    {ip, userAgent}
-   The photos are uploaded by the caller to photo_paths, then the row is
-   written. */
+   The photos are uploaded by the caller to photo_paths and the files
+   (2026-12-09d) to files[].path, then the row is written. */
 function reportRow(body, ctx, now) {
   const b = body || {};
   const c = ctx || {};
@@ -148,6 +230,8 @@ function reportRow(body, ctx, now) {
     if (d.error) return fail(d.error.code, "Photo " + (i + 1) + ": " + d.error.error.replace("Take your picture first.", "it did not come through.").replace(/Take it again\.$/, "Add it again."));
     photos.push(d.bytes);
   }
+  const attached = filesOf(b.files);
+  if (attached.status) return attached;
 
   const at = now || new Date();
   const counted = clock.countedTime(at, b);
@@ -173,6 +257,9 @@ function reportRow(body, ctx, now) {
     absent_count: people.length - present,
     work_done: work,
     photo_paths: photos.map(function (_, i) { return day + "/" + id + "-" + (i + 1) + ".jpg"; }),
+    files: attached.files.map(function (f, i) {
+      return { path: day + "/" + id + "-f" + (i + 1) + "." + f.ext, name: f.name, type: f.type, bytes: f.bytes.length };
+    }),
     lat: hasFix ? lat : null,
     lng: hasFix ? lng : null,
     accuracy_m: hasFix ? clock.num(b.accuracy) : null,
@@ -192,7 +279,7 @@ function reportRow(body, ctx, now) {
     ip: str(meta.ip).slice(0, 64),
     user_agent: str(meta.userAgent).slice(0, 300),
   };
-  return { status: 200, row: row, photos: photos };
+  return { status: 200, row: row, photos: photos, files: attached.files };
 }
 
 /* ---- overtime (build 2026-12-08p) ----
@@ -435,6 +522,7 @@ function receipt(row) {
     present: Number(row.present_count) || 0,
     absent: Number(row.absent_count) || 0,
     photos: Array.isArray(row.photo_paths) ? row.photo_paths.length : 0,
+    files: Array.isArray(row.files) ? row.files.length : 0,
     filer: str(row.filer_name),
     ot: otSummary(row.ot),
   };
@@ -477,14 +565,29 @@ function decision(body, who, now) {
 const LIST_COLUMNS = [
   "id", "work_date", "part", "site", "filer_emp_id", "filer_name", "people", "present_count", "absent_count",
   "work_done", "photo_paths", "lat", "lng", "accuracy_m", "site_m", "site_radius_m", "submitted_at", "counted_at",
-  "offline", "clock_check", "status", "decided_at", "decided_by", "decision_note", "applied", "ot",
+  "offline", "clock_check", "status", "decided_at", "decided_by", "decision_note", "applied", "ot", "files",
 ];
-/* 08p: before migration 20261208000006 the table has no ot column */
-const BASE_LIST_COLUMNS = LIST_COLUMNS.filter(function (c) { return c !== "ot"; });
+/* 2026-12-09d: before migration 20261209000001 the table has no files column */
+const NO_FILES_LIST_COLUMNS = LIST_COLUMNS.filter(function (c) { return c !== "files"; });
+/* 08p: before migration 20261208000006 the table has no ot column either */
+const BASE_LIST_COLUMNS = NO_FILES_LIST_COLUMNS.filter(function (c) { return c !== "ot"; });
+
+/* Which new column a "column not found" error is about: "files", "ot" or "". */
+function missingColumnName(err) {
+  const d = (err && err.details) || {};
+  const text = str(d.message || (err && err.message));
+  const m = /'(files|ot)' column|column [a-z_]*\.?(files|ot)\b/i.exec(text);
+  return m ? (m[1] || m[2]).toLowerCase() : "";
+}
 
 module.exports = {
   BASE_LIST_COLUMNS,
+  FILE_KINDS,
+  FILE_TYPES,
   LIST_COLUMNS,
+  MAX_FILES,
+  MAX_FILES_BYTES,
+  NO_FILES_LIST_COLUMNS,
   OT_REASONS,
   OT_START,
   MAX_PHOTOS,
@@ -496,9 +599,13 @@ module.exports = {
   activeSites,
   crewOf,
   decision,
+  fileKindOf,
+  fileName,
+  filesOf,
   findSite,
   lastNightForPhone,
   lastNightOf,
+  missingColumnName,
   otConfirmOf,
   otHours,
   otPlanOf,

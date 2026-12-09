@@ -23,6 +23,10 @@
  * HR also prints the day's site report (every site's reports, names and
  * photos) and the A4 QR poster for /report.
  *
+ * 2026-12-09d: a report can carry up to 3 files (PDF, Word, Excel, CSV or
+ * text). They show under the photos as links (a PDF opens, the others
+ * download under the name the phone sent) and by name on the printed day.
+ *
  * Loaded by claude-shim.js. Does not rewrite the artifact.
  */
 (function (root, factory) {
@@ -210,7 +214,7 @@
   }
   function state(S) {
     S.ui = S.ui || {};
-    if (!S.ui.sr) S.ui.sr = { date: "", rows: [], photos: {}, loadedFor: "", loading: false, error: "", show: "waiting", choice: {} };
+    if (!S.ui.sr) S.ui.sr = { date: "", rows: [], photos: {}, files: {}, loadedFor: "", loading: false, error: "", show: "waiting", choice: {} };
     return S.ui.sr;
   }
   function toast(host, msg, kind) {
@@ -246,6 +250,7 @@
       if (sr.date !== date) return;
       sr.rows = j.rows || [];
       sr.photos = j.photos || {};
+      sr.files = j.files || {};
       sr.loadedFor = date;
       sr.loading = false;
       rerender(host);
@@ -290,7 +295,21 @@
     var cls = f.level === "bad" ? "crit" : f.level === "warn" ? "warn" : "mut";
     return '<span class="pill ' + cls + '" style="white-space:normal;margin:2px 4px 2px 0;display:inline-block">' + esc(f.text) + "</span>";
   }
-  function reportCell(r, photos, part) {
+  /* 2026-12-09d: a report's files, as links HR opens or downloads */
+  function sizeOf(n) {
+    n = Number(n) || 0;
+    return n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + " KB" : (n / 1048576).toFixed(1) + " MB";
+  }
+  function filesHtml(r, links) {
+    var list = (r && Array.isArray(r.files) ? r.files : []).filter(function (f) { return f && f.path; });
+    if (!list.length) return "";
+    return '<div style="margin-top:6px">' + list.map(function (f) {
+      var u = (links || {})[f.path];
+      var label = esc(f.name || "file") + ' <span class="lbl">' + esc(sizeOf(f.bytes)) + "</span>";
+      return '<div style="margin-top:2px">File: ' + (u ? '<a href="' + esc(u) + '" target="_blank" rel="noopener">' + label + "</a>" : label + ' <span class="lbl">(link not ready, reload)</span>') + "</div>";
+    }).join("") + "</div>";
+  }
+  function reportCell(r, photos, part, files) {
     if (!r) return '<div class="lbl">' + esc(PART_LABEL[part]) + " report not filed</div>";
     var here = (r.people || []).filter(function (p) { return p.present; }).length;
     var shots = (r.photo_paths || []).map(function (p, i) {
@@ -303,6 +322,7 @@
       + '<div style="margin:4px 0"><b>' + here + "</b> here · " + ((r.people || []).length - here) + " not here</div>"
       + (r.work_done ? '<div style="white-space:pre-wrap;margin:4px 0">' + esc(r.work_done) + "</div>" : '<div class="lbl">No work notes.</div>')
       + '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">' + (shots || '<span class="lbl">no photos</span>') + "</div>"
+      + filesHtml(r, files)
       + otHtml(r.ot);
   }
   /* 08p: the overtime on a report, for the printed day */
@@ -371,8 +391,8 @@
       + '<span class="pill ' + (g.status === "New" ? "warn" : g.status === "Accepted" ? "ok" : "mut") + '">' + esc(g.status === "New" ? "waiting" : g.status.toLowerCase()) + "</span>"
       + '<div style="margin-left:auto">' + actions + "</div></div><div class=\"card-b\">"
       + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">'
-      + '<div style="border:1px solid var(--line,#ddd);border-radius:8px;padding:10px">' + reportCell(g.am, sr.photos, "am") + "</div>"
-      + '<div style="border:1px solid var(--line,#ddd);border-radius:8px;padding:10px">' + reportCell(g.pm, sr.photos, "pm") + "</div></div>"
+      + '<div style="border:1px solid var(--line,#ddd);border-radius:8px;padding:10px">' + reportCell(g.am, sr.photos, "am", sr.files) + "</div>"
+      + '<div style="border:1px solid var(--line,#ddd);border-radius:8px;padding:10px">' + reportCell(g.pm, sr.photos, "pm", sr.files) + "</div></div>"
       + (g.flags.length ? '<div style="margin-top:8px">' + g.flags.map(flagHtml).join("") + "</div>" : "")
       + (g.plan.notOnDay.length && g.dmExists ? '<div class="lbl" style="margin-top:6px">Not on Daily Manpower that day (Accept skips them): ' + esc(g.plan.notOnDay.join(", ")) + "</div>" : "")
       + '<div class="tbl-wrap" style="margin-top:10px"><table class="tbl"><thead><tr><th>Name</th><th>Morning</th><th>Afternoon</th><th>Daily Manpower now</th><th>On Accept</th></tr></thead><tbody>'
@@ -426,6 +446,7 @@
           + (r ? " · " + esc(clockOf(r.counted_at || r.submitted_at)) + " · by " + esc(r.filer_name)
             + (r.work_done ? '<div style="white-space:pre-wrap;margin-top:1mm">' + esc(r.work_done) + "</div>" : "")
             + otPrint(r.ot)
+            + (Array.isArray(r.files) && r.files.length ? '<div style="margin-top:1mm"><b>Files</b> (in the HR portal): ' + esc(r.files.map(function (f) { return f.name; }).join("; ")) + "</div>" : "")
             : ' <i>not filed</i>')
           + "</td>";
       });
@@ -927,6 +948,7 @@
     attach: attach,
     LIVE_REPORT: LIVE_REPORT,
     clockOf: clockOf,
+    filesHtml: filesHtml,
     flagsFor: flagsFor,
     groupReports: groupReports,
     longDate: longDate,
