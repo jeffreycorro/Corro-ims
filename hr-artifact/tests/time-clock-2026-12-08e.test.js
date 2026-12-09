@@ -18,6 +18,7 @@ const ROOT = path.join(__dirname, "..");
 const lib = require("../netlify/lib/time-clock");
 const fn = require("../netlify/functions/time-clock");
 const tc = require("../public/hr-timeclock");
+require("../public/hr-dm-lock"); /* 2026-12-09f: Accept stamps each time with its punch */
 
 const html = fs.readFileSync(path.join(ROOT, "public/index.html"), "utf8");
 const shim = fs.readFileSync(path.join(ROOT, "public/claude-shim.js"), "utf8");
@@ -326,6 +327,7 @@ describe("2026-12-08e HR review: pins, flags and Accept", () => {
       assert.equal(saved[0].rec.rows.e1253.in, "7:52 AM", "the exact phone time (2026-12-09b)");
       assert.equal(saved[0].rec.rows.e1253.out, "4:40 PM");
       assert.equal(saved[0].rec.rows.e1253.s, "Present", "status is left to HR");
+      assert.deepEqual(saved[0].rec.rows.e1253.clk, { in: "tp_" + "a".repeat(32), out: "tp_" + "c".repeat(32) }, "2026-12-09f: each time keeps its punch, so Daily Manpower locks it");
       assert.match(saved[0].why, /phone time clock/);
       assert.equal(calls[0].action, "decide");
       assert.equal(calls[0].status, "Accepted");
@@ -392,7 +394,7 @@ describe("2026-12-08e 201 photo and the QR poster", () => {
 
 describe("2026-12-08e wiring", () => {
   it("is build 2026-12-08l and loads the time clock companion", () => {
-    assert.match(html, /const BUILD = "2026-12-09e"/);
+    assert.match(html, /const BUILD = "2026-12-09f"/);
     assert.match(shim, /loadCompanion\("\/hr-timeclock\.js", "data-hr-timeclock"\)/);
     assert.match(shim, /loadCompanion\("\/hr-qr\.js", "data-hr-qr"\)/);
   });
