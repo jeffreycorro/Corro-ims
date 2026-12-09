@@ -424,7 +424,7 @@ describe("2026-12-09d HR's Site Reports screen", () => {
 });
 
 describe("the current build", () => {
-  it("this is build 2026-12-09d", () => {
-    assert.match(html, /const BUILD = "2026-12-09d"/);
+  it("this is build 2026-12-09e", () => {
+    assert.match(html, /const BUILD = "2026-12-09e"/);
   });
 });
