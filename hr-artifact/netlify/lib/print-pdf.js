@@ -128,32 +128,96 @@ function pdfBytes(value) {
   return buf;
 }
 
+/* Must match the installed @sparticuz/chromium. v158 is chrome-headless-shell.
+   Puppeteer's headless:true adds --headless=new, which that binary does not
+   implement, so the launch has to be headless:"shell". executablePath() with
+   no directory uses import.meta.url, and esbuild does not leave that pointing
+   at node_modules. chromium.br is 72 MB; if the function zip left it out, the
+   release pack is the fallback. */
+const CHROMIUM_VERSION = "158.0.0";
+const CHROMIUM_BIN_FILES = ["chromium.br", "fonts.tar.br", "swiftshader.tar.br", "al2023.tar.br"];
+
 function chromiumModule(mod) {
   if (mod && typeof mod.executablePath === "function") return mod;
   if (mod && mod.default && typeof mod.default.executablePath === "function") return mod.default;
   return null;
 }
 
+function serverChromiumBin() {
+  const roots = [];
+  try {
+    roots.push(path.dirname(require.resolve("@sparticuz/chromium/package.json")));
+  } catch (e) {}
+  roots.push(path.join(__dirname, "../../node_modules/@sparticuz/chromium"));
+  roots.push(path.join(process.cwd(), "node_modules/@sparticuz/chromium"));
+  roots.push("/var/task/node_modules/@sparticuz/chromium");
+  for (let i = 0; i < roots.length; i++) {
+    const bin = path.join(roots[i], "bin");
+    const packed = CHROMIUM_BIN_FILES.every(function (name) {
+      return fs.existsSync(path.join(bin, name));
+    });
+    if (packed) return bin;
+  }
+  return "";
+}
+
+function chromiumPackUrl() {
+  const arch = process.arch === "arm64" ? "arm64" : "x64";
+  return "https://github.com/Sparticuz/chromium/releases/download/v" + CHROMIUM_VERSION
+    + "/chromium-v" + CHROMIUM_VERSION + "-pack." + arch + ".tar";
+}
+
+let lastChromiumError = "";
+
+/* The package unpacks Amazon Linux libraries only when AWS_EXECUTION_ENV or
+   AWS_LAMBDA_JS_RUNTIME names a Node major like "22.x". That decision runs
+   when the module is first loaded. */
+function markAmazonLinux() {
+  const onLambda = !!(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT);
+  if (!onLambda) return;
+  const named = (process.env.AWS_EXECUTION_ENV || "") + " " + (process.env.AWS_LAMBDA_JS_RUNTIME || "");
+  if (/\d+\.x/.test(named)) return;
+  const major = String(process.versions.node || "22").split(".")[0];
+  process.env.AWS_LAMBDA_JS_RUNTIME = "nodejs" + major + ".x";
+}
+
 async function sparticuzLaunch() {
   let loaded;
   try {
+    markAmazonLinux();
     loaded = chromiumModule(require("@sparticuz/chromium"));
   } catch (e) {
+    lastChromiumError = "Could not load @sparticuz/chromium. " + String(e && e.message || e);
+    console.error("HR payroll PDF renderer:", lastChromiumError);
     return null;
   }
-  if (!loaded) return null;
+  if (!loaded) {
+    lastChromiumError = "@sparticuz/chromium did not export executablePath.";
+    return null;
+  }
   try {
     loaded.setGraphicsMode = false;
-    const executablePath = await loaded.executablePath();
-    if (!executablePath) return null;
+    const bin = serverChromiumBin();
+    const source = bin || chromiumPackUrl();
+    if (!bin) {
+      console.error("HR payroll PDF renderer: chromium.br is not in the function bundle. Downloading " + source);
+    }
+    const executablePath = await loaded.executablePath(source);
+    if (!executablePath || !fs.existsSync(executablePath)) {
+      lastChromiumError = "Chromium did not extract from " + source + ".";
+      return null;
+    }
+    const puppeteer = require("puppeteer-core");
+    const args = await puppeteer.defaultArgs({ args: loaded.args, headless: "shell" });
     return {
       executablePath: executablePath,
-      args: loaded.args,
-      headless: loaded.headless === undefined ? true : loaded.headless,
+      args: args,
+      headless: "shell",
       defaultViewport: loaded.defaultViewport || { width: 1400, height: 900 },
     };
   } catch (e) {
-    console.error("HR payroll PDF renderer:", e && e.message ? e.message : e);
+    lastChromiumError = String(e && e.message || e).slice(0, 300);
+    console.error("HR payroll PDF renderer:", lastChromiumError);
     return null;
   }
 }
@@ -211,7 +275,8 @@ async function browserPdf(html) {
       const buf = pdfBytes(bytes);
       if (buf) return buf;
     } catch (e) {
-      console.error("HR payroll PDF renderer:", e && e.message ? e.message : e);
+      lastChromiumError = String(e && e.message || e).slice(0, 300);
+      console.error("HR payroll PDF renderer:", lastChromiumError);
     } finally {
       if (browser) {
         try { await browser.close(); } catch (e2) {}
@@ -365,15 +430,20 @@ async function renderPrintPdf(html, opts) {
     /* An approved RFD has to be the portal print, drawn by Chromium.
        The text fallback is a single left column and is not stored. */
     if (/data-rfd-print="portal"/.test(String(html || ""))) {
-      throw new Error("The disbursement PDF could not be drawn. The browser did not start.");
+      const why = lastChromiumError ? " " + lastChromiumError : "";
+      throw new Error("The disbursement PDF could not be drawn. The browser did not start." + why);
     }
   }
   return pdfLibPdf(html);
 }
 
 module.exports = {
+  CHROMIUM_BIN_FILES,
+  CHROMIUM_VERSION,
   decodeDataUrl,
   htmlText,
   sanitizeForFont,
+  serverChromiumBin,
+  sparticuzLaunch,
   renderPrintPdf,
 };

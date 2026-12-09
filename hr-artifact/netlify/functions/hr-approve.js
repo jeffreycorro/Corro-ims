@@ -15,6 +15,11 @@ exports.config = {
     "netlify/lib/fonts/DejaVuSans-subset.ttf",
     "netlify/lib/fonts/DejaVuSans-Bold-subset.ttf",
     "node_modules/@sparticuz/chromium/**",
+    "node_modules/@sparticuz/chromium/bin/chromium.br",
+    "node_modules/@sparticuz/chromium/bin/fonts.tar.br",
+    "node_modules/@sparticuz/chromium/bin/swiftshader.tar.br",
+    "node_modules/@sparticuz/chromium/bin/al2023.tar.br",
+    "node_modules/modern-tar/**",
     "node_modules/puppeteer-core/**",
   ],
 };
