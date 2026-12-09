@@ -485,7 +485,7 @@ var CONTAINER_L = 20, REORDER_L = 200, CRITICAL_L = 80;
    This label is inside the page function. The shim reads window.BUILD when it
    sends a save. Without that copy every save goes out with an empty build and
    the server answers "Reload the page". */
-var BUILD = "2026-12-09 d";
+var BUILD = "2026-12-09 e";
 try { window.BUILD = BUILD; } catch (e) {}
 var DAY = 86400000, MO = 30.44;
 
@@ -2368,6 +2368,29 @@ function planLiquidationLedgerWrite(entry, reserve, ledgerHitCount){
   if(!approvedVrfMayJoinLedger(entry, reserve)) return "refuse";
   return "seed";
 }
+/* The local month cache can still be the pre-liquidation hold. The shared
+   ledger is the one that already has the posted line. */
+async function livePostedLedgerCount(no, entry){
+  no=String(no||"").trim();
+  if(!no||!S.db) return 0;
+  var months={};
+  function add(m){ m=String(m||"").trim(); if(/^\d{4}-\d{2}$/.test(m)) months[m]=1; }
+  add(monthKey(entry&&entry.date));
+  add(entry&&entry.month);
+  var rows0=(entry&&entry.rows)||[];
+  if(rows0[0]) add(rows0[0].month);
+  Object.keys(S.ledger||{}).forEach(add);
+  var n=0, keys=Object.keys(months), i, j, doc, rows;
+  for(i=0;i<keys.length;i++){
+    try{ doc=await readDocLive("ledger/"+keys[i]); }
+    catch(eLive){ continue; }
+    rows=(doc&&doc.rows)||[];
+    for(j=0;j<rows.length;j++){
+      if(rows[j]&&String(rows[j].vrf)===no&&!staleHoldLedgerRow(rows[j])) n++;
+    }
+  }
+  return n;
+}
 function ledgerLineFromHoldRow(entry, row){
   row=row||{}; entry=entry||{};
   var mk=row.month||monthKey(row.date)||monthKey(entry.date)||iso().slice(0,7);
@@ -2696,6 +2719,15 @@ async function liquidateVrf(entry,edits,added,by,note,outcome,voucherRaw,proof){
   }else{
     var reserveForPlan=reserveForVrf(entry);
     var plan=planLiquidationLedgerWrite(entry, reserveForPlan, ledgerRowsForVrf(no).length);
+    /* Seed appends. A stale tab still looks Open and has no posted row, so it
+       would seed again and the server used to concatenate a second copy
+       (VRF 6521, 2026-12-09). If the shared ledger already has this VRF,
+       replace those lines instead. */
+    if(plan==="seed"){
+      var liveHits=0;
+      try{ liveHits=await livePostedLedgerCount(no, entry); }catch(eLiveHits){ liveHits=0; }
+      if(liveHits>0) plan="update";
+    }
     var extras=addedLiquidationLines(entry, added, stamp);
     if(plan==="seed"){
       /* Keep this VRF number. Do not remint, and do not require a part
@@ -4859,14 +4891,19 @@ async function appendLedger(month,rows){
       missedAppend.code="not_confirmed";
       throw missedAppend;
     }
-    rememberLedger(month, no, rows, "append");
+    var applied=(ack&&ack.mode==="replace")?"replace":"append";
+    rememberLedger(month, no, rows, applied);
     stampLedgerRev(month, no, ack.rev);
     return;
   }
   var cur=await readLedgerRows(month, no);
   var kept=cur.filter(function(row){ return !row || String(row.vrf)!==no; });
   var mine=cur.filter(function(row){ return row && String(row.vrf)===no; });
-  var next=kept.concat(mine).concat(rows);
+  var appliedLocal="append";
+  if(window.VrfLiquidation&&typeof window.VrfLiquidation.ledgerLiquidationWriteMode==="function"){
+    appliedLocal=window.VrfLiquidation.ledgerLiquidationWriteMode(mine, rows, "append");
+  }
+  var next=appliedLocal==="replace"?kept.concat(rows):kept.concat(mine).concat(rows);
   S.ledger[month]=next;
   _vrfs=null; _lw=null; _cons=null;   /* the derived views are stale the moment a line lands */
   await writeDoc("ledger/"+month,{month:month,rows:next});

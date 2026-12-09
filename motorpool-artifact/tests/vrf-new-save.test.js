@@ -24,7 +24,7 @@ delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 
 const { handler } = require("../netlify/functions/db");
 
-const PAGE_BUILD = "2026-12-09 d";
+const PAGE_BUILD = "2026-12-09 e";
 const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
 
 const app = { nextVrf: 6123, nextReserve: 109 };
@@ -708,7 +708,7 @@ describe("new VRF save against the live store", () => {
     assert.equal(page.__api.BUILD, PAGE_BUILD);
     assert.equal(page.BUILD, PAGE_BUILD);
     assert.match(html, /window\.BUILD = BUILD/);
-    assert.match(html, /var BUILD = "2026-12-09 d"/);
+    assert.match(html, /var BUILD = "2026-12-09 e"/);
   });
 
   it("names gateWrite when the shim cannot see the page build", async () => {
@@ -1106,5 +1106,116 @@ describe("new VRF save against the live store", () => {
     );
     assert.equal(page.__blobSets.length, 0);
     assert.equal(reserveCount(), 1);
+  });
+
+  it("does not append a second fuel line when a stale page liquidates VRF 6521 again", async () => {
+    const firstAt = "2026-12-09T02:16:00.000Z";
+    const posted = {
+      month: "2026-12",
+      date: "2026-12-09",
+      vrf: "6521",
+      veh: "SV-12",
+      cat: "Fuel — Diesel",
+      item: "Fuel",
+      qty: 35.91,
+      price: 83.8,
+      total: 3009.26,
+      liters: 35.91,
+      unit: "liters",
+      reserve: "507",
+      vstatus: "Variance pending",
+      liq: {
+        at: firstAt,
+        by: "brinneshiel",
+        note: "na full tank na",
+        outcome: "bought",
+        variancePending: true,
+        varianceExplanation: "na full tank na",
+        varianceAmount: -290.74,
+        proof: { actual: 3009.26, approved: 3300, variancePending: true, varianceExplanation: "na full tank na" },
+      },
+    };
+    records["reserve:507"] = {
+      id: "reserve:507",
+      kind: "reserve",
+      reserve_no: "507",
+      vrf_no: "6521",
+      live: true,
+      year: "2026",
+      month: null,
+      data: {
+        no: "507",
+        vrfNo: "6521",
+        vrfs: ["6521"],
+        date: "2026-12-09",
+        status: "Approved",
+        veh: "SV-12",
+        work: "FUEL-RES",
+        budget: 3300,
+        approvedBudget: 3300,
+        approvedBy: "Jeffrey James M. Corro",
+        approvedAt: "2026-12-09T01:00:00.000Z",
+        draftLines: [{ cat: "Fuel — Diesel", item: "Fuel", qty: 40, price: 82.5, liters: 40, unit: "liters", work: "FUEL-RES" }],
+        requestedBy: "brinneshiel",
+      },
+      updated_at: stamp(),
+    };
+    records["ledger:6521"] = {
+      id: "ledger:6521",
+      kind: "ledger",
+      reserve_no: "507",
+      vrf_no: "6521",
+      live: false,
+      year: "2026",
+      month: "2026-12",
+      data: { month: "2026-12", vrf: "6521", rows: [JSON.parse(JSON.stringify(posted))] },
+      updated_at: stamp(),
+    };
+    const state = page.__api.getS();
+    state.reserves = state.reserves.concat([JSON.parse(JSON.stringify(records["reserve:507"].data))]);
+    /* The open tab never received the 10:16 liquidation. It still shows the hold. */
+    delete state.ledger["2026-12"];
+    page.__api.resetIndex();
+    const stale = page.__api.vrfByNo("6521");
+    assert.equal(stale.status, "Open");
+    assert.equal(stale.liq, null);
+    assert.equal((state.ledger["2026-12"] || []).some((row) => row && row.vrf === "6521"), false);
+
+    const proof = {
+      v: 1,
+      actual: 3009.26,
+      approved: 3300,
+      date: "2026-12-09",
+      by: "brinneshiel",
+      variancePending: true,
+      varianceExplanation: "na full tank na",
+      varianceAmount: -290.74,
+    };
+    await page.__api.liquidateVrf(stale, [{ qty: 35.91, price: 83.8 }], [], "brinneshiel", "na full tank na", "bought", proof);
+    const stored = records["ledger:6521"].data.rows;
+    assert.equal(stored.length, 1);
+    assert.equal(stored[0].vstatus, "Variance pending");
+    assert.ok(Math.abs(stored[0].total - 3009.26) < 0.05);
+    assert.notEqual(stored[0].liq.at, firstAt);
+    assert.equal(records["reserve:507"].data.status, "Approved");
+    const local = [];
+    Object.keys(state.ledger || {}).forEach((month) => {
+      (state.ledger[month] || []).forEach((row) => {
+        if (row && String(row.vrf) === "6521") local.push(row);
+      });
+    });
+    assert.equal(local.length, 1);
+
+    /* A client that already chose seed still sends append. The server replaces. */
+    const again = JSON.parse(JSON.stringify(stored[0]));
+    again.liq = Object.assign({}, again.liq, { at: "2026-12-09T03:40:00.000Z" });
+    state.ledger = { "2026-10": JSON.parse(JSON.stringify(records["ledger:6122"].data.rows)) };
+    page.__sent.length = 0;
+    await page.__api.appendLedger("2026-12", [again]);
+    assert.equal(records["ledger:6521"].data.rows.length, 1);
+    assert.equal(records["ledger:6521"].data.rows[0].liq.at, "2026-12-09T03:40:00.000Z");
+    const sent = page.__sent.filter((call) => call.spec && call.spec.kind === "ledger" && call.spec.vrf === "6521");
+    assert.equal(sent[sent.length - 1].spec.mode, "append");
+    assert.ok(Math.abs(records["ledger:6521"].data.rows[0].total - 3009.26) < 0.05);
   });
 });
