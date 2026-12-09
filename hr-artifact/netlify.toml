@@ -18,7 +18,7 @@
 [functions]
   directory = "netlify/functions"
   node_bundler = "esbuild"
-  external_node_modules = ["@netlify/blobs", "@sparticuz/chromium", "puppeteer-core"]
+  external_node_modules = ["@netlify/blobs", "@sparticuz/chromium", "puppeteer-core", "modern-tar"]
 
 [functions.sample]
   timeout = 26
@@ -69,6 +69,11 @@
     "netlify/lib/fonts/DejaVuSans-subset.ttf",
     "netlify/lib/fonts/DejaVuSans-Bold-subset.ttf",
     "node_modules/@sparticuz/chromium/**",
+    "node_modules/@sparticuz/chromium/bin/chromium.br",
+    "node_modules/@sparticuz/chromium/bin/fonts.tar.br",
+    "node_modules/@sparticuz/chromium/bin/swiftshader.tar.br",
+    "node_modules/@sparticuz/chromium/bin/al2023.tar.br",
+    "node_modules/modern-tar/**",
     "node_modules/puppeteer-core/**",
   ]
 
