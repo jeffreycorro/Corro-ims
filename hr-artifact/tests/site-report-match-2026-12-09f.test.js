@@ -313,6 +313,9 @@ describe("2026-12-09f HR edits who is here", () => {
     assert.equal(why(Object.assign(row(), { status: "Accepted" }), [{ empId: "e1253", present: true }]), "not_waiting");
     assert.equal(why(row(), [{ empId: "nobody", present: true }]), "bad_person");
     assert.equal(why(row(), [{ empId: "e1270", present: true }]), "bad_person", "deleted from the 201");
+    const left = lib.editPeople(Object.assign(row(), { people: [P("e1253", "Dela Cruz, Juan", true), P("e1270", "Worker, Old", true)] }), { people: [{ empId: "e1253", present: true }, { empId: "e1270", present: false }] }, { employees: emps }, {}, NOW);
+    assert.equal(left.status, 200, "a name already on the report stays after it leaves the 201");
+    assert.deepEqual(left.patch.people[1], P("e1270", "Worker, Old", false));
     assert.equal(why(row(), []), "no_people");
     assert.equal(why(row(), [{ empId: "e1253", present: true }, { empId: "e1255", present: false }]), "no_change");
     const withOt = Object.assign(row(), { ot: { kind: "plan", start: "18:00", rows: [{ empId: "e1253", name: "Dela Cruz, Juan", until: "21:00", hours: 3 }] } });
@@ -391,6 +394,21 @@ describe("2026-12-09f Accept: what HR still does by hand", () => {
       ["kept_site", ["Reyes, Ana (yours: Menaling)"]],
     ]);
     assert.match(todo[0].text, /^Add to Daily Manpower Wed 9 Dec/);
+  });
+
+  it("the morning accepted first, then the afternoon: an Absent the morning Accept wrote becomes Present; HR's own Absent is kept", () => {
+    const amDone = amOf("sr_am", "2026-12-09", [P("e1253", "Dela Cruz, Juan", true), P("e1255", "Santos, Pedro", false), P("e1260", "Reyes, Ana", false)],
+      { status: "Accepted", applied: { set: { e1253: { s: "Present" }, e1255: { s: "Absent" } } } });
+    const pm = pmOf("sr_pm", "2026-12-09", [P("e1253", "Dela Cruz, Juan", true), P("e1255", "Santos, Pedro", true), P("e1260", "Reyes, Ana", true)]);
+    const g = sr.groupReports([amDone, pm])[0];
+    assert.equal(g.status, "New");
+    const dm = { e1253: { onDay: true, s: "Present", site: "Tawason Yard 2" }, e1255: { onDay: true, s: "Absent", site: "Tawason Yard 2" }, e1260: { onDay: true, s: "Absent", site: "Tawason Yard 2" } };
+    const plan = sr.planAccept(g, (id) => dm[id], {});
+    assert.deepEqual(plan.set.e1255, { s: "Present" }, "the morning Accept's Absent: now Present");
+    assert.equal(plan.set.e1260, undefined, "Reyes was Absent before any site report: HR picks");
+    assert.deepEqual(plan.conflicts.map((c) => [c.name, c.have, c.report]), [["Reyes, Ana", "Absent", "Present"]]);
+    g.plan = plan;
+    assert.deepEqual(sr.acceptTodo(g).filter((x) => x.k === "pm_only")[0].names, ["Reyes, Ana", "Santos, Pedro"], "both told to HR as afternoon only");
   });
 
   it("Accept keeps the list with the report, and shows it at the top until closed", () => {

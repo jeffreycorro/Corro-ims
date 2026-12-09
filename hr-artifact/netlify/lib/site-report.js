@@ -219,15 +219,20 @@ function editPeople(row, body, ctx, who, now) {
   if (row.status !== "New") return fail("not_waiting", "Only a waiting report can be edited. Reopen it first.");
   const emps = (ctx && ctx.employees) || {};
   const sent = Array.isArray(body && body.people) ? body.people.slice(0, MAX_PEOPLE) : [];
+  /* a name already on the report stays even if it has left the 201 since;
+     a name HR adds must be in the 201 */
+  const had = {};
+  (Array.isArray(row.people) ? row.people : []).forEach(function (p) { if (p && p.empId) had[p.empId] = str(p.name); });
   const seen = {};
   const people = [];
   for (let i = 0; i < sent.length; i++) {
     const empId = str(sent[i] && sent[i].empId).slice(0, 40);
     if (!empId || seen[empId]) continue;
     const e = emps[empId];
-    if (!e || e.deleted) return fail("bad_person", "Someone on the list is not in the 201. Refresh and try again.");
+    const name = e && !e.deleted ? str(e.name) : had[empId];
+    if (name == null) return fail("bad_person", "Someone added is not in the 201. Refresh and try again.");
     seen[empId] = true;
-    people.push({ empId: empId, name: str(e.name), present: sent[i].present === true });
+    people.push({ empId: empId, name: name, present: sent[i].present === true });
   }
   if (!people.length) return fail("no_people", "Keep at least one name on the report.");
   const ot = row.ot || {};

@@ -141,6 +141,17 @@
   function planAccept(g, dmOf, choice) {
     var ch = choice || {};
     var out = { set: {}, conflicts: [], notOnDay: [], changes: [], kept: [] };
+    /* 09f: what an earlier Accept of this site and day wrote. The morning
+       Accept marks the people not ticked Absent; when the afternoon report
+       ticks them, that Absent was ours, not HR's: they become Present.
+       ("when someone files the afternoon report, make sure that person is
+       present in the daily manpower for the day") */
+    var ours = {};
+    (g.reports || []).forEach(function (r) {
+      var set = r && r.status === "Accepted" && r.applied && r.applied.set;
+      if (!set) return;
+      Object.keys(set).forEach(function (id) { if (set[id] && set[id].s) ours[id] = str(set[id].s); });
+    });
     peopleOf(g).forEach(function (p) {
       var dm = (dmOf && dmOf(p.empId)) || { onDay: false };
       if (!dm.onDay) { out.notOnDay.push(p.name); return; }
@@ -154,6 +165,7 @@
       };
       if (p.here) {
         if (PENDING.test(have)) set.s = "Present";
+        else if (/^absent$/i.test(have) && /^absent$/i.test(ours[p.empId] || "")) set.s = "Present";
         else if (!PRESENT_OK.test(have)) push("s", have, "Present");
         var at = str(dm.site).trim();
         if (!at) set.site = g.site;
@@ -444,7 +456,7 @@
     if (d.ticked.length) bits.push("ticked " + d.ticked.join(", "));
     if (d.unticked.length) bits.push("unticked " + d.unticked.join(", "));
     var phoneHere = before.filter(function (x) { return x && x.present === true; }).length;
-    return '<div class="lbl" style="margin-top:4px;white-space:normal">Edited by ' + esc(last.by || "HR") + ", " + esc(shortDate(madeOn({ counted_at: last.at }))) + " " + esc(clockOf(last.at))
+    return '<div class="hint" style="margin-top:4px;font-size:12px">Edited by ' + esc(last.by || "HR") + ", " + esc(shortDate(madeOn({ counted_at: last.at }))) + " " + esc(clockOf(last.at))
       + (bits.length ? ". HR " + esc(bits.join("; ")) : "") + ". The phone sent " + phoneHere + " here of " + before.length + ".</div>";
   }
   function empChoices(host, S) {
@@ -557,7 +569,7 @@
     }).join("") + "</select>";
     return { rows: rows, foot: '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">' + add
       + ' <button class="btn sm pri" data-sr-ed-save>Save the changes</button> <button class="btn sm" data-sr-ed-cancel>Cancel</button>'
-      + '<span class="lbl">Only the waiting reports change. The phone\'s list is kept with the report.</span></div>' };
+      + '<span class="hint" style="font-size:12px">Only the waiting reports change. The phone\'s list is kept with the report.</span></div>' };
   }
 
   /* ---- 09f: what HR still adds on Daily Manpower by hand after Accept ---- */
@@ -646,7 +658,8 @@
     var h = '<div class="card" style="margin-bottom:14px"><div class="card-h"><h3>Site Reports</h3><span class="sub">morning and afternoon, from the sites</span></div><div class="card-b">'
       + '<div class="note" style="margin-bottom:10px">One person per site (the office too) opens <b>' + esc(link) + "</b> on their phone, picks the site and their name, ticks who is at the site, writes the work done and adds photos — once in the morning and once in the afternoon. "
       + "<b>Nothing reaches Daily Manpower until you Accept.</b> Accept marks the people not ticked Absent and the ones ticked Present where the day still has the default; anything you set yourself (late, undertime, half day, leave) is kept, and where the report disagrees you pick. Print the day's site report for the file."
-      + "<br><b>Overtime:</b> the afternoon report ticks who will work overtime tonight; its Accept makes the Afternoon OT Plan. The next morning's report says who really did it and until when; its Accept makes the Morning OT Report and the OT sync puts the hours on Daily Manpower. Accept the afternoon first.</div>"
+      + "<br><b>Overtime:</b> the afternoon report ticks who will work overtime tonight; its Accept makes the Afternoon OT Plan. The next morning's report says who really did it and until when; its Accept makes the Morning OT Report and the OT sync puts the hours on Daily Manpower. Accept the afternoon first."
+      + "<br><b>Matching:</b> each morning report is checked against the site's last afternoon report, and the names that differ are flagged. A report sent for yesterday is marked <i>filed late</i>. If a report is wrong, press <b>Edit who is here</b> before Accept: tick, untick, add or remove names. The phone's list stays with the report. After Accept you see what is left to add or check on Daily Manpower by hand.</div>"
       + '<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">' + (qrBox ? '<div style="width:132px">' + qrBox + "</div>" : "")
       + '<div><button class="btn sm" data-sr-copy="' + esc(link) + '">Copy the site report link</button> <a class="btn sm" href="' + esc(link) + '" target="_blank" rel="noopener">Open it</a>'
       + '<div style="margin-top:8px"><button class="btn sm pri" data-sr-poster>Print the QR poster</button> <button class="btn sm" data-sr-print>Print the day\'s site report</button></div></div></div>'
