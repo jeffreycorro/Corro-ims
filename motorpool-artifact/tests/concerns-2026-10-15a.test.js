@@ -56,8 +56,8 @@ function loadFuel() {
 }
 
 describe("2026-10-15a MC-02 fuel VRF is not blocked by usage", () => {
-  it("is build 2026-12-07 c", () => {
-    assert.match(html, /var BUILD = "2026-12-07 c"/);
+  it("is build 2026-12-09 e", () => {
+    assert.match(html, /var BUILD = "2026-12-09 e"/);
   });
 
   it("does not read a 1 pc station line as one litre of usage", () => {

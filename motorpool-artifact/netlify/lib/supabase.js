@@ -3,6 +3,7 @@
 const { ledgerMonthFromParts } = require("../../public/vrf-report");
 const { normalizeLedgerRows, normalizeReserve } = require("./project-name");
 const saveGuard = require("../../public/vrf-save-guard");
+const VrfLiquidation = require("../../public/vrf-liquidation");
 const { guardRecordWrite: guardLiquidationWrite } = require("./liquidation-guard");
 const { assertPhotoBatch, photoDataQuery } = require("../../public/photo-batch");
 const { fitPhotoPayload } = require("./photo-fit");
@@ -812,14 +813,18 @@ function ledgerWriteError(message) {
 
 /**
  * One ledger row, addressed by VRF number. Replace writes the lines this save
- * carries. Append adds them to the lines already stored for that VRF. An empty
- * replace clears a month only while the stored row still says that month, so
- * a header move cannot wipe the lines it just wrote.
+ * carries. Append adds them to the lines already stored for that VRF, unless
+ * those incoming lines are a liquidation and this VRF already has lines.
+ * That second case replaces. VRF 6521 (2026-12-09) was liquidated twice from
+ * a stale page: seed/append concatenated a second copy of the same fuel line.
+ * An empty replace clears a month only while the stored row still says that
+ * month, so a header move cannot wipe the lines it just wrote.
  */
 async function saveLedgerVrf(spec) {
   const vrf = String((spec && spec.vrf) || "").trim();
   const month = String((spec && spec.month) || "").trim();
-  const mode = spec && spec.mode === "append" ? "append" : "replace";
+  const requested = spec && spec.mode === "append" ? "append" : "replace";
+  let mode = requested;
   const incoming = normalizeLedgerRows(Array.isArray(spec && spec.rows) ? spec.rows : []);
   if (!vrf || !/^\d{4}-\d{2}$/.test(month)) throw ledgerWriteError("VRF number and month are required");
   incoming.forEach((row) => {
@@ -868,18 +873,23 @@ async function saveLedgerVrf(spec) {
     have.forEach((row) => { if (row) row[field] = kept; });
     incoming.forEach((row) => { if (row) row[field] = kept; });
   });
+  /* Guard with the mode the client asked for. A stale seed sends append and
+     carries no current rev; switching the check to replace would refuse the
+     correction the second liquidation is allowed to make. The stored rows
+     are still the replacement, not a second copy. */
+  mode = VrfLiquidation.ledgerLiquidationWriteMode(have, incoming, requested);
   const rows = mode === "append" ? have.concat(incoming) : incoming.slice();
   const reserveNo =
     (incoming[0] && incoming[0].reserve) || (existing && existing.reserve_no) || null;
   const next = nextLedgerWrite(vrf, month, rows, existing, reserveNo);
   if (ledgerUnchanged(existing, next)) {
-    return { ok: true, kind: "ledger", vrf, store: "records", wrote: false };
+    return { ok: true, kind: "ledger", vrf, store: "records", wrote: false, mode };
   }
-  guardRecordWrite(existing, Object.assign({}, next, { data: Object.assign({}, next.data, { rows: incoming }) }), mode);
+  guardRecordWrite(existing, Object.assign({}, next, { data: Object.assign({}, next.data, { rows: incoming }) }), requested);
   const stamped = existing ? bumpRev(next, existing) : next;
   await writeRecord(stamped, !!existing, existing && existing.updated_at);
   if (spec && spec.ensureIndex) await ensureLedgerMonthIndexed(month);
-  return { ok: true, kind: "ledger", vrf, store: "records", wrote: true, rev: stamped.data.rev || 0 };
+  return { ok: true, kind: "ledger", vrf, store: "records", wrote: true, mode, rev: stamped.data.rev || 0 };
 }
 
 async function ensureLedgerMonthIndexed(month) {

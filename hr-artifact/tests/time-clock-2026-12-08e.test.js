@@ -18,6 +18,7 @@ const ROOT = path.join(__dirname, "..");
 const lib = require("../netlify/lib/time-clock");
 const fn = require("../netlify/functions/time-clock");
 const tc = require("../public/hr-timeclock");
+require("../public/hr-dm-lock"); /* 2026-12-09f: Accept stamps each time with its punch */
 
 const html = fs.readFileSync(path.join(ROOT, "public/index.html"), "utf8");
 const shim = fs.readFileSync(path.join(ROOT, "public/claude-shim.js"), "utf8");
@@ -99,7 +100,8 @@ describe("2026-12-08e who is on the phone list", () => {
     const h = fn.makeHandler({ store: store, now: () => NOW, session: () => null, secret: SECRET });
     const out = await run(h, { action: "roster" });
     assert.equal(out.status, 200);
-    assert.deepEqual(out.body.people, [{ id: PID, name: "Dela Cruz, Juan" }]);
+    /* 08n adds each person's site, for the phone's distance warning */
+    assert.deepEqual(out.body.people, [{ id: PID, name: "Dela Cruz, Juan", site: "Tawason Yard 2" }]);
     assert.match(PID, /^p_[A-Za-z0-9_-]{22}$/);
     assert.equal(out.body.today, "2026-12-08");
     assert.equal(out.body.now, NOW.toISOString());
@@ -268,6 +270,7 @@ describe("2026-12-08e HR review: pins, flags and Accept", () => {
 
   it("Accept fills only empty cells; a typed time stays unless HR picks the phone's", () => {
     const g = tc.groupPunches(rows())[0];
+    /* 2026-12-09b: the exact phone time again (09a's 8:00 rounding undone) */
     const empty = tc.planAccept(g, { in: "", out: "" });
     assert.deepEqual(empty.set, { in: "7:52 AM", out: "4:40 PM" }, "the out's picture time (no signal, 2026-12-08j)");
     const typed = tc.planAccept(g, { in: "8:00 AM", out: "4:40 pm" });
@@ -321,9 +324,10 @@ describe("2026-12-08e HR review: pins, flags and Accept", () => {
       listeners.click({ target: { closest: () => btn } });
       await new Promise((r) => setTimeout(r, 20));
       assert.equal(saved.length, 1);
-      assert.equal(saved[0].rec.rows.e1253.in, "7:52 AM");
+      assert.equal(saved[0].rec.rows.e1253.in, "7:52 AM", "the exact phone time (2026-12-09b)");
       assert.equal(saved[0].rec.rows.e1253.out, "4:40 PM");
       assert.equal(saved[0].rec.rows.e1253.s, "Present", "status is left to HR");
+      assert.deepEqual(saved[0].rec.rows.e1253.clk, { in: "tp_" + "a".repeat(32), out: "tp_" + "c".repeat(32) }, "2026-12-09f: each time keeps its punch, so Daily Manpower locks it");
       assert.match(saved[0].why, /phone time clock/);
       assert.equal(calls[0].action, "decide");
       assert.equal(calls[0].status, "Accepted");
@@ -389,8 +393,8 @@ describe("2026-12-08e 201 photo and the QR poster", () => {
 });
 
 describe("2026-12-08e wiring", () => {
-  it("is build 2026-12-08j and loads the time clock companion", () => {
-    assert.match(html, /const BUILD = "2026-12-08k"/);
+  it("is build 2026-12-08l and loads the time clock companion", () => {
+    assert.match(html, /const BUILD = "2026-12-09i"/);
     assert.match(shim, /loadCompanion\("\/hr-timeclock\.js", "data-hr-timeclock"\)/);
     assert.match(shim, /loadCompanion\("\/hr-qr\.js", "data-hr-qr"\)/);
   });
@@ -432,7 +436,11 @@ describe("2026-12-08e wiring", () => {
 
   it("the function never writes Daily Manpower or payroll", () => {
     const src = fs.readFileSync(path.join(ROOT, "netlify/functions/time-clock.js"), "utf8");
-    assert.doesNotMatch(src, /setDoc|collection=eq\.daily|payruns/);
+    assert.doesNotMatch(src, /setDoc|payruns/);
+    /* 08n reads (never writes) the latest Daily Manpower day for each person's site */
+    const daily = src.split("\n").filter((l) => /collection=eq\.daily/.test(l));
+    assert.equal(daily.length, 1);
+    assert.match(daily[0], /method: "GET"/);
     assert.match(src, /method: "PATCH", path: TABLE/);
   });
 });

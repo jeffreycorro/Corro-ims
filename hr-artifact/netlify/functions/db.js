@@ -20,6 +20,15 @@ const memoNumbers = require("../../public/hr-memo-numbers");
 const reminderNumbers = require("../../public/hr-reminder-numbers");
 const hrDisburse = require("../../public/hr-disburse");
 const { preserveDailyOt, preserveSignedReport } = require("../../public/hr-ot-sync");
+const dmLock = require("../../public/hr-dm-lock");
+
+/* Who a reasoned phone-time edit is filed under (2026-12-09f). */
+function sessionName(session) {
+  if (!session || typeof session !== "object") return "";
+  /* The shared password gate has no person: keep the name the screen typed. */
+  if (session.method === "password" || session.sub === "gate") return "";
+  return String(session.name || session.fullName || session.email || "").trim();
+}
 
 function hrDisburseRows(rows) {
   const out = {};
@@ -349,6 +358,9 @@ exports.handler = async (event) => {
         const stored = existing && existing.data;
         payload = preserveDailySignatures(stored, payload);
         payload = preserveDailyOt(stored, payload);
+        /* 2026-12-09f: a time from the phone clock changes only with a reason. */
+        payload = dmLock.preserveDailyPhoneEdits(stored, payload);
+        payload = dmLock.preserveDailyClock(stored, payload, { by: sessionName(session) });
       }
       if (collection === "otreps") {
         const existing = await getDoc(collection, id);

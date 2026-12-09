@@ -44,7 +44,15 @@
 [functions.time-clock]
   timeout = 20
 
+# Morning and afternoon site reports with photos (up to 8 a report)
+[functions.site-report]
+  timeout = 26
+
 [functions.doc-sign]
+  timeout = 20
+
+# HR's phone editor for Daily Manpower (2026-12-09f)
+[functions.dm-edit]
   timeout = 20
 
 [functions.hr-approve]
@@ -93,8 +101,20 @@
   to = "/clock.html"
   status = 200
 
+# Morning and afternoon site reports: corcondev-hr.netlify.app/report (no login).
+[[redirects]]
+  from = "/report"
+  to = "/report.html"
+  status = 200
+
 # Employee signing page: corcondev-hr.netlify.app/sign#t=<token> (no login).
 [[redirects]]
   from = "/sign"
   to = "/sign.html"
+  status = 200
+
+# HR's phone editor for one day of Daily Manpower: /dm#<token> from the QR (2026-12-09f).
+[[redirects]]
+  from = "/dm"
+  to = "/dm.html"
   status = 200

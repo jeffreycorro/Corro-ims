@@ -370,7 +370,8 @@ describe("2026-12-08j the phone page", () => {
   it("keeps the server's clock and the name list for opening with no signal", () => {
     assert.match(src, /if \(j\.now\) setSync\(Date\.parse\(j\.now\), t0, t1\)/);
     assert.match(src, /keep\(SYNC_KEY, \{ offset: offset, server: serverMs, phone: mid \}\)/);
-    assert.match(src, /keep\(ROSTER_KEY, \{ people: people, at: out\.now \|\| "" \}\)/);
+    /* 08n keeps the site pins with the names */
+    assert.match(src, /keep\(ROSTER_KEY, \{ people: people, sites: sites, at: out\.now \|\| "" \}\)/);
     assert.match(src, /var saved = store\(ROSTER_KEY, null\);/);
     assert.match(src, /clock: clockInfo\(\),/);
     assert.match(src, /body\.sentAt = new Date\(\)\.toISOString\(\);/);
@@ -472,7 +473,7 @@ describe("2026-12-08j the offline worker", () => {
 });
 
 describe("2026-12-08j build", () => {
-  it("is build 2026-12-08j", () => {
-    assert.match(html, /const BUILD = "2026-12-08k"/);
+  it("is build 2026-12-09i", () => {
+    assert.match(html, /const BUILD = "2026-12-09i"/);
   });
 });

@@ -189,6 +189,9 @@ input[data-cf]:focus{border-color:var(--accent);outline:2px solid var(--accent);
 .folder{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
 .folder-top{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;gap:13px;align-items:flex-start;background:linear-gradient(to bottom,var(--surface2),var(--surface))}
 .folder-top .av{width:46px;height:46px;flex-basis:46px;font-size:15px;border-radius:6px}
+.av.face{padding:0;overflow:hidden}
+.av.face img{width:100%;height:100%;object-fit:cover;object-position:50% 30%;display:block}
+.folder-top .av.face{width:60px;height:80px;flex-basis:60px}
 .tabs{display:flex;gap:0;border-bottom:1px solid var(--line);overflow-x:auto;background:var(--surface2)}
 .tab{padding:8px 14px;border:0;background:none;cursor:pointer;font-size:12.5px;font-weight:500;color:var(--ink2);border-bottom:2px solid transparent;white-space:nowrap;font-family:var(--f-ui)}
 .tab:hover{color:var(--ink)}
@@ -962,6 +965,17 @@ const uid = p => p+"_"+Math.random().toString(36).slice(2,9)+Date.now().toString
 const peso = n => "₱"+(Number(n)||0).toLocaleString("en-PH",{minimumFractionDigits:2,maximumFractionDigits:2});
 const num  = (n,d)=> (Number(n)||0).toLocaleString("en-PH",{minimumFractionDigits:d==null?2:d,maximumFractionDigits:d==null?2:d});
 const initials = n => { const p=String(n||"?").replace(/,/g," ").trim().split(/\s+/).filter(Boolean); return ((p[0]||"?")[0]+(p[1]||"")[0]||"").toUpperCase().slice(0,2)||"?"; };
+/* 2026-12-08m: the face saved on Records → 201 Photos (hr-201-faces.js), from
+   the portal's own file storage; the initials when there is none, or when the
+   picture does not load. */
+const FACE_URL_RE = /^\/\.netlify\/functions\/files\?path=[A-Za-z0-9._%\-\/]+$/;
+function avHtml(e, tag){
+  const t=tag||"span";
+  const ini=initials(e&&e.name);
+  const f=e && typeof e.face==="string" && FACE_URL_RE.test(e.face) ? e.face : "";
+  if(!f) return '<'+t+' class="av">'+esc(ini)+'</'+t+'>';
+  return '<'+t+' class="av face" data-ini="'+esc(ini)+'"><img src="'+esc(f)+'" alt="" loading="lazy" onerror="var p=this.parentNode;p.classList.remove(\'face\');p.textContent=p.getAttribute(\'data-ini\')"></'+t+'>';
+}
 function addDays(d,n){ if(!d) return ""; const t=new Date(d+"T00:00:00"); t.setDate(t.getDate()+n); return isoDate(t); }
 function addMonths(d,n){ if(!d) return ""; const t=new Date(d+"T00:00:00"); const day=t.getDate(); t.setMonth(t.getMonth()+n); if(t.getDate()<day) t.setDate(0); return isoDate(t); }
 function daysBetween(a,b){ if(!a||!b) return null; return Math.round((new Date(b+"T00:00:00")-new Date(a+"T00:00:00"))/864e5); }
@@ -2281,7 +2295,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-12-08k";
+const BUILD = "2026-12-09i";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -10061,6 +10075,8 @@ function mergeIdList(a,b){
    time, site or holiday on a stale reload must not wipe what Cassie just typed. */
 function mergeDailyRowKeep(local, incoming, opts){
   const loc=local||{}, inc=incoming||{};
+  /* 2026-12-09f: a row the phone editor changed later than this copy is taken whole */
+  if((Number(inc.pv)||0) > (Number(loc.pv)||0)) return Object.assign({}, inc);
   const next=Object.assign({}, loc, inc);
   ["site","in","out","ot","day","hol","rk","ex","r"].forEach(k=>{
     if((inc[k]==null || inc[k]==="") && loc[k]!=null && loc[k]!=="") next[k]=loc[k];
@@ -12560,6 +12576,10 @@ function viewDaily(){
    + (hrSigSrc()||hrSigSrc(null,"cassie")||hrSigSrc(null,"approved")||hrSigSrc(null,"evaluated")||hrSigSrc(null,"signatory")?'Replace HR e-sigs':'Attach HR e-sigs')+'</button>'
    + hrSigPills()
    + '<button class="btn pri" id="dm-save">Save</button>'
+   + (saved?'<button class="btn" id="dm-phone" title="Edit this day on your phone: scan the QR, one person at a time, with a reason">Edit on phone (QR)</button>'
+       + (dmTableLocked(d)
+          ? '<button class="btn" id="dm-unlock" title="Type on this table here. Needs a reason; it locks again after Save or 30 minutes.">Unlock table</button>'
+          : '<button class="btn" id="dm-relock" title="Save and make the table view-only again">Lock table</button>'):'')
    + '<button class="btn" id="dm-ot-overrides" title="Download OT overrides for a date range">OT overrides</button>'
    + '<span class="lbl" id="dm-savestate" style="text-transform:none;letter-spacing:0"></span>'
    + '<button class="btn" id="dm-add">Add someone</button>'
@@ -12571,6 +12591,7 @@ function viewDaily(){
    + (saved?'<button class="btn danger" id="dm-del">Delete</button>':"")
    + '</div>';
 
+  if(saved) h+=dailyLockNote(d);
   h+='<div class="strip">'
    + tile(t.present,"Present","","ok")
    + tile(lateHead.total,"Late","time in after 8:15 or 1:15",lateHead.total?"warn":"ok")
@@ -12777,14 +12798,12 @@ function viewDaily(){
        + '<td><b>'+esc(nf.last||"—")+'</b></td>'
        + '<td>'+esc(nf.first||"—")+'</td>'
        + '<td style="font-size:11.5px">'+esc(empPosition(e)||"—")+'</td>'
-       + '<td><select data-dms="'+esc(e.id)+'" style="'+sty+'">'
+       /* 2026-12-09a: Jeffrey, "time in and out and present status is not clear here" —
+          the wide OT and reason columns squeezed these to one letter; a floor keeps them readable */
+       + '<td><select data-dms="'+esc(e.id)+'" style="'+sty+';min-width:136px">'
        + DAY_STATUS.map(x=>'<option'+(dayStatusOf(r)===x?" selected":"")+'>'+x+'</option>').join("")+'</select></td>'
-       + '<td><input data-dmin="'+esc(e.id)+'" value="'+esc(r.in||"")+'" placeholder="8:00 AM" title="Required for Present/Late" style="'+sty
-       +   ((r.s==="Present/Late" && !String(r.in||"").trim())?';border-color:var(--crit)':'')+'"'
-       +   (typeof dailyInOutInputAttr==="function"?dailyInOutInputAttr(typeof hrActor==="function"?hrActor():null):"")+'></td>'
-       + '<td><input data-dmout="'+esc(e.id)+'" value="'+esc(r.out||"")+'" placeholder="5:00 PM" title="Required for Undertime" style="'+sty
-       +   ((r.s==="Undertime" && !String(r.out||"").trim())?';border-color:var(--crit)':'')+'"'
-       +   (typeof dailyInOutInputAttr==="function"?dailyInOutInputAttr(typeof hrActor==="function"?hrActor():null):"")+'></td>'
+       + '<td>'+dailyClockCell(e.id, r, "in", sty)+'</td>'
+       + '<td>'+dailyClockCell(e.id, r, "out", sty)+'</td>'
        + '<td>'+otEntryBox(e.id, rec.date, dailySiteOf(rec,e), r.ot, sty, 'data-dmot="'+esc(e.id)+'"', r)
        + (typeof otClockFlagHtml==="function"?otClockFlagHtml(e.id, rec.date, r):"")+'</td>'
        + '<td><input data-dmday="'+esc(e.id)+'" type="number" step="0.5" min="0" max="1" value="'+esc(r.day!=null?r.day:"")+'" placeholder="'+dayCredit(r)+'" style="'+sty+';text-align:right"></td>'
@@ -12835,8 +12854,12 @@ function dailyCollect(){
   if(live) slimDailyRecord(live);
   const rec=clone(live||dailyBlank(d));
   rec.rows=rec.rows||{};
+  /* 2026-12-09f: a view-only day keeps its saved rows; only the phone editor,
+     an unlocked table, or a button's own change writes to them. */
+  const tableLocked=!!live && typeof dmTableLocked==="function" && dmTableLocked(d);
   $$("[data-dms]").forEach(sel=>{
     const id=sel.dataset.dms;
+    if(tableLocked && rec.rows[id]) return;
     const reason=(document.querySelector('[data-dmr="'+id+'"]')||{}).value||"";
     const siteSel=document.querySelector('[data-dmsite="'+id+'"]');
     const site=(siteSel && siteSel.value!=="__new") ? siteSel.value : ((rec.rows[id]||{}).site||"");
@@ -12856,10 +12879,15 @@ function dailyCollect(){
     const clock=typeof applyDailyInOutGuard==="function"
       ? applyDailyInOutGuard(prevRow, {in:g("data-dmin"), out:g("data-dmout")}, typeof hrActor==="function"?hrActor():null)
       : {in:g("data-dmin"), out:g("data-dmout")};
+    /* 2026-12-09f: a phone-clock time changes only through dailyClockEdit */
+    if(typeof dailyClockLocked==="function"){
+      if(dailyClockLocked(prevRow,"in")) clock.in=prevRow.in!=null?prevRow.in:"";
+      if(dailyClockLocked(prevRow,"out")) clock.out=prevRow.out!=null?prevRow.out:"";
+    }
     const lockedOt=(function(){
       const src=prevRow&&typeof prevRow==="object"?prevRow:{};
       const out={};
-      ["ot","otHours","overtime","otSynced","otOverride","otAudit"].forEach(function(k){
+      ["ot","otHours","overtime","otSynced","otOverride","otAudit","clk","clkEdit","pv"].forEach(function(k){
         if(Object.prototype.hasOwnProperty.call(src,k)) out[k]=src[k];
       });
       if(!Object.prototype.hasOwnProperty.call(out,"ot")) out.ot=null;
@@ -13664,7 +13692,7 @@ function viewEmployees(){
     const back=typeof rehiredActiveAsOf==="function" && rehiredActiveAsOf(x, TODAY);
     const stLabel=back && empStatusIsSeparated(x) ? "Active" : (x.status||"");
     h+='<button class="remp'+(x.id===S.ui.emp?" on":"")+'" data-emp-open="'+x.id+'">'
-     + '<span class="av">'+esc(initials(x.name))+'</span>'
+     + avHtml(x,"span")
      + '<span class="t"><b>'+esc(rn)+'</b><span>'+esc(x.position||x.dept||"—")+(stLabel?" · "+esc(stLabel):"")+(leave?" · "+esc(leave):"")+'</span></span>'
      + (x.folderLink?'<a href="'+esc(x.folderLink)+'" target="_blank" rel="noopener noreferrer" title="Open the 201 folder in Drive" style="color:var(--brass);line-height:0;padding:2px" onclick="event.stopPropagation()"><svg style="width:13px;height:13px"><use href="#i-folder"/></svg></a>':"")
    + '<span class="pc" style="color:'+col+'">'+c.pct+'%</span></button>';
@@ -13678,7 +13706,7 @@ function viewEmployees(){
   const rehiredNow=typeof rehiredActiveAsOf==="function" && rehiredActiveAsOf(e, TODAY);
   const statusLabel=rehiredNow && empStatusIsSeparated(e) ? "Active" : (e.status||"status not set");
   h+='<div class="folder"><div class="folder-top">'
-   + '<div class="av">'+esc(initials(e.name))+'</div>'
+   + avHtml(e,"div")
    + '<div style="flex:1;min-width:0">'
    + '<h2 style="font-size:17px">'+esc(typeof empRosterName==="function"?empRosterName(e):(e.name||"(unnamed)"))+'</h2>'
    + '<div class="row" style="margin-top:5px">'
@@ -23376,6 +23404,82 @@ function closeModal(){ $("#modal-root").innerHTML=""; COMPOSE=null; document.rem
    "on file / not on file" rather than the numbers themselves. */
 let ASK_BUSY=null;
 const ASK_CAP = 150;      /* most rows any one tool will return */
+/* One model call. The sample function is killed at 26s; this is the client
+   bound so a dead connection cannot leave the card on "Looking up…". */
+const ASK_ROUND_MS = 32000;
+/* The whole question, including a few tool rounds. */
+const ASK_TOTAL_MS = 120000;
+/* attendance_for once per person freezes the tab. After a handful in one
+   burst, stop scanning and tell the model to rank the roster once. */
+let ASK_ATT_BURST = 0, ASK_ATT_BURST_AT = 0;
+function askAttendanceBurst(){
+  const now = Date.now();
+  if(now - ASK_ATT_BURST_AT > 2000){ ASK_ATT_BURST = 0; ASK_ATT_BURST_AT = now; }
+  ASK_ATT_BURST++;
+  return ASK_ATT_BURST;
+}
+function askFailWhy(err){
+  const code = err && err.code;
+  const msg = (err && err.message) || "";
+  if(code==="not_granted") return "Asking was declined for this view.";
+  if(code==="cancelled") return "Stopped. You can ask again.";
+  if(code==="timeout") return "That lookup took too long and was stopped. Nothing was changed. Ask again, or name one employee and a month.";
+  if(code==="rate_limited") return "Too many questions at once — try again in a moment.";
+  if(code==="prompt_too_large") return "That conversation is too long. Press Start again.";
+  if(code==="tool_error" && /too many tool rounds/i.test(msg))
+    return "The lookup stopped after too many steps. Ask the roster question once — it is one ranking, not one lookup per person. Nothing was changed.";
+  if(code==="tool_error" && msg) return msg;
+  const status = err && err.status ? " (server "+err.status+")" : "";
+  return "The lookup did not finish"+status+". Nothing was changed. You can ask again.";
+}
+/* Rejects even when the request underneath never settles. Abort so a late
+   reply cannot write into the next question. */
+function askBound(promise, ms, ctl){
+  return new Promise((resolve, reject)=>{
+    let done=false;
+    const timer=setTimeout(()=>{
+      if(done) return;
+      done=true;
+      try{ if(ctl) ctl.abort(); }catch(e){}
+      const err=new Error("The lookup timed out.");
+      err.code="timeout";
+      reject(err);
+    }, ms);
+    Promise.resolve(promise).then(v=>{
+      if(done) return;
+      done=true; clearTimeout(timer); resolve(v);
+    }, e=>{
+      if(done) return;
+      done=true; clearTimeout(timer); reject(e);
+    });
+  });
+}
+function askRosterRank(i){
+  i=i||{};
+  const api=window.hrAskAttendance;
+  if(!api || typeof api.rankFromDaily!=="function"){
+    throw new Error("Attendance ranking is not loaded. Reload the page and ask again.");
+  }
+  return api.rankFromDaily({
+    daily:S.daily,
+    employees:S.employees,
+    from:i.from, to:i.to, sort:i.sort, limit:i.limit,
+    department:i.department, project:i.project,
+    today:TODAY,
+    beforeRehire: typeof beforeRehire==="function" ? beforeRehire : null,
+    rowShown: typeof dailyRowShown==="function" ? dailyRowShown : null,
+    effectiveStatus: typeof effectiveStatus==="function" ? effectiveStatus : null,
+    rowExcused: typeof rowExcused==="function" ? rowExcused : null
+  });
+}
+function askLookupWho(name, input){
+  input=input||{};
+  const api=window.hrAskAttendance;
+  if(name==="attendance_ranking") return "whole roster";
+  if(name==="attendance_for" && api && api.isRosterWide && api.isRosterWide(input.empNo)) return "whole roster";
+  const id=input.empNo||input.query||"";
+  return id ? String(id) : "";
+}
 
 function askEmp(q){
   const t=String(q||"").toLowerCase().trim();
@@ -23422,17 +23526,26 @@ function askTools(){
   },
   {
     name:"attendance_for",
-    description:"The attendance the daily manpower reports record for one person over a date range: "
+    description:"The attendance the daily manpower reports record for ONE person over a date range: "
       +"one row per recorded day with the date, the status (Present, Present/Late, Absent, Leave, "
       +"Regular Holiday, Special Holiday, Half Day, Rest Day), the reason written on the report and "
       +"the site. Days with no row were never recorded on any report — that is not the same as being "
-      +"present. Also returns counts.",
+      +"present. Also returns counts. For who has the most or least across the roster, call "
+      +"attendance_ranking instead. Never call this once per employee.",
     inputSchema:{type:"object",properties:{
       empNo:{type:"string"},
       from:{type:"string",description:"first date, YYYY-MM-DD"},
       to:{type:"string",description:"last date, YYYY-MM-DD"}},required:["empNo"]},
     execute(i){
-      const e=askEmp(i.empNo); if(!e) throw new Error("No single employee matches \""+i.empNo+"\". Call find_employee first.");
+      /* An all-roster question used to arrive here with no employee. That throw
+         sent the model back for another round, and the card waited forever. */
+      const wide=window.hrAskAttendance && window.hrAskAttendance.isRosterWide
+        && window.hrAskAttendance.isRosterWide(i && i.empNo);
+      if(wide) return askRosterRank(i||{});
+      if(askAttendanceBurst()>4){
+        throw new Error("Too many attendance lookups at once. Call attendance_ranking once for the whole roster.");
+      }
+      const e=askEmp(i.empNo); if(!e) throw new Error("No single employee matches \""+(i&&i.empNo||"")+"\". For one person, call find_employee first. For who has the most or least attendance, call attendance_ranking.");
       const rows=askDayRows(e.id, String(i.from||""), String(i.to||""));
       const count=s=>rows.filter(r=>r.status===s).length;
       return {employee:{empNo:e.empNo, name:e.name},
@@ -23443,6 +23556,23 @@ function askTools(){
         days:rows.slice(0,ASK_CAP),
         truncated: rows.length>ASK_CAP};
     }
+  },
+  {
+    name:"attendance_ranking",
+    description:"Rank the whole roster by attendance over a date range. Use this for who has the most "
+      +"days present, the least absence, the least tardiness, the least undertime, or complete "
+      +"attendance — any question that compares people or asks about everyone, not one named employee. "
+      +"One call. Do not call attendance_for once per person. Read-only: it changes no record. "
+      +"When from and to are omitted, the range is the current month through today, and the result "
+      +"states that range. Days with no manpower row are not counted as present. Returns employee numbers.",
+    inputSchema:{type:"object",properties:{
+      from:{type:"string",description:"first date, YYYY-MM-DD. Omit for the first day of the current month."},
+      to:{type:"string",description:"last date, YYYY-MM-DD. Omit for today."},
+      sort:{type:"string",description:"best (default: complete attendance, then fewest absences, fewest tardies, fewest undertime, most days present), present, absent, tardy, or undertime"},
+      department:{type:"string"},
+      project:{type:"string"}},
+      required:[]},
+    execute(i){ return askRosterRank(i||{}); }
   },
   {
     name:"employee_record",
@@ -23605,6 +23735,11 @@ const ASK_RULES =
 + "- When a question is about leave, call leave_for after find_employee. Always include the type, "
 + "dates, status, AND the Reason for Leave the tool returns. That reason is the leave form field. "
 + "If reason is blank or reasonOnForm is false, say the form has no reason written. Do not invent one.\n"
++ "- When a question asks who has the most or least days present, absences, tardiness, undertime, or "
++ "complete attendance — anyone, everyone, the roster — call attendance_ranking once. Do not call "
++ "attendance_for without an employee number, and do not call it once per person. Say the date range "
++ "in range.statement. If range.defaulted is true, say the current month through today was used because "
++ "no dates were given. Name each employee number. The ranking changes nothing.\n"
 + "- Write dates the way a document does: August 5, 2026.\n"
 + "- Amounts are Philippine pesos.\n\n"
 + "Answer in two or three sentences unless asked for more. Lead with the answer, then the evidence. "
@@ -23629,6 +23764,7 @@ function viewAssistant(){
      + '<div class="lbl">Try one of these</div><div class="row" style="flex-wrap:wrap">'
      + ["Was Glory Mae Abadiano late on August 5?",
         "How many days was 1241 absent in August 2026?",
+        "Who has the most days present and the least absence and tardiness?",
         "What is still missing from Jaica Pedrano's 201 file?",
         "Who has a contract ending in the next 60 days?",
         "Does anyone at Tawason have an unliquidated cash advance?",
@@ -23655,7 +23791,7 @@ function viewAssistant(){
     }else{
       h+='<div class="card" style="margin-right:8%"><div class="card-b">'
        + '<div class="row" style="margin-bottom:5px"><span class="lbl">'
-       + (t.pending?(t.phase==="answering"?"Answering":"Looking up the records"):"From the records")+'</span>'
+       + (t.pending?(t.phase==="answering"?"Answering":"Looking up the records"):(t.failed?"Could not finish":"From the records"))+'</span>'
        + (t.used?'<span class="lbl" style="margin-left:auto">'+esc(t.used)+'</span>':"")+'</div>'
        + '<div style="font-size:13.5px;line-height:1.6;white-space:pre-wrap">'
        + esc(t.content||(t.pending?"…":""))+'</div>'
@@ -23673,12 +23809,12 @@ function viewAssistant(){
         +(a.preview?'<img src="'+esc(a.preview)+'" alt="" style="width:22px;height:22px;object-fit:cover;border-radius:3px;vertical-align:middle;margin-right:4px">':"")
         +esc(a.name||a.kind||"file")+' ×</span>').join("")
    + '</div>'
-   + '<div class="row"><button class="btn pri" id="ask-go">Ask</button>'
+   + '<div class="row"><button class="btn pri" id="ask-go"'+(ASK_BUSY?" disabled":"")+'>Ask</button>'
    + '<button class="btn" id="ask-attach" type="button">Attach</button>'
    + '<input id="ask-files" type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif,application/pdf,text/plain,.pdf,.txt,.csv" hidden>'
    + '<button class="btn" id="ask-stop" disabled>Stop</button>'
    + (turns.length?'<button class="btn" id="ask-clear">Start again</button>':"")
-   + '<span class="lbl" id="ask-status"></span></div>'
+   + '<span class="lbl" id="ask-status" style="text-transform:none;letter-spacing:0;font-family:var(--f-ui);font-size:12px;white-space:normal;flex:1;min-width:12em"></span></div>'
    + '<span class="hint">Reading the records takes half a minute or so — it is looking things up, not '
    + 'recalling them. Attach a photo or PDF when the question is about a form.</span>'
    + '</div></div>';
@@ -26311,6 +26447,190 @@ function dailyInOutInputAttr(actor){
   if(!dailyInOutLocked(actor)) return "";
   return ' readonly tabindex="-1" title="Time in and time out are limited to admin, HR, and Cassie\'s account"';
 }
+/* 2026-12-09f — Jeffrey: "lock the times already when the time in via phone
+   was logged and put an edit with reason if ever its clicked." A time the
+   Phone Time Clock wrote (row.clk, hr-dm-lock.js) shows read-only with an
+   Edit button that asks for the new time and the reason. The server keeps
+   the phone time on any save that has no such reason. */
+function dailyClockLocked(r, f){
+  return typeof hrDmLock!=="undefined" && hrDmLock && hrDmLock.locked(r, f);
+}
+function dailyClockCell(id, r, f, sty){
+  const isIn=f==="in";
+  const attr=isIn?"data-dmin":"data-dmout";
+  const val=String((r&&r[f])||"");
+  const need=isIn ? (r && r.s==="Present/Late" && !val.trim()) : (r && r.s==="Undertime" && !val.trim());
+  const actor=typeof hrActor==="function"?hrActor():null;
+  if(!dailyClockLocked(r, f)){
+    return '<input '+attr+'="'+esc(id)+'" value="'+esc(val)+'" placeholder="—" title="'
+      + (isIn?"Time in, like 8:00 AM. Required for Present/Late":"Time out, like 5:00 PM. Required for Undertime")
+      + '" style="'+sty+';min-width:82px'+(need?';border-color:var(--crit)':'')+'"'
+      + (typeof dailyInOutInputAttr==="function"?dailyInOutInputAttr(actor):"")+'>';
+  }
+  const last=hrDmLock.lastEdit(r, f);
+  const canEdit=!(typeof dailyInOutLocked==="function" && dailyInOutLocked(actor));
+  const tip=last
+    ? "Changed from the phone time "+(last.from||"blank")+" by "+(last.by||"HR")+(last.at?" · "+last.at:"")+" — reason: "+(last.why||"")
+    : "From the phone clock. Changing it needs a reason.";
+  return '<div style="display:flex;gap:3px;align-items:center">'
+    + '<input '+attr+'="'+esc(id)+'" value="'+esc(val)+'" readonly tabindex="-1" data-dmlocked="1" title="'+esc(tip)+'" style="'+sty
+    + ';min-width:72px;background:var(--surface2,#f3f4f6);color:var(--ink)">'
+    + (canEdit?'<button class="btn sm" type="button" data-dmclk="'+esc(id)+'|'+f+'" title="Change this phone time — needs a reason" style="padding:2px 6px">Edit</button>':'')
+    + '</div><div class="lbl" style="font-size:10.5px;margin-top:2px" title="'+esc(tip)+'">'
+    + (last?'edited · '+esc(String(last.why||"").slice(0,24)):'phone · locked')+'</div>';
+}
+/* 2026-12-09f — Jeffrey: "better to give HR a QR code to edit the daily
+   manpower to minimize errors in clicking the whole screen" (he picked the
+   phone editor, with "Unlock table" for typing a whole day). A saved day is
+   view-only on the computer; HR edits it on a phone from the QR, one person
+   at a time with a reason, or unlocks the table with a reason. A day not
+   saved yet is typed here as before. */
+const DM_UNLOCK_MIN = 30;
+function dmTableLocked(d){
+  if(!dailyGet(d)) return false;
+  const u=S.ui && S.ui.dmUnlock;
+  return !(u && u.date===d && Date.now()<u.until);
+}
+function dailyLockNote(d){
+  if(dmTableLocked(d)){
+    return '<div class="note" style="margin:0 0 12px">🔒 <b>View-only.</b> To change someone, press <b>Edit on phone (QR)</b> '
+      + 'and scan it — one person at a time, with a reason. To type a whole day here, press <b>Unlock table</b> '
+      + '(asks for a reason; it locks again after Save or '+DM_UNLOCK_MIN+' minutes).</div>';
+  }
+  const u=S.ui.dmUnlock;
+  if(!u) return "";
+  const until=new Date(u.until).toLocaleTimeString("en-PH",{hour:"numeric",minute:"2-digit"});
+  return '<div class="note" style="margin:0 0 12px;border-left-color:var(--warn)">Unlocked by '+esc(u.by||"HR")+' until '+esc(until)
+    + ' — reason: '+esc(u.why||"")+'. Press <b>Save</b> or <b>Lock table</b> when done.</div>';
+}
+function dailyLockInputs(v, d){
+  if(!dmTableLocked(d)) return;
+  $$("#view [data-dms],#view [data-dmin],#view [data-dmout],#view [data-dmr],#view [data-dmrk],#view [data-dmexpick],#view [data-dmday],#view [data-dmhol],#view [data-dmsite],#view [data-dmot]")
+    .forEach(el=>{ el.disabled=true; });
+  $$("#view [data-drag]").forEach(el=>{ el.setAttribute("draggable","false"); });
+  ["#dm-allpresent","#dm-allrest","#dm-allpending","#dm-paste"].forEach(sel=>{
+    const b=$(sel,v); if(b){ b.disabled=true; b.title="Unlock the table first"; }
+  });
+}
+let DM_UNLOCK_T=null;
+async function dailyUnlock(d){
+  const r=await askText("Unlock "+longDate(d)+" for typing here", [
+    {k:"why", label:"Reason", placeholder:"e.g. encoding the site reports for the whole day",
+      hint:"Kept on this day's history with your name. The table locks again after Save, Lock table, or "+DM_UNLOCK_MIN+" minutes."}
+  ], {yes:"Unlock", note:"Times from the phone clock stay locked even then — each has its own Edit with a reason."});
+  if(!r || !r.why) return;
+  if(r.why.trim().length<3){ toast("Give the reason for unlocking.","err"); return; }
+  try{ await dailySave(dailyCollect(), "table unlocked on the computer — reason: "+r.why.trim()); }
+  catch(e){ toast(e.message,"err"); return; }
+  S.ui.dmUnlock={date:d, until:Date.now()+DM_UNLOCK_MIN*60000, why:r.why.trim(), by:whoEdits()};
+  if(DM_UNLOCK_T) clearTimeout(DM_UNLOCK_T);
+  DM_UNLOCK_T=setTimeout(async()=>{ DM_UNLOCK_T=null; if(S.ui.dmUnlock && Date.now()>=S.ui.dmUnlock.until){
+    try{ if(S.ui.view==="daily") await enqueueDailySave(""); }catch(e){}
+    S.ui.dmUnlock=null; if(S.ui.view==="daily") render(); toast("Daily Manpower is view-only again ("+DM_UNLOCK_MIN+" minutes).");
+  } }, DM_UNLOCK_MIN*60000+1000);
+  render();
+}
+async function dailyRelock(){
+  let ok=true;
+  try{ ok=await enqueueDailySave(""); }catch(e){ ok=false; }
+  if(ok===false) return;
+  S.ui.dmUnlock=null;
+  if(DM_UNLOCK_T){ clearTimeout(DM_UNLOCK_T); DM_UNLOCK_T=null; }
+  render();
+}
+/* The shared copy of one day, merged into this screen. A row the phone
+   editor changed after this copy (row.pv higher) is taken as it is. */
+async function dailyRefresh(d){
+  if(!S.db) return false;
+  const id=dailyId(d);
+  try{
+    const snap=await S.db.doc("daily/"+id).get();
+    const data=snap && (typeof snap.data==="function" ? snap.data() : snap.data);
+    if(!data || typeof data!=="object") return false;
+    const local=S.daily[id];
+    const incoming=Object.assign({id:id}, data);
+    const before=local ? JSON.stringify(local.rows||{}) : "";
+    const merged=local && typeof mergeIncomingDoc==="function" ? mergeIncomingDoc("daily", incoming, local) : incoming;
+    Object.keys(incoming.rows||{}).forEach(k=>{
+      const inc=incoming.rows[k], loc=local && local.rows && local.rows[k];
+      if(inc && (Number(inc.pv)||0) > (Number(loc&&loc.pv)||0)) merged.rows[k]=clone(inc);
+    });
+    S.daily[id]=merged;
+    lsSaveSoon();
+    return JSON.stringify(merged.rows||{})!==before;
+  }catch(e){ return false; }
+}
+let DM_PHONE_POLL=null;
+async function dailyPhoneLink(d){
+  if(typeof hrQr==="undefined" || !hrQr){ toast("Reload the portal — the QR maker did not load.","err"); return; }
+  let rec;
+  try{ rec=await dailySave(dailyCollect()); }catch(e){ toast(e.message,"err"); return; }
+  rec=dailyGet(d)||rec;
+  const roster=dailyPeople(rec)
+    .filter(e=>rec.rows && rec.rows[e.id])
+    .map(e=>({id:e.id, name:flipName(e.name), no:String(e.empNo||""), site:String(dailySiteOf(rec,e)||"")}));
+  const vocab={ statuses:DAY_STATUS.slice(), needReason:DAY_STATUS.filter(statusNeedsReason),
+    reasons:REASON_CATALOG.map(r=>({k:r.k, n:r.n, excused:!!r.excused, for:r.for||null, other:!!r.other})) };
+  let j;
+  try{
+    const res=await fetch("/.netlify/functions/dm-edit",{method:"POST",credentials:"same-origin",
+      headers:{"content-type":"application/json"},
+      body:JSON.stringify({action:"issue", date:d, vocab:vocab, roster:roster, by:whoEdits()})});
+    j=await res.json().catch(()=>({}));
+    if(!res.ok) throw new Error(j.error||"Could not make the phone link.");
+  }catch(e){ toast(e.message,"err"); return; }
+  const until=new Date(j.expiresAt).toLocaleTimeString("en-PH",{hour:"numeric",minute:"2-digit"});
+  openModal({ title:"Edit "+longDate(d)+" on your phone",
+    body:'<div class="stack" style="align-items:center;text-align:center">'
+      + '<div style="background:#fff;padding:8px;border-radius:8px">'+hrQr.svg(j.url,{px:260, border:3, title:"Daily Manpower phone editor"})+'</div>'
+      + '<div class="note" style="text-align:left">Scan with your phone camera. Pick a person, make the change, say why, Save. '
+      + 'The link works until <b>'+esc(until)+'</b>, only for '+esc(longDate(d))+', and every change is filed under <b>'+esc(j.by||whoEdits())+'</b>.</div>'
+      + '<div class="lbl" id="dmq-live" style="text-transform:none;letter-spacing:0">Changes from the phone show on this screen as they are saved.</div>'
+      + '<details style="width:100%;text-align:left"><summary class="lbl">Link (if the camera will not scan)</summary>'
+      + '<input readonly value="'+esc(j.url)+'" style="width:100%;font-size:12px" onclick="this.select()"></details></div>',
+    foot:'<button class="btn" id="dmq-close" title="Stop this link now">Done — close the link</button>' });
+  const stop=()=>{ if(DM_PHONE_POLL){ clearInterval(DM_PHONE_POLL); DM_PHONE_POLL=null; } };
+  stop();
+  const exp=Date.parse(j.expiresAt);
+  DM_PHONE_POLL=setInterval(async()=>{
+    if(!document.getElementById("dmq-live") || Date.now()>exp){ stop(); await dailyRefresh(d); if(S.ui.view==="daily") render(); return; }
+    if(await dailyRefresh(d)){
+      const t=new Date().toLocaleTimeString("en-PH",{hour:"numeric",minute:"2-digit"});
+      if(S.ui.view==="daily") render();
+      const el=document.getElementById("dmq-live"); if(el) el.textContent="Updated from the phone at "+t+".";
+    }
+  }, 8000);
+  const dc=$("#dmq-close"); if(dc) dc.onclick=async()=>{
+    stop();
+    try{ await fetch("/.netlify/functions/dm-edit",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({action:"close", date:d})}); }catch(e){}
+    await dailyRefresh(d);
+    closeModal(); render();
+    toast("Phone link closed.","ok");
+  };
+}
+async function dailyClockEdit(id, f){
+  if(typeof hrDmLock==="undefined" || !hrDmLock){ toast("Reload the portal — the phone-time lock did not load.","err"); return false; }
+  const rec=dailyCollect();
+  const row=(rec.rows||{})[id]||{};
+  const emp=S.employees[id];
+  const who=emp?flipName(emp.name):"this person";
+  const label=f==="in"?"Time in":"Time out";
+  const last=hrDmLock.lastEdit(row, f);
+  const r=await askText(label+" for "+who, [
+    {k:"t", label:"New "+label.toLowerCase(), value:row[f]||"", placeholder:f==="in"?"8:00 AM":"5:00 PM",
+      hint:"Now "+(row[f]||"blank")+(last?" (phone time was "+(last.from||"blank")+")":" — from the phone clock")+". Type like 8:00 AM or 5:00 PM."},
+    {k:"why", label:"Reason for the change", value:"", placeholder:"e.g. clocked in late because the link was new",
+      hint:"Required. It stays on this day's history with your name."}
+  ], {yes:"Save the change", note:"This time came from the Phone Time Clock, so it is locked. Changing it needs a reason."});
+  if(!r) return false;
+  const res=hrDmLock.applyEdit(row, f, r.t, r.why, whoEdits(), nowStamp());
+  if(!res.ok){ toast(res.error,"err"); return false; }
+  rec.rows[id]=res.row;
+  await dailySave(rec, label.toLowerCase()+" from the phone clock changed for "+who+": "+(res.from||"blank")+" → "+res.to+" — reason: "+String(r.why||"").trim());
+  toast(who+": "+label.toLowerCase()+" is now "+res.to+" (reason saved)","ok");
+  render();
+  return true;
+}
 
 const DAILY_FIELD = {s:"status", r:"reason", site:"area", in:"time in", out:"time out",
                      ot:"overtime hours", day:"day credit", hol:"holiday premium",
@@ -28078,7 +28398,7 @@ function wire(){
     let caps=null; try{ caps=await sample.limits(); }catch(e){}
     if(caps && !caps.tools){
       toast("This view cannot run the lookups the assistant needs.","err"); return; }
-    const tools=askTools().slice(0, (caps&&caps.tools&&caps.tools.maxCount) || 8);
+    const tools=askTools().slice(0, (caps&&caps.tools&&caps.tools.maxCount) || 12);
     const api=window.hrAskAttach;
     const content=api&&api.userContent?api.userContent(q,files):q;
     const display=api&&api.historyText?api.historyText(q,files):q;
@@ -28088,10 +28408,16 @@ function wire(){
     /* an empty assistant turn so the answer has somewhere to stream into */
     turns.push({role:"assistant", content:"", pending:true, phase:"looking"});
     S.ui.askFiles=[];
+    const ctl=new AbortController(); ASK_BUSY=ctl;
+    let askClosed=false;
+    const used=[];
+    let answer="";
+    let askFailed=false;
+    try{
     render();
 
-    const ctl=new AbortController(); ASK_BUSY=ctl;
     const sb=$("#ask-stop",v); if(sb) sb.disabled=false;
+    const askGoNow=$("#ask-go",v); if(askGoNow) askGoNow.disabled=true;
     askSay("Looking up the records\u2026");
 
     const bubble=()=>{
@@ -28099,47 +28425,45 @@ function wire(){
       const last=cards[cards.length-1];
       return last ? last.querySelector("div[style*=pre-wrap]") : null;
     };
-    const used=[];
     const watched=tools.map(t=>Object.assign({}, t, {
       execute:(input,ctx)=>{
         used.push(t.name);
-        askSay("Looking up: "+t.name.replace(/_/g," "));
+        const who=askLookupWho(t.name, input);
+        askSay("Looking up: "+t.name.replace(/_/g," ")+(who?" \u2014 "+who:""));
         return t.execute(input,ctx);
       }}));
 
-    let answer="";
-    try{
       const payload=[{role:"user",content:ASK_RULES}]
         .concat(turns.filter(t=>!t.pending).map((t,i,arr)=>{
           if(i===arr.length-1) return {role:t.role, content:content};
           return {role:t.role, content:t.content};
         }));
-      const r=await sample(payload, {
+      const r=await askBound(sample(payload, {
         tools:watched, signal:ctl.signal, cache:false,
+        timeoutMs:ASK_ROUND_MS,
         onText:({text})=>{
+          if(askClosed || (ctl.signal && ctl.signal.aborted)) return;
           answer=text; askSay("Answering\u2026");
           const last=askTurns()[askTurns().length-1];
           if(last&&last.pending) last.phase="answering";
           const b=bubble(); if(b) b.textContent=text;
         }
-      });
+      }), ASK_TOTAL_MS, ctl);
       answer=r.text||answer;
       if(r.truncated) answer+="\n\n(Cut short \u2014 ask for less at a time.)";
     }catch(err){
-      const code=err&&err.code;
-      answer = (err&&err.text) || "";
-      const why = code==="not_granted" ? "Asking was declined for this view."
-        : code==="cancelled" ? "Stopped."
-        : code==="rate_limited" ? "Too many questions at once \u2014 try again in a moment."
-        : code==="prompt_too_large" ? "That conversation is too long. Press Start again."
-        : "The lookup did not finish.";
-      answer = answer ? answer+"\n\n("+why+")" : why;
+      askFailed=true;
+      const why = askFailWhy(err);
+      const prior = (err&&err.text) || "";
+      answer = prior && prior!==why ? prior+"\n\n"+why : why;
     }finally{
+      askClosed=true;
       ASK_BUSY=null;
       const t2=askTurns();
       const last=t2[t2.length-1];
       if(last && last.pending){ last.content=answer||"No answer came back."; delete last.pending;
         delete last.phase;
+        if(askFailed) last.failed=true;
         last.used = used.length ? Array.from(new Set(used)).join(" \u00b7 ") : ""; }
       /* keep the thread inside the prompt budget */
       while(t2.length>12) t2.splice(0,2);
@@ -28739,6 +29063,13 @@ function wire(){
   on("[data-dmshift]","click",e=>{
     openDailyDate(addDays(dailySheetDate(), +e.currentTarget.dataset.dmshift));
   });
+  if($("#dm-date",v)){
+    const dmDay=S.ui.dailyDate||TODAY;
+    dailyLockInputs(v, dmDay);
+    const dph=$("#dm-phone",v); if(dph) dph.onclick=()=>dailyPhoneLink(dmDay);
+    const dul=$("#dm-unlock",v); if(dul) dul.onclick=()=>dailyUnlock(dmDay);
+    const drl=$("#dm-relock",v); if(drl) drl.onclick=()=>dailyRelock();
+  }
   const dap=$("#dm-allpresent",v); if(dap) dap.onclick=()=>{
     $$("[data-dms]").forEach(sel=>{ sel.value="Present"; });
     $$("[data-dmr]").forEach(i=>{ i.value=""; });
@@ -28766,6 +29097,8 @@ function wire(){
     if(!els.length) return;
     els.forEach(el=>{ el.value=String(code); });
     const rec=dailyCollect();
+    /* 2026-12-09f: on a view-only day the boxes are not read, so set it on the rows */
+    els.forEach(el=>{ const id=el.dataset.dmhol; if(rec.rows && rec.rows[id]) rec.rows[id].hol=code; });
     await dailySave(rec, code ? "holiday premium "+holLabel(code)+" for everyone eligible" : "holiday premium cleared for the day");
     toast(code ? holLabel(code)+" given to all "+els.length+" — change anyone who should not have it"
                : "Premium cleared for all "+els.length, "ok");
@@ -28788,6 +29121,7 @@ function wire(){
   on("[data-dmexpick]","change",e=>syncReasonRow(e.currentTarget.dataset.dmexpick));
   on("[data-dmin]","input",e=>syncReasonRow(e.currentTarget.dataset.dmin));
   on("[data-dmout]","input",e=>syncReasonRow(e.currentTarget.dataset.dmout));
+  on("[data-dmclk]","click",e=>{ const [id,f]=String(e.currentTarget.dataset.dmclk||"").split("|"); if(id && (f==="in"||f==="out")) dailyClockEdit(id,f); });
   on("[data-dm-ot-restore]","click", ()=>{ restoreDailyOtFromHistory(); });
   on("[data-dmday]","input", queueDailyAutosave);
   const dhs=$("#dm-hrsig",v); if(dhs) dhs.onclick=pickHrSig;
@@ -28803,6 +29137,8 @@ function wire(){
     try{ ok=await enqueueDailySave(""); }
     finally{ dms.disabled=false; }
     if(!ok) return;
+    /* 2026-12-09f: Save puts an unlocked table back to view-only */
+    if(S.ui.dmUnlock){ S.ui.dmUnlock=null; if(DM_UNLOCK_T){ clearTimeout(DM_UNLOCK_T); DM_UNLOCK_T=null; } setTimeout(render, 0); }
     if(bad.length){
       bad.forEach(b=>syncReasonRow(b.id));
       toast(bad[0].text+(bad.length>1?" — and "+(bad.length-1)+" more":"")+" — the day was saved anyway. Add the time before you print.","err");

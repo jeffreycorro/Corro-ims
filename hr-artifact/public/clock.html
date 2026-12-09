@@ -53,6 +53,7 @@
   .msg.err{background:#fbecec;color:var(--err);border:1px solid #efc7c7}
   .msg.ok{background:#e9f5ee;color:var(--ok);border:1px solid #bfe0cb}
   .msg.wait{background:#fff6e0;color:var(--warn);border:1px solid #efd9a6}
+  #where .msg{margin:0 0 12px}
   .done{text-align:center}
   .done .big{font-size:24px;font-weight:800;margin:4px 0}
   .done img{max-width:100%;border-radius:10px;margin:10px 0}
@@ -103,6 +104,7 @@
 
   <section class="card" id="step-punch" hidden>
     <h2><span class="n">3</span>Tap one<span class="ceb">Pindota ang usa</span></h2>
+    <div id="where" aria-live="polite"></div>
     <div class="punch">
       <button type="button" class="in" data-kind="in" disabled>Time in</button>
       <button type="button" class="out" data-kind="out" disabled>Time out</button>
@@ -140,6 +142,7 @@
   var IN_APP = /FBAN|FBAV|FB_IAB|FBIOS|Messenger|Instagram|Line\/|Viber|MicroMessenger|TikTok|; wv\)/i.test(UA);
   var TARGET_BYTES = 100 * 1024;
   var people = [];
+  var sites = [];           /* pinned sites [{name, lat, lng, radius}], kept with the name list (08n) */
   var offset = 0;           /* server clock minus phone clock, ms */
   var me = null;            /* {id, name} */
   var shot = null;          /* {canvas, at} the raw selfie */
@@ -255,6 +258,7 @@
     $("step-punch").hidden = false;
     $("done").hidden = true;
     startGps();
+    showWhere();
     ready();
   }
   function unpick() {
@@ -336,6 +340,56 @@
     ready();
   }
 
+  /* ---- how far from their own site (08n) ----
+     Jeffrey, 8 Dec 2026: "yes you can warn them for the distance". A warning
+     only: the punch is never refused, and HR sees the same distance on the
+     Phone Time Clock screen. Their site is where Daily Manpower last put them,
+     else their 201 project; a site with no pin is not checked, as on HR's side. */
+  function siteKey(name) { return String(name || "").trim().replace(/\s+/g, " ").toLowerCase(); }
+  function meters(a, b) {
+    var rad = Math.PI / 180;
+    var dLat = (b.lat - a.lat) * rad;
+    var dLng = (b.lng - a.lng) * rad;
+    var h = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return Math.round(2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(h))));
+  }
+  function distText(m) { return m >= 1000 ? (m / 1000).toFixed(1) + " km" : m + " m"; }
+  function whereNow(f, person, list) {
+    if (!f || !person || !isFinite(f.lat) || !isFinite(f.lng)) return null;
+    var pins = (list || []).filter(function (s) { return s && isFinite(s.lat) && isFinite(s.lng) && s.radius > 0; });
+    var key = siteKey(person.site);
+    var own = null;
+    var inside = null;
+    pins.forEach(function (s) {
+      if (!own && key && siteKey(s.name) === key) own = s;
+      var d = meters(f, s);
+      if (d <= s.radius && (!inside || d < inside.m)) inside = { name: s.name, m: d };
+    });
+    var acc = Math.max(0, Math.round(f.accuracy || 0));
+    if (!own) return inside ? { level: "ok", site: inside.name, m: inside.m } : null;
+    var m = meters(f, own);
+    /* 2026-12-09a: the GPS error up to 100 m counts in their favour, as on
+       HR's screen ("distance is wrong even if they are in the office") */
+    if (m - Math.min(acc, 100) <= own.radius) return { level: "ok", site: own.name, m: m, radius: own.radius };
+    if (inside) return { level: "other", site: own.name, m: m, radius: own.radius, at: inside.name };
+    if (m - acc <= own.radius) return { level: "weak", site: own.name, m: m, radius: own.radius, acc: acc };
+    return { level: "far", site: own.name, m: m, radius: own.radius, acc: acc };
+  }
+  function whereHtml(w) {
+    if (!w) return "";
+    if (w.level === "ok") return '<div class="msg ok">At ' + esc(w.site) + " (" + esc(distText(w.m)) + ' from the pin).<span class="ceb">Naa ka sa ' + esc(w.site) + ".</span></div>";
+    if (w.level === "weak") return '<div class="msg wait">Your location is not exact yet (±' + esc(w.acc) + " m), so you may be outside " + esc(w.site) + ". Wait a moment in an open area."
+      + '<span class="ceb">Dili pa eksakto ang imong lokasyon (±' + esc(w.acc) + " m). Hulat og kadiyot sa abri nga lugar.</span></div>";
+    if (w.level === "other") return '<div class="msg wait"><b>You are at ' + esc(w.at) + "</b>, not " + esc(w.site) + " (your site on HR's list). You can still tap; HR will check it."
+      + '<span class="ceb">Naa ka sa ' + esc(w.at) + ", dili sa " + esc(w.site) + ". Makapindot ra gihapon ka; susihon kini sa HR.</span></div>";
+    return '<div class="msg wait"><b>You are ' + esc(distText(w.m)) + " from " + esc(w.site) + "</b>, outside its " + esc(w.radius) + " m area. If you are at the site, go to an open area and wait for a better location. You can still tap; HR will see the distance."
+      + '<span class="ceb">Layo ka sa ' + esc(w.site) + ": " + esc(distText(w.m)) + " (" + esc(w.radius) + " m ra ang gitugot). Kung naa ka sa site, adto sa abri nga lugar ug hulat. Makapindot ra gihapon ka; makita sa HR ang gilay-on.</span></div>";
+  }
+  function showWhere() {
+    var el = $("where");
+    if (el) el.innerHTML = whereHtml(whereNow(fix, me, sites));
+  }
+
   /* ---- location ---- */
   function showGps() {
     var el = $("gps");
@@ -351,6 +405,7 @@
       el.innerHTML = 'Finding your location…<span class="ceb">Gipangita ang imong lokasyon…</span>'
         + (navigator.onLine === false ? '<span class="ceb">No signal: outdoors this can take up to 2 minutes. / Walay signal: sa gawas, mahimong moabot og 2 minutos.</span>' : "");
     }
+    showWhere();
     ready();
   }
   /* What to do, for the phone in the worker's hand (Jeffrey, 8 Dec 2026:
@@ -539,7 +594,12 @@
     $("punch-msg").innerHTML = "";
     var d = $("done");
     d.hidden = false;
+    var w = whereNow({ lat: p.lat, lng: p.lng, accuracy: p.accuracy }, me, sites);
     d.innerHTML = '<div class="msg ok">' + (out.repeat ? "Already recorded." : "Recorded.") + ' HR has it.<span class="ceb">Narekord na. Naa na sa HR.</span></div>'
+      + (w && (w.level === "far" || w.level === "other")
+        ? '<div class="msg wait">Recorded ' + esc(w.level === "other" ? "at " + w.at : distText(w.m) + " from " + w.site) + ". HR will check it."
+          + '<span class="ceb">Narekord ' + esc(w.level === "other" ? "sa " + w.at : distText(w.m) + " gikan sa " + w.site) + ". Susihon kini sa HR.</span></div>"
+        : "")
       + '<div class="big">' + esc(out.kind === "out" ? "TIME OUT" : "TIME IN") + " " + esc(out.clock) + "</div>"
       + "<div>" + esc(out.name) + (out.empNo ? ' <span class="muted">· No. ' + esc(out.empNo) + "</span>" : "") + "</div>"
       + '<div class="muted">' + esc(manila(new Date(out.at), { weekday: "long", day: "numeric", month: "long", year: "numeric" })) + " (server time)</div>"
@@ -626,12 +686,14 @@
     startGps(); /* GPS needs no signal; start it now so it is ready by the selfie */
     call({ action: "roster" }).then(function (out) {
       people = out.people || [];
-      keep(ROSTER_KEY, { people: people, at: out.now || "" });
+      sites = Array.isArray(out.sites) ? out.sites : [];
+      keep(ROSTER_KEY, { people: people, sites: sites, at: out.now || "" });
       begin();
     }).catch(function (err) {
       var saved = store(ROSTER_KEY, null);
       if (saved && saved.people && saved.people.length) {
         people = saved.people;
+        sites = Array.isArray(saved.sites) ? saved.sites : [];
         $("top-msg").innerHTML = '<div class="msg wait">No signal — using the list saved on this phone. Your punch stays on the phone and is sent when the signal is back; the time of your picture counts.'
           + '<span class="ceb">Walay signal — gamiton ang lista nga naa sa phone. Ma-send ang punch inig balik sa signal; ang oras sa litrato ang maihap.</span></div>';
         begin();

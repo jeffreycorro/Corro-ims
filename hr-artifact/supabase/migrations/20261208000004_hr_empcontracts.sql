@@ -1,5 +1,5 @@
 -- CorConDev HR — uploaded employment contracts and salary increase contracts
--- (build 2026-12-08k).
+-- (build 2026-12-09i).
 -- Run this in the Supabase SQL editor for the HR project
 -- (kfflyzprxcidmsdjhuej, the same project as SUPABASE_URL on corcondev-hr).
 -- A deploy does not run it. It only allows one collection name. It does not

@@ -296,7 +296,7 @@ describe("claude shim", () => {
     assert.equal(typeof sample, "function");
     assert.equal(typeof sample.json, "function");
     const limits = await sample.limits();
-    assert.equal(limits.tools.maxCount, 8);
+    assert.equal(limits.tools.maxCount, 12);
     const seen = [];
     const drafted = await sample("Write a memo", {
       modelTier: "default",
@@ -513,5 +513,72 @@ describe("claude shim", () => {
     const login = calls.find((c) => c.body && c.body.access_token === "portal-jwt");
     assert.ok(login);
     assert.equal(w.location.hash, "");
+  });
+
+  it("stops a sample round that never returns and says it timed out", async () => {
+    const w = fakeWindow();
+    w.AbortController = AbortController;
+    w.setTimeout = (fn) => {
+      fn();
+      return 1;
+    };
+    w.clearTimeout = () => {};
+    w.fetch = (url, opts) => {
+      if (String(url).includes("/auth")) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ authenticated: true, capabilities: { sample: true } }),
+          text: async () => JSON.stringify({ authenticated: true, capabilities: { sample: true } }),
+        });
+      }
+      return new Promise((_resolve, reject) => {
+        const signal = opts && opts.signal;
+        const abort = () => {
+          const err = new Error("aborted");
+          err.name = "AbortError";
+          reject(err);
+        };
+        if (signal && signal.aborted) {
+          abort();
+          return;
+        }
+        if (signal && signal.addEventListener) signal.addEventListener("abort", abort);
+      });
+    };
+    loadShim(w);
+    const sample = await w.claude.use("sample");
+    await assert.rejects(() => sample("Who has the most days present?", { timeoutMs: 32000 }), (err) => {
+      assert.equal(err.code, "timeout");
+      assert.match(err.message, /timed out/);
+      return true;
+    });
+  });
+
+  it("clears the sample round timer when the model answers", async () => {
+    const w = fakeWindow();
+    w.AbortController = AbortController;
+    let cleared = false;
+    w.setTimeout = () => 41;
+    w.clearTimeout = (id) => {
+      cleared = id === 41;
+    };
+    w.fetch = (url) => {
+      if (String(url).includes("/auth")) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ authenticated: true, capabilities: { sample: true } }),
+          text: async () => JSON.stringify({ authenticated: true, capabilities: { sample: true } }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        text: async () => JSON.stringify({ text: "Employee 1242 leads.", truncated: false }),
+      });
+    };
+    loadShim(w);
+    const sample = await w.claude.use("sample");
+    const out = await sample("Who has the least absence?", { timeoutMs: 32000 });
+    assert.equal(out.text, "Employee 1242 leads.");
+    assert.equal(cleared, true);
   });
 });

@@ -31,6 +31,7 @@
  */
 
 const crypto = require("crypto");
+const sitePay = require("../../public/hr-project-pay"); /* 08o: Jeffrey's project alias list */
 
 const KINDS = Object.freeze(["in", "out"]);
 const STATUSES = Object.freeze(["New", "Accepted", "Rejected"]);
@@ -234,6 +235,28 @@ function pinnedSites(projects) {
     out.push({ name: str(p.name), lat: lat, lng: lng, radius: r && r > 0 ? r : DEFAULT_RADIUS_M });
   });
   return out;
+}
+
+/* 08n (Jeffrey, 8 Dec 2026: "yes you can warn them for the distance"):
+   the phone warns a worker who is far from their own site before they tap.
+   Their site is where Daily Manpower last put them, else their 201 project,
+   the same rule the site report uses. The punch is still never refused. */
+function siteKey(name) {
+  return str(name).trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function siteFor(emp, dayRow) {
+  const fromDay = dayRow && typeof dayRow === "object" ? str(dayRow.site).trim() : "";
+  /* 08o: an old name ("ADMINS", "Tawason") means the project it was renamed to */
+  return sitePay.paySiteForPin(fromDay || str(emp && emp.project)).slice(0, 160);
+}
+
+/* The pins the phone checks against, kept on the phone for no-signal sites. */
+function rosterSites(sites) {
+  const r5 = function (v) { return Math.round(v * 1e5) / 1e5; };
+  return (sites || []).map(function (s) {
+    return { name: str(s.name).slice(0, 160), lat: r5(s.lat), lng: r5(s.lng), radius: Math.round(s.radius) };
+  });
 }
 
 function nearestSite(sites, lat, lng) {
@@ -463,11 +486,13 @@ module.exports = {
   decision,
   decodePhoto,
   empNoCheck,
+  isoOrEmpty,
   manilaClock,
   manilaDate,
   metersBetween,
   nearestSite,
   normNo,
+  num,
   pinnedSites,
   punchId,
   publicId,
@@ -476,7 +501,12 @@ module.exports = {
   receipt,
   rosterName,
   rosterOf,
+  rosterSites,
+  siteFor,
+  siteKey,
+  sitePin: sitePay.paySiteForPin,
   sepRosterMap,
   statusIsLive,
   statusIsSeparated,
+  validLatLng,
 };

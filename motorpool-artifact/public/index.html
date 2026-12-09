@@ -1,4 +1,4 @@
-<!doctype html><html><head><script src="/claude-shim.js"></script><link rel="manifest" href="/manifest.json"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/favicon.svg"><link rel="stylesheet" href="/pwa.css"><script src="/pwa.js"></script><script src="/ws-number.js"></script><script src="/vrf-report.js"></script><script src="/fuel-audit.js"></script><script src="/stock-fifo.js"></script><script src="/voucher-no.js"></script><script src="/vrf-save-guard.js"></script><script src="/vrf-request.js"></script><script src="/vrf-cancel.js"></script><script src="/vrf-liquidation.js"></script><script src="/requesters.js"></script><script src="/photo-batch.js"></script><script src="/approvers.js"></script><script src="/slip-number.js"></script><script src="/print-brand.js"></script><script src="/withdrawal-slip.js"></script><script src="/movement-slip.js"></script><script src="/site-vrf.js"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><title>Corcondev Motorpool</title>
+<!doctype html><html><head><script src="/claude-shim.js"></script><link rel="manifest" href="/manifest.json"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/favicon.svg"><link rel="stylesheet" href="/pwa.css"><script src="/pwa.js"></script><script src="/ws-number.js"></script><script src="/vrf-report.js"></script><script src="/fuel-audit.js"></script><script src="/stock-fifo.js"></script><script src="/voucher-no.js"></script><script src="/vrf-save-guard.js"></script><script src="/vrf-request.js"></script><script src="/vrf-cancel.js"></script><script src="/vrf-liquidation.js"></script><script src="/requesters.js"></script><script src="/photo-batch.js"></script><script src="/approvers.js"></script><script src="/slip-number.js"></script><script src="/print-brand.js"></script><script src="/withdrawal-slip.js"></script><script src="/movement-slip.js"></script><script src="/site-vrf.js"></script><script src="/fuel-slip.js"></script><script src="/vrf-orf.js"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><title>Corcondev Motorpool</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600&family=Archivo+Narrow:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
@@ -485,7 +485,7 @@ var CONTAINER_L = 20, REORDER_L = 200, CRITICAL_L = 80;
    This label is inside the page function. The shim reads window.BUILD when it
    sends a save. Without that copy every save goes out with an empty build and
    the server answers "Reload the page". */
-var BUILD = "2026-12-07 c";
+var BUILD = "2026-12-09 e";
 try { window.BUILD = BUILD; } catch (e) {}
 var DAY = 86400000, MO = 30.44;
 
@@ -2368,6 +2368,29 @@ function planLiquidationLedgerWrite(entry, reserve, ledgerHitCount){
   if(!approvedVrfMayJoinLedger(entry, reserve)) return "refuse";
   return "seed";
 }
+/* The local month cache can still be the pre-liquidation hold. The shared
+   ledger is the one that already has the posted line. */
+async function livePostedLedgerCount(no, entry){
+  no=String(no||"").trim();
+  if(!no||!S.db) return 0;
+  var months={};
+  function add(m){ m=String(m||"").trim(); if(/^\d{4}-\d{2}$/.test(m)) months[m]=1; }
+  add(monthKey(entry&&entry.date));
+  add(entry&&entry.month);
+  var rows0=(entry&&entry.rows)||[];
+  if(rows0[0]) add(rows0[0].month);
+  Object.keys(S.ledger||{}).forEach(add);
+  var n=0, keys=Object.keys(months), i, j, doc, rows;
+  for(i=0;i<keys.length;i++){
+    try{ doc=await readDocLive("ledger/"+keys[i]); }
+    catch(eLive){ continue; }
+    rows=(doc&&doc.rows)||[];
+    for(j=0;j<rows.length;j++){
+      if(rows[j]&&String(rows[j].vrf)===no&&!staleHoldLedgerRow(rows[j])) n++;
+    }
+  }
+  return n;
+}
 function ledgerLineFromHoldRow(entry, row){
   row=row||{}; entry=entry||{};
   var mk=row.month||monthKey(row.date)||monthKey(entry.date)||iso().slice(0,7);
@@ -2696,6 +2719,15 @@ async function liquidateVrf(entry,edits,added,by,note,outcome,voucherRaw,proof){
   }else{
     var reserveForPlan=reserveForVrf(entry);
     var plan=planLiquidationLedgerWrite(entry, reserveForPlan, ledgerRowsForVrf(no).length);
+    /* Seed appends. A stale tab still looks Open and has no posted row, so it
+       would seed again and the server used to concatenate a second copy
+       (VRF 6521, 2026-12-09). If the shared ledger already has this VRF,
+       replace those lines instead. */
+    if(plan==="seed"){
+      var liveHits=0;
+      try{ liveHits=await livePostedLedgerCount(no, entry); }catch(eLiveHits){ liveHits=0; }
+      if(liveHits>0) plan="update";
+    }
     var extras=addedLiquidationLines(entry, added, stamp);
     if(plan==="seed"){
       /* Keep this VRF number. Do not remint, and do not require a part
@@ -4859,14 +4891,19 @@ async function appendLedger(month,rows){
       missedAppend.code="not_confirmed";
       throw missedAppend;
     }
-    rememberLedger(month, no, rows, "append");
+    var applied=(ack&&ack.mode==="replace")?"replace":"append";
+    rememberLedger(month, no, rows, applied);
     stampLedgerRev(month, no, ack.rev);
     return;
   }
   var cur=await readLedgerRows(month, no);
   var kept=cur.filter(function(row){ return !row || String(row.vrf)!==no; });
   var mine=cur.filter(function(row){ return row && String(row.vrf)===no; });
-  var next=kept.concat(mine).concat(rows);
+  var appliedLocal="append";
+  if(window.VrfLiquidation&&typeof window.VrfLiquidation.ledgerLiquidationWriteMode==="function"){
+    appliedLocal=window.VrfLiquidation.ledgerLiquidationWriteMode(mine, rows, "append");
+  }
+  var next=appliedLocal==="replace"?kept.concat(rows):kept.concat(mine).concat(rows);
   S.ledger[month]=next;
   _vrfs=null; _lw=null; _cons=null;   /* the derived views are stale the moment a line lands */
   await writeDoc("ledger/"+month,{month:month,rows:next});
@@ -12576,6 +12613,7 @@ function openReserve(no,asApprover){
     ar.appendChild(f6("Approved budget",ab2,"Asked for "+peso(r.budget)+". Change it to approve a different figure."));
     ar.appendChild(f6("Note",an)); ar.appendChild(f6("Approved by",aw));
     acb.appendChild(ar);
+    var fsPrev=fuelSlipPreviewBanner(r, parseFloat(ab2.value)||0); if(fsPrev) acb.appendChild(fsPrev);
     var ready=rsvReadyToApprove(r);
     if(!ready.ok){
       var rb=el("div","banner crit"); rb.style.marginTop="var(--space-3)";
@@ -12655,7 +12693,15 @@ function openReserve(no,asApprover){
       toast(madeVrf
         ? "Approved at "+peso(amt)+". VRF "+madeVrf+" is live — do the work, then liquidate it."
         : "RSV-"+r.no+" approved at "+peso(amt)+".");
-      if(r.site && window.SiteVrf) SiteVrf.settle(r.site,"Approved",madeVrf||r.vrfNo||"");   /* the site's PSRF lines (site-vrf.js) */
+      if(window.FuelSlip && FuelSlip.paidByPo(r)){   /* fuel on the station's account: a purchase slip, no P.O. form (fuel-slip.js) */
+        makeFuelSlip(madeVrf||r.vrfNo||"").then(fuelSlipToast, function(e){
+          toast("Approved. The purchase slip was not made: "+(e&&e.message||"")+" — open VRF "+(madeVrf||r.vrfNo)+" and press Make the purchase slip.");
+        });
+      }else if(window.VrfOrf && VrfOrf.sitePay(r)){   /* "Paid by ORF — Cash / Check": the ORF is filed now; it also settles the site's lines (vrf-orf.js) */
+        fileVrfOrf(madeVrf||r.vrfNo||"", VrfOrf.sitePay(r)).then(vrfOrfToast, function(e){
+          toast("Approved. The ORF was not filed: "+(e&&e.message||"")+" — open VRF "+(madeVrf||r.vrfNo)+" and press File the ORF.");
+        });
+      }else if(r.site && window.SiteVrf) SiteVrf.settle(r.site,"Approved",madeVrf||r.vrfNo||"");   /* the site's PSRF lines (site-vrf.js) */
       m.remove();
       /* The log refresh and the liquidate sheet are not part of the save.
          Let the Approving… row clear before the page rebuilds. */
@@ -18240,6 +18286,182 @@ function openVrfEdit(entry, after){
   document.body.appendChild(m);
 }
 function confirmSheet(entry){ openVrf(entry); }
+/* Fuel Purchase Slip (fuel-slip.js, 2026-12-09). Jeffrey: "make the P.O in the portal of motorpool after i approve",
+   "the P.O will be like a purchase slip". A site VRF paid by P.O. gets one FPS-#### slip at approval instead of a
+   P.O. form + QuickBooks P.O.; Finance books one Bill from the liquidation receipt. */
+function fuelSlipApi(method, q, body){
+  return fetch("/.netlify/functions/fuel-slip"+(q||""), {method:method, credentials:"include",
+    headers: body?{"content-type":"application/json",accept:"application/json"}:{accept:"application/json"},
+    body: body?JSON.stringify(body):undefined})
+    .then(function(r){ return r.json().then(function(b){ if(!r.ok||b.ok===false&&!b.slip) throw new Error(b.error||("answer "+r.status)); return b; }); });
+}
+async function makeFuelSlip(vrfNo){
+  var b=await fuelSlipApi("POST","",{action:"make", vrf:String(vrfNo)});
+  return b.slip;
+}
+function fuelSlipPrintUrl(slip){
+  return "/.netlify/functions/fuel-slip?no="+encodeURIComponent(slip.no)+"&vrf="+encodeURIComponent(slip.vrf)+"&print=1";
+}
+function fuelSlipToast(slip){
+  if(!slip) return;
+  var FSm=window.FuelSlip;
+  toast("Fuel Purchase Slip "+slip.no+" made — "+slip.station+", up to "+(FSm?FSm.peso(slip.ceiling):slip.ceiling)+
+    ". Print it or show it on the phone at the station."+(slip.settleError?" The site's PSRF was not closed in the web app yet: "+slip.settleError:""));
+}
+/* what the slip will read, shown on the approve card before anyone approves (Carmel, 9 Dec 2026) */
+function fuelSlipPreviewBanner(r, budget){
+  var FSm=window.FuelSlip; if(!FSm||!FSm.paidByPo(r)) return null;
+  var x=FSm.buildSlip(Object.assign({}, r, {approvedBudget: budget>0?budget:r.budget}), S.vehicles||[], {});
+  var bx=el("div","banner info"); bx.style.marginTop="var(--space-3)";
+  bx.innerHTML="<b>Paid by P.O. — approving makes Fuel Purchase Slip FPS-…</b> (no P.O. form, no QuickBooks P.O.)<br>"+
+    esc(x.station||"no station named")+" · "+esc([x.veh,x.plate].filter(Boolean).join(" "))+" · "+esc(x.fuel)+
+    " · up to "+esc(String(x.liters))+" L"+(x.price>0?" at "+esc(FSm.peso(x.price))+"/L":" (price from the station's last QuickBooks bill)")+
+    " · ceiling "+esc(FSm.peso(x.ceiling))+" · "+esc(x.project||"")+
+    "<br><span class=\"hint\">Finance books the Bill from the receipt. Within the slip (liters, amount up to +5%) it needs no new approval.</span>";
+  return bx;
+}
+function fuelSlipCard(reserve, vrfNo){
+  var FSm=window.FuelSlip; if(!FSm||!reserve||!FSm.isStation(reserve)) return null;
+  if(String(reserve.status||"")!=="Approved"&&!reserve.liquidatedAt) return null;
+  var own=!reserve.site;   /* Motorpool's own station VRF: the slip is a choice, the ORF below is the other (cash) */
+  var c=el("div","card"); c.style.marginTop="var(--space-3)";
+  var hd=el("div","hd"); hd.appendChild(el("h3",null,"Fuel Purchase Slip")); c.appendChild(hd);
+  var bd=el("div","bd"); bd.appendChild(el("div","hint","Loading…")); c.appendChild(bd);
+  function draw(slip){
+    bd.innerHTML="";
+    if(!slip){
+      bd.appendChild(el("div","hint",own
+        ? "Fuel on the station's account? Make the purchase slip — QuickBooks gets the Bill from the receipt after liquidation. Paid in cash? File the ORF below instead. Whichever is used first is the only one."
+        : "No slip yet for VRF "+vrfNo+". It is made at approval; make it now if that did not happen."));
+      var mk=el("button","btn pri","Make the purchase slip");
+      mk.addEventListener("click",async function(){
+        mk.disabled=true; mk.textContent="Making…";
+        try{ var s2=await makeFuelSlip(vrfNo); fuelSlipToast(s2); draw(s2); }
+        catch(e){ mk.disabled=false; mk.textContent="Make the purchase slip"; toast("Could not make the slip: "+(e&&e.message||"")); }
+      });
+      bd.appendChild(mk); return;
+    }
+    var t=el("div");
+    t.innerHTML="<b style=\"font-size:1.15em\">"+esc(slip.no)+"</b> · "+esc(slip.station)+"<br>"+
+      esc([slip.veh, slip.vehicle, slip.plate?("Plate "+slip.plate):""].filter(Boolean).join(" · "))+(slip.driver?" · driver "+esc(slip.driver):"")+"<br>"+
+      esc(slip.fuel)+": up to <b>"+esc(String(slip.liters))+" L</b>"+(slip.price>0?" at "+esc(FSm.peso(slip.price))+"/L":"")+
+      " · ceiling <b>"+esc(FSm.peso(slip.ceiling))+"</b> · "+esc(slip.project)+"<br>"+
+      "<span class=\"hint\">Approved by "+esc(slip.approvedBy)+(slip.bill&&slip.bill.no?" · QuickBooks Bill "+esc(slip.bill.no)+" ("+esc(FSm.peso(slip.bill.amount))+")":" · Bill: Finance books it from the receipt after liquidation")+"</span>";
+    bd.appendChild(t);
+    var row=el("div","row"); row.style.marginTop="var(--space-2)";
+    var pb=el("button","btn pri","Print / show at the station");
+    pb.addEventListener("click",function(){ window.open(fuelSlipPrintUrl(slip),"_blank"); });
+    row.appendChild(pb);
+    if(slip.settleError){
+      var rb=el("button","btn","Close the site's PSRF lines");
+      rb.title="The web app did not answer when the slip was made: "+slip.settleError;
+      rb.addEventListener("click",async function(){
+        rb.disabled=true;
+        try{ var b2=await fuelSlipApi("POST","",{action:"settle", vrf:String(vrfNo)}); draw(b2.slip); toast(b2.ok?"PSRF lines closed in the web app.":"Still not closed: "+(b2.error||"")); }
+        catch(e){ rb.disabled=false; toast("Still not closed: "+(e&&e.message||"")); }
+      });
+      row.appendChild(rb);
+    }
+    bd.appendChild(row);
+  }
+  fuelSlipApi("GET","?vrf="+encodeURIComponent(vrfNo)).then(function(b){ draw(b.slip); })
+    .catch(function(e){ bd.innerHTML=""; bd.appendChild(el("div","banner warn","The slip could not be loaded: "+(e&&e.message||""))); });
+  return c;
+}
+/* ORF out (vrf-orf.js, 2026-12-09). Jeffrey: "3 outs - WS , Fuel slip or ORF - with either Cash or Check", "then if cash
+   office will choose if Gcash , DV or petty cash". Labor, parts and fuel paid in cash go to the office as one ORF; the
+   office picks Petty Cash, GCash or DV when it approves. Liquidation stays here (the voucher carries this VRF no.). */
+function vrfOrfApi(method, q, body){
+  return fetch("/.netlify/functions/vrf-orf"+(q||""), {method:method, credentials:"include",
+    headers: body?{"content-type":"application/json",accept:"application/json"}:{accept:"application/json"},
+    body: body?JSON.stringify(body):undefined})
+    .then(function(r){ return r.json().then(function(b){ if(!r.ok||b.ok===false) throw new Error(b.error||("answer "+r.status)); return b; }); });
+}
+async function fileVrfOrf(vrfNo, payBy, payTo){
+  return vrfOrfApi("POST","",{action:"file", vrf:String(vrfNo), payBy:payBy, payTo:payTo});
+}
+function vrfOrfToast(b){
+  if(!b||!b.orf) return;
+  var o=b.orf, st=b.status||{};
+  toast((b.made?"Filed ":"Already filed: ")+o.orfNo+" — "+o.payBy+", "+(window.VrfOrf?VrfOrf.peso(o.total):o.total)+". "+
+    (st.stage||(o.payBy==="Cash"?"The office approves it and picks Petty Cash, GCash or DV.":"The office approves it; Finance pays it by check."))+
+    (o.siteError?" The site's PSRF lines were not updated: "+o.siteError:""));
+}
+function vrfOrfCard(reserve, vrfNo){
+  var VO=window.VrfOrf; if(!VO||!reserve||!vrfNo) return null;
+  if(String(reserve.status||"")!=="Approved"&&!reserve.liquidatedAt) return null;
+  var chk=VO.check(reserve);
+  if(!chk.lines.length) return null;   /* everything leaves by WS or the fuel purchase slip */
+  var c=el("div","card"); c.style.marginTop="var(--space-3)";
+  var hd=el("div","hd"); hd.appendChild(el("h3",null,"ORF — paid in cash or by check")); c.appendChild(hd);
+  var bd=el("div","bd"); bd.appendChild(el("div","hint","Loading…")); c.appendChild(bd);
+  function form(note){
+    bd.innerHTML="";
+    if(note) bd.appendChild(el("div","banner warn",note));
+    var lines=el("div","hint");
+    lines.innerHTML=chk.lines.map(function(l){ return esc(l.item)+" · "+esc(VO.peso(l.amount)); }).join("<br>")+
+      "<br><b>Total "+esc(VO.peso(chk.total))+"</b>"+(chk.cap>0?" (approved "+esc(VO.peso(chk.cap))+")":"");
+    bd.appendChild(lines);
+    if(!chk.ok){ bd.appendChild(el("div","banner warn",chk.why)); return; }
+    if(reserve.voucherNo) bd.appendChild(el("div","banner warn","This VRF already names voucher "+reserve.voucherNo+". File an ORF only if that voucher did not pay it."));
+    var row=el("div","row"); row.style.cssText="gap:8px;flex-wrap:wrap;align-items:center;margin-top:var(--space-2)";
+    row.appendChild(el("span","hint","Paid by"));
+    var pay=el("select");
+    [["Cash","Cash — the office picks Petty Cash, GCash or DV"],["Check","Check"]].forEach(function(x){ pay.appendChild(new Option(x[1],x[0])); });
+    var sp=VO.sitePay(reserve); if(sp) pay.value=sp;
+    row.appendChild(pay);
+    /* pay to: the motorpool supplier list (Jeffrey, 9 Dec 2026: "this supplier better be dropdown") */
+    var to=el("select"); to.style.minWidth="220px";
+    fillSupplierSelect(to,"bulk",VO.payToOf(chk.lines),true);
+    for(var oi=to.options.length-1;oi>=0;oi--) if(to.options[oi].value===ADD_SUPPLIER_VALUE) to.remove(oi);
+    if(to.options[0]&&!to.options[0].value) to.options[0].text="— pay to (station, shop, mechanic) —";
+    row.appendChild(to);
+    var go=el("button","btn pri","File the ORF");
+    go.addEventListener("click",async function(){
+      if(reserve.voucherNo && !confirm("VRF "+vrfNo+" already names voucher "+reserve.voucherNo+". File an ORF anyway?")) return;
+      go.disabled=true; go.textContent="Filing…";
+      try{ var b=await fileVrfOrf(vrfNo, pay.value, to.value.trim()); vrfOrfToast(b); draw(b); }
+      catch(e){ go.disabled=false; go.textContent="File the ORF"; toast("The ORF was not filed: "+(e&&e.message||"")+" Press again — the web app never files the same VRF twice."); }
+    });
+    row.appendChild(go);
+    bd.appendChild(row);
+    bd.appendChild(el("div","hint","One ORF per VRF, filed in the Corro Materials web app for the office. It is never a P.O. Liquidate here as usual: the cash desk's voucher carries this VRF no."));
+  }
+  function draw(b){
+    var o=b&&b.orf, st=(b&&b.status)||{};
+    if(!o){ form(); return; }
+    if(st.status&&VO.dead(st.status)){ form(o.orfNo+" was "+String(st.status).toLowerCase()+" by the office — file it again if it still has to be paid."); return; }
+    bd.innerHTML="";
+    var t=el("div");
+    t.innerHTML="<b style=\"font-size:1.15em\">"+esc(o.orfNo)+"</b> · "+esc(o.payBy)+(st.payLabel&&st.payLabel!=="Cash / GCash"&&st.payLabel!==o.payBy?" → "+esc(st.payLabel):"")+
+      " · "+esc(VO.peso(st.total||o.total))+(o.payTo?" · pay to "+esc(o.payTo):"")+"<br>"+
+      "<b>"+esc(st.stage||(b&&b.statusError?"Status not read: "+b.statusError:"Filed"))+"</b>"+
+      (st.approvedBy?" · approved by "+esc(st.approvedBy):"")+"<br>"+
+      "<span class=\"hint\">Filed by "+esc(o.madeBy||"")+" "+esc(String(o.madeAt||"").replace("T"," ").slice(0,16))+(o.psrf?" · site PSRF "+esc(o.psrf):"")+"</span>";
+    bd.appendChild(t);
+    if(o.siteError) bd.appendChild(el("div","banner warn","The site's PSRF lines were not updated: "+o.siteError));
+    var rf=el("button","btn","Refresh"); rf.style.marginTop="var(--space-2)";
+    rf.addEventListener("click",function(){ bd.innerHTML=""; bd.appendChild(el("div","hint","Loading…")); load(); });
+    bd.appendChild(rf);
+  }
+  function load(){
+    /* a station VRF with a Fuel Purchase Slip is paid on the station's account: no ORF */
+    var FSm=window.FuelSlip;
+    if(FSm&&FSm.isStation(reserve)){
+      fuelSlipApi("GET","?vrf="+encodeURIComponent(vrfNo)).then(function(b){
+        if(b&&b.slip&&b.slip.no){ bd.innerHTML=""; bd.appendChild(el("div","hint","Paid on the station's account by Fuel Purchase Slip "+b.slip.no+" — no ORF.")); return; }
+        vrfOrfApi("GET","?vrf="+encodeURIComponent(vrfNo)).then(draw)
+          .catch(function(e){ bd.innerHTML=""; bd.appendChild(el("div","banner warn","The ORF could not be loaded: "+(e&&e.message||""))); });
+      }, function(){ vrfOrfApi("GET","?vrf="+encodeURIComponent(vrfNo)).then(draw)
+          .catch(function(e){ bd.innerHTML=""; bd.appendChild(el("div","banner warn","The ORF could not be loaded: "+(e&&e.message||""))); }); });
+      return;
+    }
+    vrfOrfApi("GET","?vrf="+encodeURIComponent(vrfNo)).then(draw)
+      .catch(function(e){ bd.innerHTML=""; bd.appendChild(el("div","banner warn","The ORF could not be loaded: "+(e&&e.message||""))); });
+  }
+  load();
+  return c;
+}
 function openVrf(entry,tab){
   maybeHealStaleHold(entry);
   var ex=document.getElementById("cfSheet"); if(ex) ex.remove();
@@ -18344,6 +18566,8 @@ function openVrf(entry,tab){
     b.appendChild(wait);
     if(tab==="liq") tab="photos";
   }
+  if(!waiting){ var fsCard=fuelSlipCard(supReserveTop, String(entry.vrf)); if(fsCard) b.appendChild(fsCard); }
+  if(!waiting){ var orfCard=vrfOrfCard(supReserveTop, String(entry.vrf)); if(orfCard) b.appendChild(orfCard); }
 
   var tabs=el("div","row"); tabs.style.margin="var(--space-4) 0";
   var tabDefs=[["lines","Lines & jobs"],
