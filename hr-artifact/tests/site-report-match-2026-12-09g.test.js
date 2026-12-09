@@ -453,11 +453,50 @@ describe("2026-12-09g overtime from 6 PM", () => {
     assert.equal(typeof paid === "object" ? paid.hours : paid, 4, "the OT sync pays 4 hours");
   });
 
-  it("the 5 PM default is only a fallback when no start is given", () => {
+  /* Jeffrey, 9 Dec 2026: "so for afternoon or morning they can choose OT
+     time ? like 6 - 9 pm ? 6 pm start because most of the time 5-6 is break" */
+  it("6 PM is the usual start: the afternoon picker opens on it; the server's fallback is 6 PM", () => {
+    assert.equal(lib.OT_START, "18:00");
     const lsrc = fs.readFileSync(path.join(ROOT, "netlify/lib/site-report.js"), "utf8");
-    const uses = lsrc.match(/"17:00"/g) || [];
-    assert.equal(uses.length, 1, "one OT_START constant");
+    assert.equal((lsrc.match(/"18:00"/g) || []).length, 1, "one OT_START constant");
+    assert.doesNotMatch(lsrc, /"17:00"/);
     assert.match(lsrc, /const start = otTime\(r\.start\) \|\| OT_START;/);
     assert.match(lsrc, /const start = \(plan && plan\.start\) \|\| OT_START;/);
+    assert.doesNotMatch(src, /"17:00"/);
+    assert.match(src, /var otPm = \{ on: false, start: "18:00",/);
+    assert.match(src, /for \(var m = 15 \* 60; m <= 20 \* 60; m \+= 30\)/, "still 3:00 to 8:00 PM to pick from");
+    const byPid = { [pid("e1253")]: { empId: "e1253", name: "Dela Cruz, Juan" } };
+    const noStart = lib.otPlanOf({ task: "pour", reason: "truck late", people: [{ id: pid("e1253"), until: "21:00" }] }, { byPid: byPid }, [{ empId: "e1253", present: true }]);
+    assert.equal(noStart.ot.start, "18:00");
+    assert.equal(noStart.ot.rows[0].hours, 3, "6 to 9 PM");
+  });
+
+  it("the morning: someone not on the plan picks when they started (6 PM unless they say)", () => {
+    const byPid = { [pid("e1253")]: { empId: "e1253", name: "Dela Cruz, Juan" }, [pid("e1255")]: { empId: "e1255", name: "Santos, Pedro" } };
+    const conf = (people, night) => lib.otConfirmOf({ description: "Formworks", people: people }, { byPid: byPid }, "2026-12-09", night || null);
+    const none = conf([{ id: pid("e1253"), did: true, until: "21:00", notInPlanReason: "Truck came late" }]);
+    assert.equal(none.status, undefined, JSON.stringify(none));
+    assert.equal(none.ot.rows[0].start, "18:00");
+    assert.equal(none.ot.rows[0].hours, 3);
+    const early = conf([{ id: pid("e1253"), did: true, start: "17:30", until: "21:00", notInPlanReason: "Truck came late" }]);
+    assert.equal(early.ot.rows[0].start, "17:30");
+    assert.equal(early.ot.rows[0].hours, 3.5);
+    const night = { otDate: "2026-12-08", start: "19:00", planIds: ["otp_x"], rows: [{ empId: "e1253", name: "Dela Cruz, Juan", until: "22:00", hours: 3 }] };
+    const mixed = conf([{ id: pid("e1253"), did: true, until: "22:00" }, { id: pid("e1255"), did: true, start: "18:00", until: "22:00", notInPlanReason: "Helped pour" }], night);
+    assert.deepEqual(mixed.ot.rows.map((x) => [x.name, x.start, x.hours]), [["Dela Cruz, Juan", "19:00", 3], ["Santos, Pedro", "18:00", 4]],
+      "on the plan: the plan's start; not on it: their own");
+    const bad = conf([{ id: pid("e1253"), did: true, start: "6pm", until: "21:00", notInPlanReason: "x" }]);
+    assert.equal(bad.ot.rows[0].start, "18:00", "an unreadable start falls back to 6 PM");
+    const rep = sr.reportDoc({ employees: {} }, { site: "Tawason Yard 2" }, amOf("sr_amx", "2026-12-09", [], { ot: early.ot }), null, "HR", "2026-12-09T01:00:00Z");
+    assert.equal(rep.rows[0].timeFrom, "17:30", "the Morning OT Report carries their start");
+    assert.equal(rep.rows[0].hours, 3.5);
+  });
+
+  it("the phone: a From picker for someone not on the plan, sent with the report", () => {
+    assert.match(src, /<label>From<span class="ceb">Gikan<\/span><select data-ot-xstart="' \+ i \+ '">' \+ startOptions\(from\)/);
+    assert.match(src, /untilOptions\(from, 14, x\.until\)/);
+    assert.match(src, /people\.push\(\{ id: x\.id, did: true, start: x\.start \|\| "", until: x\.until,/);
+    assert.match(src, /otAm\.extra\.push\(\{ id: p\.id, name: p\.name, start: "", until: "", why: "" \}\)/);
+    assert.match(src, /if \(d0 < 30 \|\| d0 > 14 \* 60\) xs\.until = "";/, "a new start clears an until that no longer fits");
   });
 });

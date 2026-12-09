@@ -426,7 +426,9 @@ function reportRow(body, ctx, now) {
    Report, whose hours reach Daily Manpower through the OT sync. */
 const OT_TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const OT_REASONS = Object.freeze(["Weather", "Materials/Equipment", "Other"]);
-const OT_START = "17:00";
+/* 09g: "most of the time 5-6 is break" — overtime starts at 6 PM unless
+   the phone says otherwise (the afternoon picks 3-8 PM) */
+const OT_START = "18:00";
 const OT_PLAN_MAX_HOURS = 12;
 const OT_DONE_MAX_HOURS = 14;
 const OT_LOOKBACK_DAYS = 3;
@@ -619,7 +621,8 @@ function otConfirmOf(raw, ctx, workDate, lastNight) {
   const extra = Object.keys(sent).filter(function (id) { return !planned[id]; });
   for (let i = 0; i < extra.length; i++) {
     const got = sent[extra[i]];
-    const row = check(got.hit.empId, got.hit.name, got.p, false, start);
+    /* 09g: someone not on the plan says when they started */
+    const row = check(got.hit.empId, got.hit.name, got.p, false, otTime(got.p && got.p.start) || start);
     if (row && row.status) return row;
     if (row) rows.push(row);
   }

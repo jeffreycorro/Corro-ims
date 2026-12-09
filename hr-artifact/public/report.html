@@ -243,7 +243,7 @@
   var memoryQueue = [];     /* reports too large for the phone's storage */
   /* overtime (2026-12-08p): afternoon = who will do OT tonight; morning = who did OT last night */
   var OT_REASONS = [["Weather", "Weather · Panahon"], ["Materials/Equipment", "Materials/Equipment · Materyales/Gamit"], ["Other", "Other · Uban pa"]];
-  var otPm = { on: false, start: "17:00", task: "", reason: "", pick: {} };   /* pick: {crewId: until} */
+  var otPm = { on: false, start: "18:00", task: "", reason: "", pick: {} };   /* pick: {crewId: until} */
   var otAm = { ans: {}, extra: [], description: "" };                         /* ans: {crewId: {did, until, noReason, noNote}} */
   var lastNight = null;     /* {otDate, start, task, people:[{id, name, until, hours}]} from the server */
   /* 2026-12-09g */
@@ -575,7 +575,7 @@
   function tval(mins) { mins = ((mins % 1440) + 1440) % 1440; var h = Math.floor(mins / 60), m = mins % 60; return (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m; }
   function tlabel(v) { var x = hm(v); if (x == null) return v || ""; var h = Math.floor(x / 60), m = x % 60; return (h % 12 === 0 ? 12 : h % 12) + ":" + (m < 10 ? "0" : "") + m + " " + (h < 12 ? "AM" : "PM"); }
   function untilOptions(from, maxHours, chosen) {
-    var out = '<option value="">until…</option>', s = hm(from || "17:00");
+    var out = '<option value="">until…</option>', s = hm(from || "18:00");
     for (var k = 30; k <= maxHours * 60; k += 30) {
       var v = tval(s + k);
       out += '<option value="' + v + '"' + (v === chosen ? " selected" : "") + ">" + tlabel(v) + " (" + (k / 60) + " h)</option>";
@@ -637,10 +637,14 @@
     } else {
       h += '<div class="muted small">No overtime plan from last night for this site.<span class="ceb">Walay plano sa overtime kagabii.</span></div>';
     }
-    var start = (n && n.start) || "17:00";
+    /* 09g: OT usually starts at 6 PM (5-6 is the break); someone not on the
+       plan picks when they started */
+    var start = (n && n.start) || "18:00";
     h += otAm.extra.map(function (x, i) {
+      var from = x.start || start;
       return '<div class="otx"><div class="nm"><span>' + esc(x.name) + ' <span class="tag">not on the plan</span></span><button type="button" data-ot-drop="' + i + '" aria-label="Remove">×</button></div>'
-        + '<label>Until<span class="ceb">Hangtod</span><select data-ot-xuntil="' + i + '">' + untilOptions(start, 14, x.until) + "</select></label>"
+        + '<label>From<span class="ceb">Gikan</span><select data-ot-xstart="' + i + '">' + startOptions(from) + "</select></label>"
+        + '<label>Until<span class="ceb">Hangtod</span><select data-ot-xuntil="' + i + '">' + untilOptions(from, 14, x.until) + "</select></label>"
         + '<label>Why not on the plan<span class="ceb">Nganong wala sa plano</span><input type="text" data-ot-xwhy="' + i + '" maxlength="300" value="' + esc(x.why) + '"></label></div>';
     }).join("");
     var have = {};
@@ -704,12 +708,12 @@
       var a = otAm.ans[p.id] || {};
       people.push({ id: p.id, did: a.did === true, until: a.did === true ? a.until || "" : "", noReason: a.did === false ? a.noReason || "" : "", noNote: a.did === false ? String(a.noNote || "").trim() : "" });
     });
-    otAm.extra.forEach(function (x) { people.push({ id: x.id, did: true, until: x.until, notInPlanReason: x.why.trim() }); });
+    otAm.extra.forEach(function (x) { people.push({ id: x.id, did: true, start: x.start || "", until: x.until, notInPlanReason: x.why.trim() }); });
     if (!people.length) return null;
     return { description: otAm.description.trim(), people: people };
   }
   function clearOt() {
-    otPm = { on: false, start: "17:00", task: "", reason: "", pick: {} };
+    otPm = { on: false, start: "18:00", task: "", reason: "", pick: {} };
     otAm = { ans: {}, extra: [], description: "" };
   }
   function drawAdd() {
@@ -1083,7 +1087,7 @@
     var t = ev.target;
     if (!t || !t.hasAttribute) return;
     if (t.hasAttribute("data-ot-on")) otPm.on = t.checked;
-    else if (t.hasAttribute("data-ot-start")) otPm.start = t.value || "17:00";
+    else if (t.hasAttribute("data-ot-start")) otPm.start = t.value || "18:00";
     else if (t.hasAttribute("data-ot-pick")) {
       if (t.checked) otPm.pick[t.getAttribute("data-ot-pick")] = otPm.pick[t.getAttribute("data-ot-pick")] || "";
       else delete otPm.pick[t.getAttribute("data-ot-pick")];
@@ -1091,9 +1095,19 @@
     else if (t.hasAttribute("data-ot-auntil")) (otAm.ans[t.getAttribute("data-ot-auntil")] = otAm.ans[t.getAttribute("data-ot-auntil")] || {}).until = t.value;
     else if (t.hasAttribute("data-ot-why")) (otAm.ans[t.getAttribute("data-ot-why")] = otAm.ans[t.getAttribute("data-ot-why")] || {}).noReason = t.value;
     else if (t.hasAttribute("data-ot-xuntil")) { var x = otAm.extra[Number(t.getAttribute("data-ot-xuntil"))]; if (x) x.until = t.value; }
+    else if (t.hasAttribute("data-ot-xstart")) {
+      /* 09g: a new start keeps the until time only if it is still 30 min to 14 h later */
+      var xs = otAm.extra[Number(t.getAttribute("data-ot-xstart"))];
+      if (xs) {
+        xs.start = t.value;
+        var a0 = hm(xs.start), b0 = hm(xs.until);
+        if (a0 != null && b0 != null) { var d0 = ((b0 - a0) % 1440 + 1440) % 1440; if (d0 < 30 || d0 > 14 * 60) xs.until = ""; }
+        drawOt();
+      }
+    }
     else if (t.hasAttribute("data-ot-add")) {
       var p = crew.filter(function (c) { return c.id === t.value; })[0];
-      if (p) otAm.extra.push({ id: p.id, name: p.name, until: "", why: "" });
+      if (p) otAm.extra.push({ id: p.id, name: p.name, start: "", until: "", why: "" });
     } else return;
     drawOt();
     ready();
