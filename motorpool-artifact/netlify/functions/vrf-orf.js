@@ -48,6 +48,9 @@ async function fileOrf(io, deps, vrf, pay, payTo, by) {
     try { st = await statusOf(deps, have.data.orfNo, by); } catch (e) { st = null; }
     if (!st || !VO.dead(st.status)) return { orf: have.data, status: st, made: false };
   }
+  /* station fuel paid by a Fuel Purchase Slip is on the station's account: never also an ORF (Jeffrey, 9 Dec 2026) */
+  const slip = await io.getDoc("ops", "fuel-slip-" + vrf).catch(() => null);
+  if (slip && slip.data && slip.data.no) throw err(409, "VRF " + vrf + " has Fuel Purchase Slip " + slip.data.no + " — it is paid on the station's account, not by ORF.");
   const reserve = await approvedReserve(io, vrf);
   if (!reserve) throw err(404, "VRF " + vrf + " was not found.");
   if (!resolveApprover(reserve.approvedBy).ok) throw err(409, "VRF " + vrf + " carries no approval by Jeffrey or Carmel.");

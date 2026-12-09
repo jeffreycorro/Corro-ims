@@ -69,11 +69,30 @@
     return pay === "P.O." && (r.draftLines || []).some(function (l) { return l && isFuelCat(l.cat); });
   }
 
+  /**
+   * Any station fuel VRF (Jeffrey, 9 Dec 2026: "yes all station fuel VRFs with the check"): a site VRF sent "Paid by P.O.",
+   * or Motorpool's own VRF whose fuel is bought at a station (work FUEL-STN), never a FUEL RESERVE draw. Whether it is
+   * already paid another way (ORF, Petty Cash / GCash voucher) is checked by the server before a number is given.
+   */
+  function isStation(reserve) {
+    var r = reserve || {};
+    if (r.site && r.site.route) return paidByPo(r);
+    var fuel = (r.draftLines || []).filter(function (l) { return l && isFuelCat(l.cat); });
+    if (!fuel.length) return false;
+    var stn = String(r.work || "").toUpperCase() === "FUEL-STN" || /station/i.test(String(r.job || "")) ||
+      fuel.some(function (l) { return String(l.work || "").toUpperCase() === "FUEL-STN"; });
+    var fromReserve = fuel.every(function (l) { return /^fuel reserve$/i.test(String(l.supplier || "").trim()); });
+    return stn && !fromReserve;
+  }
+
   function stationOf(reserve) {
     var r = reserve || {};
     var s = r.site && r.site.route && String(r.site.route.supplier || "").trim();
     if (s) return s;
-    var line = (r.draftLines || []).filter(function (l) { return l && isFuelCat(l.cat) && String(l.supplier || "").trim(); })[0];
+    var line = (r.draftLines || []).filter(function (l) {
+      var sup = String(l && l.supplier || "").trim();
+      return l && isFuelCat(l.cat) && sup && !/^fuel reserve$/i.test(sup);
+    })[0];
     return line ? String(line.supplier).trim() : "";
   }
 
@@ -215,6 +234,7 @@
     isFuelCat: isFuelCat,
     fuelKind: fuelKind,
     paidByPo: paidByPo,
+    isStation: isStation,
     stationOf: stationOf,
     buildSlip: buildSlip,
     missing: missing,
