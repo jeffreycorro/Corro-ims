@@ -10,17 +10,19 @@
  *                                      lastNight: null | {otDate, start, task, people:[{id, name, until, hours}]}}
  *   report  {clientId, site, part: am|pm, filerId, people:[{id, present}],
  *            work, photos:[jpeg data URLs, 1..8], lat, lng, accuracy,
+ *            files (09d): [{name, data: data URL}] 0..3, PDF/Word/Excel/CSV/text, 3 MB in all,
  *            takenAt, phoneTime, sentAt, clock,
  *            ot (08p): afternoon {start, task, reason, people:[{id, until}]}
  *                      morning   {description, people:[{id, did, until, noReason, noNote, notInPlanReason}]}}
  *            → receipt
  * HR (signed in):
- *   list    {from, to}             → {rows, photos:{path: url}}
+ *   list    {from, to}             → {rows, photos:{path: url}, files:{path: url}}
  *   decide  {ids, status, note, applied} → {rows}
  *
  * Reports live in public.hr_site_reports
  * (supabase/migrations/20261208000005_hr_site_reports.sql), photos in the
- * private Storage bucket hr-site-reports, both written only here with the
+ * private Storage bucket hr-site-reports and files (2026-12-09d) in the
+ * private bucket hr-site-report-files, all written only here with the
  * service role. Nothing here touches Daily Manpower: HR's Accept in the
  * portal does that (public/hr-sitereport.js).
  */
@@ -32,6 +34,7 @@ const sr = require("../lib/site-report");
 
 const TABLE = "/rest/v1/hr_site_reports";
 const BUCKET = "hr-site-reports";
+const FILE_BUCKET = "hr-site-report-files";
 const PHOTO_URL_SECONDS = 3600;
 
 let SEP_ROSTER = null;
@@ -60,13 +63,16 @@ const EMP_SELECT = [
   "deleted:data->>deleted",
 ].join(",");
 
-/* 08p: read with the ot column, or without it before migration 20261208000006 */
+/* Read with every column; without files before migration 20261209000001
+   (2026-12-09d), and without ot too before 20261208000006 (08p). */
 async function withColumns(run) {
-  try {
-    return await run(sr.LIST_COLUMNS);
-  } catch (err) {
-    if (!clock.missingColumn(err)) throw err;
-    return run(sr.BASE_LIST_COLUMNS);
+  const sets = [sr.LIST_COLUMNS, sr.NO_FILES_LIST_COLUMNS, sr.BASE_LIST_COLUMNS];
+  for (let i = 0; ; i++) {
+    try {
+      return await run(sets[i]);
+    } catch (err) {
+      if (i === sets.length - 1 || !clock.missingColumn(err)) throw err;
+    }
   }
 }
 
@@ -92,6 +98,20 @@ async function storageCall(method, path, body, contentType) {
   let out = null;
   try { out = text ? JSON.parse(text) : null; } catch (e) { out = { raw: text }; }
   return { ok: res.ok, status: res.status, json: out };
+}
+
+/* short-lived links to private objects: {path: url} */
+async function signIn(bucket, paths) {
+  if (!paths.length) return {};
+  const res = await storageCall("POST", "/object/sign/" + bucket, { expiresIn: PHOTO_URL_SECONDS, paths: paths });
+  const out = {};
+  if (!res.ok || !Array.isArray(res.json)) return out;
+  const base = supabase.supabaseUrl() + "/storage/v1";
+  res.json.forEach(function (r) {
+    const u = r && (r.signedURL || r.signedUrl);
+    if (r && r.path && u) out[r.path] = /^https?:/i.test(u) ? u : base + (u.charAt(0) === "/" ? "" : "/") + u;
+  });
+  return out;
 }
 
 function defaultStore() {
@@ -138,14 +158,31 @@ function defaultStore() {
       return true;
     },
     async signPhotos(paths) {
-      if (!paths.length) return {};
-      const res = await storageCall("POST", "/object/sign/" + BUCKET, { expiresIn: PHOTO_URL_SECONDS, paths: paths });
+      return signIn(BUCKET, paths);
+    },
+    /* 2026-12-09d: a report's files, in their own private bucket */
+    async putFile(path, bytes, type) {
+      let res = await storageCall("POST", "/object/" + FILE_BUCKET + "/" + path, bytes, type);
+      if (!res.ok && (res.status === 404 || /bucket not found/i.test(JSON.stringify(res.json || "")))) {
+        await storageCall("POST", "/bucket", { id: FILE_BUCKET, name: FILE_BUCKET, public: false, file_size_limit: sr.MAX_FILES_BYTES, allowed_mime_types: sr.FILE_TYPES });
+        res = await storageCall("POST", "/object/" + FILE_BUCKET + "/" + path, bytes, type);
+      }
+      if (!res.ok) {
+        const err = new Error("A file did not save. Try again.");
+        err.statusCode = 502;
+        throw err;
+      }
+      return true;
+    },
+    /* files = [{path, name, type}]: a PDF opens in the browser; the others
+       download under the name the phone sent */
+    async signFiles(files) {
+      const signed = await signIn(FILE_BUCKET, files.map(function (f) { return f.path; }));
       const out = {};
-      if (!res.ok || !Array.isArray(res.json)) return out;
-      const base = supabase.supabaseUrl() + "/storage/v1";
-      res.json.forEach(function (r) {
-        const u = r && (r.signedURL || r.signedUrl);
-        if (r && r.path && u) out[r.path] = /^https?:/i.test(u) ? u : base + (u.charAt(0) === "/" ? "" : "/") + u;
+      files.forEach(function (f) {
+        const u = signed[f.path];
+        if (!u) return;
+        out[f.path] = f.type === "application/pdf" ? u : u + (u.indexOf("?") < 0 ? "?" : "&") + "download=" + encodeURIComponent(f.name || "file");
       });
       return out;
     },
@@ -159,20 +196,37 @@ function defaultStore() {
       const post = function (body) {
         return supabase.rest({ method: "POST", path: TABLE, query: "on_conflict=id", prefer: "resolution=ignore-duplicates,return=representation", body: body });
       };
+      /* a column the table does not have yet: files (2026-12-09d, migration
+         20261209000001) or ot (08p, migration 20261208000006). Saved without
+         it when the report has none; refused with a message when it has. */
+      const REFUSED = {
+        files: "Files can't be saved until HR updates the system. Remove the files and send, or try again later.",
+        ot: "Overtime can't be saved until HR updates the system. Untick the overtime and send, or try again later.",
+      };
+      const used = function (name) {
+        const v = row[name];
+        return name === "files" ? Array.isArray(v) && v.length > 0 : !!(v && Object.keys(v).length);
+      };
+      let body = row;
       let rows;
-      try {
-        rows = await post(row);
-      } catch (err) {
-        /* 08p: the ot column is not on the table yet (migration 20261208000006) */
-        if (!clock.missingColumn(err)) throw err;
-        if (row.ot && Object.keys(row.ot).length) {
-          const e = new Error("Overtime can't be saved until HR updates the system. Untick the overtime and send, or try again later.");
-          e.statusCode = 503;
-          throw e;
+      for (let tries = 0; ; tries++) {
+        try {
+          rows = await post(body);
+          break;
+        } catch (err) {
+          if (!clock.missingColumn(err) || tries >= 2) throw err;
+          const named = sr.missingColumnName(err);
+          const gone = (named ? [named] : ["files", "ot"]).filter(function (k) { return Object.prototype.hasOwnProperty.call(body, k); });
+          if (!gone.length) throw err;
+          const refuse = gone.filter(used)[0];
+          if (refuse) {
+            const e = new Error(REFUSED[refuse]);
+            e.statusCode = 503;
+            throw e;
+          }
+          body = Object.assign({}, body);
+          gone.forEach(function (k) { delete body[k]; });
         }
-        const bare = Object.assign({}, row);
-        delete bare.ot;
-        rows = await post(bare);
       }
       return Array.isArray(rows) ? rows[0] || null : rows;
     },
@@ -330,7 +384,8 @@ function makeHandler(deps) {
       meta: { ip: ip, userAgent: (event.headers && (event.headers["user-agent"] || event.headers["User-Agent"])) || "" },
     }, at);
     if (made.status !== 200) return json(made.status, made.error);
-    await Promise.all(made.row.photo_paths.map(function (p, i) { return store.putPhoto(p, made.photos[i]); }));
+    await Promise.all(made.row.photo_paths.map(function (p, i) { return store.putPhoto(p, made.photos[i]); })
+      .concat(made.row.files.map(function (f, i) { return store.putFile(f.path, made.files[i].bytes, f.type); })));
     const saved = await store.insertReport(made.row);
     if (!saved) {
       const had = await store.getReport(made.row.id);
@@ -347,7 +402,14 @@ function makeHandler(deps) {
     rows.forEach(function (r) { (r.photo_paths || []).forEach(function (p) { if (p) paths.push(p); }); });
     let photos = {};
     try { photos = await store.signPhotos(paths); } catch (e) { photos = {}; }
-    return json(200, { ok: true, from: range.from, to: range.to, rows: rows, photos: photos });
+    /* 2026-12-09d */
+    const attached = [];
+    rows.forEach(function (r) { (Array.isArray(r.files) ? r.files : []).forEach(function (f) { if (f && f.path) attached.push(f); }); });
+    let files = {};
+    if (attached.length && typeof store.signFiles === "function") {
+      try { files = await store.signFiles(attached); } catch (e) { files = {}; }
+    }
+    return json(200, { ok: true, from: range.from, to: range.to, rows: rows, photos: photos, files: files });
   }
 
   async function decide(body, who) {

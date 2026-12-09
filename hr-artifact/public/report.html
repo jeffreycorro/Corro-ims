@@ -89,6 +89,13 @@
   .th{position:relative}
   .th img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;display:block}
   .th button{position:absolute;top:3px;right:3px;min-height:0;width:30px;height:30px;padding:0;border-radius:50%;background:rgba(0,0,0,.62);color:#fff;border:0;font-size:19px;line-height:30px}
+  /* files (2026-12-09d) */
+  .attach{width:100%;margin-top:10px}
+  .files{list-style:none;margin:6px 0 0;padding:0}
+  .files li{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;margin-top:6px;background:#fff}
+  .files .fn{flex:1;min-width:0;overflow-wrap:anywhere;font-size:15px}
+  .files .fs{color:var(--muted);font-size:13px;white-space:nowrap}
+  .files button{min-height:0;width:32px;height:32px;padding:0;border-radius:50%;font-size:19px;line-height:30px}
   .send{width:100%;margin-top:14px;min-height:62px;font-size:19px;background:var(--brand);color:#fff;border:0}
   /* overtime (2026-12-08p) */
   h2 .n.ot{font-size:10px;letter-spacing:0}
@@ -154,7 +161,7 @@
       <div id="ot-body"></div>
     </div>
 
-    <h2 style="margin-top:16px"><span class="n">5</span>Work done and photos<span class="ceb">Trabaho ug mga litrato</span></h2>
+    <h2 style="margin-top:16px"><span class="n">5</span>Work done, photos and files<span class="ceb">Trabaho, mga litrato ug file</span></h2>
     <textarea id="work" rows="4" maxlength="2000" placeholder=""></textarea>
     <div class="row">
       <button type="button" id="photo-cam">Take photo<span class="ceb">Kuha og litrato</span></button>
@@ -164,13 +171,17 @@
     <input type="file" id="pick-file" accept="image/*" multiple hidden>
     <div class="muted small" id="photo-count">No photos yet — add at least one of the site or the crew.</div>
     <div class="thumbs" id="thumbs"></div>
+    <button type="button" class="attach" id="file-pick">Attach a file<span class="ceb">I-attach ang file</span></button>
+    <input type="file" id="doc-file" accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/plain" multiple hidden>
+    <div class="muted small" id="file-count">Optional: PDF, Word, Excel or CSV, up to 3 files (3 MB in all).<span class="ceb">Dili kinahanglan: PDF, Word, Excel o CSV, hangtod 3 ka file.</span></div>
+    <ul class="files" id="files"></ul>
     <div class="gps" id="gps">Location: waiting for the phone…</div>
 
     <button type="button" class="send" id="send" disabled>Send the report</button>
     <div class="need" id="send-need"></div>
     <div id="send-msg"></div>
-    <p class="consent">The names ticked, the photos and the location are kept for attendance, payroll and site records only (Data Privacy Act of 2012).
-      <span class="ceb">Ang mga ngalan, litrato ug lokasyon gamiton lang para sa attendance, payroll ug rekord sa site.</span></p>
+    <p class="consent">The names ticked, the photos, the files and the location are kept for attendance, payroll and site records only (Data Privacy Act of 2012).
+      <span class="ceb">Ang mga ngalan, litrato, file ug lokasyon gamiton lang para sa attendance, payroll ug rekord sa site.</span></p>
   </section>
 
   <section class="card done" id="done" hidden></section>
@@ -197,6 +208,12 @@
   var CREW_KEY = "hrReportCrew";   /* the last name list of each site */
   var MAX_PHOTOS = 8;
   var TARGET_BYTES = 170 * 1024;
+  /* files (2026-12-09d): the server checks the same; one report has to stay
+     under Netlify's 6 MB, photos included */
+  var MAX_FILES = 3;
+  var MAX_FILES_BYTES = 3 * 1024 * 1024;
+  var MAX_BODY = Math.floor(5.6 * 1024 * 1024);
+  var FILE_EXT = /\.(pdf|docx?|xlsx?|csv|txt)$/i;
   var sites = [];
   var people = [];
   var site = "";
@@ -204,6 +221,7 @@
   var part = "";            /* am | pm */
   var crew = [];            /* [{id, name, timedIn, fromElsewhere, present}] */
   var photos = [];          /* [{url, at, from}] stamped JPEG data URLs */
+  var files = [];           /* [{name, size, data}] data URLs, 2026-12-09d */
   var offset = 0;
   var sync = null;
   var fix = null;
@@ -686,6 +704,61 @@
     ready();
   }
 
+  /* ---- step 5: files (2026-12-09d) ---- */
+  function sizeText(n) {
+    return n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + " KB" : (n / 1048576).toFixed(1) + " MB";
+  }
+  function filesBytes() {
+    return files.reduce(function (t, f) { return t + f.size; }, 0);
+  }
+  function addDocs(list) {
+    var notes = [];
+    var chain = Promise.resolve();
+    Array.prototype.slice.call(list || []).forEach(function (f) {
+      chain = chain.then(function () {
+        if (!FILE_EXT.test(f.name || "")) {
+          notes.push(f.name + ": only PDF, Word, Excel, CSV or text files. Add pictures with Take photo or From gallery.");
+          return;
+        }
+        if (files.length >= MAX_FILES) { notes.push(f.name + ": at most " + MAX_FILES + " files in one report."); return; }
+        if (f.size < 8) { notes.push(f.name + " is empty."); return; }
+        if (filesBytes() + f.size > MAX_FILES_BYTES) {
+          notes.push(f.name + " (" + sizeText(f.size) + ") is too big: 3 MB in all. Take photos of the pages instead.");
+          return;
+        }
+        return readDoc(f).then(function (data) {
+          if (data) files.push({ name: f.name, size: f.size, data: data });
+          else notes.push(f.name + " did not open. Try again.");
+        });
+      });
+    });
+    return chain.then(function () {
+      drawFiles();
+      if (notes.length) $("send-msg").innerHTML = '<div class="msg err">' + notes.map(esc).join("<br>") + "</div>";
+      else if (/msg err/.test($("send-msg").innerHTML)) $("send-msg").innerHTML = "";
+    });
+  }
+  function readDoc(file) {
+    return new Promise(function (resolve) {
+      var r = new FileReader();
+      r.onload = function () { resolve(typeof r.result === "string" ? r.result : null); };
+      r.onerror = function () { resolve(null); };
+      r.readAsDataURL(file);
+    });
+  }
+  function drawFiles() {
+    $("files").innerHTML = files.map(function (f, i) {
+      return '<li><span class="fn">' + esc(f.name) + '</span><span class="fs">' + esc(sizeText(f.size)) + '</span><button type="button" data-fdrop="' + i + '" aria-label="Remove ' + esc(f.name) + '">×</button></li>';
+    }).join("");
+    $("file-count").innerHTML = files.length
+      ? files.length + " of " + MAX_FILES + " files · " + esc(sizeText(filesBytes())) + " of 3 MB"
+      : 'Optional: PDF, Word, Excel or CSV, up to 3 files (3 MB in all).<span class="ceb">Dili kinahanglan: PDF, Word, Excel o CSV, hangtod 3 ka file.</span>';
+  }
+  function sendingText() {
+    var t = "Sending " + photos.length + " photo" + (photos.length === 1 ? "" : "s");
+    return t + (files.length ? " and " + files.length + " file" + (files.length === 1 ? "" : "s") : "") + "…";
+  }
+
   /* ---- location: kept with the report when the phone gives it; never required ---- */
   function startGps() {
     if (watchId != null || !navigator.geolocation) { showGps(); return; }
@@ -725,9 +798,6 @@
   }
   function doSend() {
     if (busy || missing()) return;
-    busy = true;
-    ready();
-    $("send-msg").innerHTML = '<div class="msg wait">Sending ' + photos.length + " photo" + (photos.length === 1 ? "" : "s") + "…</div>";
     var at = serverNow();
     var payload = {
       action: "report",
@@ -748,6 +818,16 @@
     };
     var ot = otPayload();
     if (ot) payload.ot = ot;
+    if (files.length) payload.files = files.map(function (f) { return { name: f.name, data: f.data }; });
+    /* 2026-12-09d: one report goes in one request, at most 6 MB */
+    if (JSON.stringify(payload).length > MAX_BODY) {
+      $("send-msg").innerHTML = '<div class="msg err">The report is too big to send. Remove a file or some photos.'
+        + '<span class="ceb">Dako kaayo ang report. Kuhaa ang usa ka file o pipila ka litrato.</span></div>';
+      return;
+    }
+    busy = true;
+    ready();
+    $("send-msg").innerHTML = '<div class="msg wait">' + esc(sendingText()) + "</div>";
     keepExtras();
     send(payload).then(function (out) {
       busy = false;
@@ -778,7 +858,7 @@
   }
   function remember(out) {
     var list = store(RECENT_KEY, []).filter(function (r) { return r && r.date === out.date; });
-    list.unshift({ label: out.partLabel + " — " + out.site, clock: out.clock, date: out.date, present: out.present, photos: out.photos });
+    list.unshift({ label: out.partLabel + " — " + out.site, clock: out.clock, date: out.date, present: out.present, photos: out.photos, files: out.files || 0 });
     keep(RECENT_KEY, list.slice(0, 12));
     drawRecent();
   }
@@ -788,7 +868,8 @@
     var items = pending().map(function (p) {
       return "<li><b>" + esc(p._label || "Report") + "</b> — <i>not sent yet</i></li>";
     }).concat(store(RECENT_KEY, []).filter(function (r) { return r && r.date === d; }).map(function (r) {
-      return "<li><b>" + esc(r.label) + "</b> " + esc(r.clock) + " — " + esc(r.present) + " here, " + esc(r.photos) + " photo" + (r.photos === 1 ? "" : "s") + "</li>";
+      return "<li><b>" + esc(r.label) + "</b> " + esc(r.clock) + " — " + esc(r.present) + " here, " + esc(r.photos) + " photo" + (r.photos === 1 ? "" : "s")
+        + (r.files ? ", " + esc(r.files) + " file" + (r.files === 1 ? "" : "s") : "") + "</li>";
     }));
     $("recent").innerHTML = items.join("");
     $("recent-card").hidden = !items.length;
@@ -801,7 +882,8 @@
     d.innerHTML = '<div class="msg ok">' + (out.repeat ? "Already sent." : "Sent.") + ' HR has it.<span class="ceb">Na-send na. Naa na sa HR.</span></div>'
       + '<div class="big">' + esc((out.partLabel || "").toUpperCase()) + " REPORT</div>"
       + "<div><b>" + esc(out.site) + "</b> · " + esc(out.clock) + (out.offline ? ' <span class="muted">(sent ' + esc(out.arrivedClock) + ")</span>" : "") + "</div>"
-      + '<div class="muted">' + esc(out.present) + " here · " + esc(out.absent) + " not here · " + esc(out.photos) + " photo" + (out.photos === 1 ? "" : "s") + "</div>"
+      + '<div class="muted">' + esc(out.present) + " here · " + esc(out.absent) + " not here · " + esc(out.photos) + " photo" + (out.photos === 1 ? "" : "s")
+        + (out.files ? " · " + esc(out.files) + " file" + (out.files === 1 ? "" : "s") : "") + "</div>"
       + (out.ot ? '<div class="muted">Overtime: ' + esc(out.ot) + "</div>" : "")
       + '<div class="muted">' + esc(manila(new Date(Date.parse(out.date + "T12:00:00+08:00")), { weekday: "long", day: "numeric", month: "long", year: "numeric" })) + "</div>"
       + '<button type="button" id="next" style="width:100%;margin-top:12px">Done</button>';
@@ -812,6 +894,8 @@
   function clearForm() {
     clearOt();
     photos = [];
+    files = [];
+    drawFiles();
     $("work").value = "";
     part = "";
     Array.prototype.forEach.call(document.querySelectorAll("[data-part]"), function (b) { b.className = ""; });
@@ -945,6 +1029,14 @@
   $("photo-pick").onclick = function () { $("pick-file").click(); };
   $("cam-file").addEventListener("change", function (ev) { addFiles(ev.target.files, "camera"); ev.target.value = ""; });
   $("pick-file").addEventListener("change", function (ev) { addFiles(ev.target.files, "gallery"); ev.target.value = ""; });
+  $("file-pick").onclick = function () { $("doc-file").click(); };
+  $("doc-file").addEventListener("change", function (ev) { addDocs(ev.target.files); ev.target.value = ""; });
+  $("files").addEventListener("click", function (ev) {
+    var b = ev.target.closest("button[data-fdrop]");
+    if (!b) return;
+    files.splice(Number(b.getAttribute("data-fdrop")), 1);
+    drawFiles();
+  });
   $("thumbs").addEventListener("click", function (ev) {
     var b = ev.target.closest("button[data-drop]");
     if (!b) return;
