@@ -251,54 +251,22 @@
     return out;
   }
 
-  /* ---- the 8:00 rule (2026-12-09a) ----
-     Jeffrey, 9 Dec 2026: "usually its 8:00AM if its before 8:15 not unless
-     there a early time in approved. let HR edit the time" — "in the approve
-     or reject stage". A time in up to 8:15 AM goes to Daily Manpower as
-     8:00 AM (payroll's own grace: late counts only after 8:15, from 8:00).
-     An early time in is approved when a signed OT form (Afternoon OT Plan or
-     Morning OT Report, both ticks on) for that day has this person starting
-     before 8:00; then the real time goes in. HR may type another time, or
-     clear the box to leave that Daily Manpower cell as it is. */
+  /* ---- HR's times at Accept (2026-12-09a, 2026-12-09b) ----
+     Jeffrey, 9 Dec 2026: "let HR edit the time" — "in the approve or reject
+     stage". 09a wrote a time in up to 8:15 as 8:00 AM; 09b undoes that on his
+     word: "if its below 8:15 rule we accept so that we will have the exact
+     time rather than editing it to 8am ... then we just compute in the
+     payroll. since we have a rule already NO Morning report or afternoon no
+     OT". So the phone's exact time goes in. Payroll counts late only after
+     8:15 (from 8:00), and OT is paid only from signed OT forms, so an early
+     time in never pays by itself. HR may type another time, or clear the box
+     to leave that Daily Manpower cell as it is. */
   var SHIFT_IN_MIN = 8 * 60;
   var GRACE_IN_MIN = 8 * 60 + 15;
 
   function clockText(min) {
     var h = Math.floor(min / 60), m = min % 60;
     return (h % 12 === 0 ? 12 : h % 12) + ":" + String(m).padStart(2, "0") + " " + (h < 12 ? "AM" : "PM");
-  }
-  function signedOn(block) {
-    return !!(block && typeof block === "object" && (block.signed === true || block.signed === "true" || block.signed === 1));
-  }
-  function docsOf(coll) {
-    if (!coll) return [];
-    if (Array.isArray(coll)) return coll;
-    return Object.keys(coll).map(function (k) { return coll[k]; });
-  }
-  /* The signed OT form that lets this person start before 8:00 that day. */
-  function earlyOtFor(S, empId, date) {
-    var hit = null;
-    [["plan", S && S.otplans], ["report", S && S.otreps]].forEach(function (pair) {
-      docsOf(pair[1]).forEach(function (doc) {
-        if (hit || !doc || typeof doc !== "object" || doc.deleted || doc.noOt) return;
-        if (str(doc.otDate).slice(0, 10) !== date) return;
-        if (!signedOn(doc.deptSign) || !signedOn(doc.hrSign)) return;
-        (Array.isArray(doc.rows) ? doc.rows : []).forEach(function (r) {
-          if (hit || !r || str(r.empId) !== str(empId) || r.noOt) return;
-          var from = clockMinutes(r.timeFrom || doc.timeFrom);
-          if (from != null && from < SHIFT_IN_MIN) hit = { id: str(doc.id), kind: pair[0], from: clockText(from) };
-        });
-      });
-    });
-    return hit;
-  }
-  /* The time in Daily Manpower gets from the punch. */
-  function ruleIn(clock, early) {
-    var m = clockMinutes(clock);
-    if (m == null || m > GRACE_IN_MIN) return { value: str(clock), note: "" };
-    if (early) return { value: str(clock), note: "Early time in approved (OT form from " + early.from + ") — the real time goes in" };
-    if (m === SHIFT_IN_MIN) return { value: clockText(SHIFT_IN_MIN), note: "" };
-    return { value: clockText(SHIFT_IN_MIN), note: "Punched " + clock + " — up to 8:15 counts as 8:00 AM" };
   }
   /* Late minutes payroll will count for this time in (hr-payroll-sheet.js
      lateForRow): after 8:15 from 8:00, after 1:15 PM from 1:00. */
@@ -313,13 +281,11 @@
 
   /* What Accept writes. Only empty cells, unless HR chose the phone time
      for a cell that already has a different time. opts (2026-12-09a):
-       early  earlyOtFor(...) for this person and day, or null
        edit   {in, out} HR typed in the Accept boxes; "" = leave the cell */
   function planAccept(g, dm, choice, opts) {
     var o = opts || {};
     var punched = { in: g.firstIn ? clockOf(timeOf(g.firstIn)) : "", out: g.lastOut ? clockOf(timeOf(g.lastOut)) : "" };
-    var rule = ruleIn(punched.in, o.early || null);
-    var proposed = { in: rule.value, out: punched.out };
+    var proposed = { in: punched.in, out: punched.out };
     var want = { in: proposed.in, out: proposed.out };
     var edited = {}, errors = [];
     ["in", "out"].forEach(function (f) {
@@ -345,7 +311,6 @@
     return {
       want: want, set: set, kept: kept, conflicts: conflicts,
       punched: punched, proposed: proposed, edited: edited, errors: errors,
-      note: edited.in ? "" : rule.note, early: o.early || null,
       lateMin: lateMinutes(set.in || (kept.in == null ? want.in : "")),
     };
   }
@@ -456,7 +421,6 @@
       dm: { exists: !!rec, onDay: !!raw, in: str(raw && raw.in), out: str(raw && raw.out), s: str(shown && shown.s) },
       today: today,
       photo201: emp ? !!photo201Of(host, emp) : null,
-      early: earlyOtFor(S, g.empId, g.date),
     };
   }
 
@@ -465,7 +429,6 @@
     var p = g.plan;
     var typed = has((tc.edit || {})[g.key], f) ? str(tc.edit[g.key][f]) : p.proposed[f];
     var notes = [];
-    if (f === "in" && p.note) notes.push('<span class="lbl">' + esc(p.note) + "</span>");
     if (p.edited[f]) notes.push('<span class="lbl">Edited by HR' + (p.want[f] ? "" : " — this cell is left as it is") + " · phone " + esc(p.punched[f] || "none") + "</span>");
     if (f === "in" && p.lateMin > 0) notes.push('<span class="pill warn" style="white-space:normal;display:inline-block">Late ' + p.lateMin + " min on payroll (₱" + p.lateMin + ")</span>");
     return '<div style="margin-top:6px"><label class="lbl" style="display:block">' + (f === "in" ? "Time in" : "Time out") + " to Daily Manpower</label>"
@@ -607,7 +570,7 @@
       var ctx = contextFor(host, S, g, today);
       g.ctx = ctx;
       g.flags = flagsFor(g, ctx);
-      g.plan = planAccept(g, ctx.dm, tc.choice[g.key], { early: ctx.early, edit: (tc.edit || {})[g.key] });
+      g.plan = planAccept(g, ctx.dm, tc.choice[g.key], { edit: (tc.edit || {})[g.key] });
       return g;
     });
   }
@@ -764,8 +727,7 @@
         status: "Accepted",
         applied: {
           date: g.date, empId: g.empId, set: plan.set, kept: plan.kept, wroteDaily: wrote,
-          punched: plan.punched, proposed: plan.proposed, edited: plan.edited,
-          rule: plan.note || "", early: plan.early ? plan.early.id : "", lateMin: plan.lateMin,
+          punched: plan.punched, proposed: plan.proposed, edited: plan.edited, lateMin: plan.lateMin,
         },
       });
     }).then(function (j) {
@@ -975,9 +937,7 @@
     pinError: pinError,
     pinText: pinText,
     planAccept: planAccept,
-    earlyOtFor: earlyOtFor,
     gpsSlack: gpsSlack,
-    ruleIn: ruleIn,
     lateMinutes: lateMinutes,
     sameClock: sameClock,
     todayManila: todayManila,

@@ -1,6 +1,6 @@
 "use strict";
 
-/* 2026-12-09a — a plan is asked about once.
+/* 2026-12-08q — a plan is asked about once.
    After 08p went live (8 Dec 2026, 13:35 PH) the live crew list for Tawason
    Yard 2 offered HR's own Afternoon OT Plan of 7 Dec. HR files Morning OT
    Reports in the portal (13 since 5 Dec). A second Morning OT Report for the
@@ -31,7 +31,7 @@ const pmPlan = (id, date) => ({ id: id, part: "pm", status: "New", work_date: da
 const amReport = (date, planIds) => ({ id: "sr_am" + date, part: "am", status: "New", work_date: date, site: "Tawason Yard 2", counted_at: date + "T00:40:00Z",
   ot: planIds ? { kind: "confirm", planIds: planIds, rows: [] } : {} });
 
-describe("2026-12-09a the phone asks about a plan once", () => {
+describe("2026-12-08q the phone asks about a plan once", () => {
   it("a plan with a Morning OT Report in the portal is not offered", () => {
     assert.equal(lib.lastNightOf({ date: "2026-12-08", site: "Tawason Yard 2", reports: [], plans: [HR_PLAN], confirmed: [] }).otDate, "2026-12-07", "8 Dec morning: still open");
     assert.equal(lib.lastNightOf({ date: "2026-12-08", site: "Tawason Yard 2", reports: [], plans: [HR_PLAN], confirmed: ["otp_g0o3s73hhnx"] }), null);
@@ -79,7 +79,7 @@ describe("2026-12-09a the phone asks about a plan once", () => {
   });
 });
 
-describe("2026-12-09a Accept never makes a second Morning OT Report for one plan", () => {
+describe("2026-12-08q Accept never makes a second Morning OT Report for one plan", () => {
   const PM = Object.assign(pmPlan("sr_" + "d".repeat(32), "2026-12-09"), { filer_name: "Dela Cruz, Juan", people: [] });
   const AM = { id: "sr_" + "e".repeat(32), part: "am", status: "New", work_date: "2026-12-09", site: "Tawason Yard 2", filer_name: "Dela Cruz, Juan", counted_at: "2026-12-09T00:40:00Z", people: [],
     ot: { kind: "confirm", otDate: "2026-12-07", start: "18:00", description: "Poured", planIds: ["otp_g0o3s73hhnx"], unanswered: [], rows: [{ empId: "e1253", name: "Dela Cruz, Juan", planned: true, did: true, until: "21:30", hours: 3.5, start: "18:00" }] } };
@@ -108,8 +108,8 @@ describe("2026-12-09a Accept never makes a second Morning OT Report for one plan
   });
 });
 
-describe("2026-12-09a build", () => {
-  it("this is build 2026-12-09a", () => {
-    assert.match(html, /const BUILD = "2026-12-09a"/);
+describe("the current build", () => {
+  it("this is build 2026-12-09b", () => {
+    assert.match(html, /const BUILD = "2026-12-09b"/);
   });
 });
