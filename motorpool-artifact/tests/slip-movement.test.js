@@ -112,7 +112,13 @@ describe("movement slips", () => {
     assert.equal(voided.ok, true);
     assert.equal(voided.voided, true);
     assert.match(doc, /CORRO CONST\. DEVELOPMENT AND TRADE CORPORATION/);
-    assert.match(doc, /15 1st St\., La Guardia, Lahug, Cebu City/);
+    assert.match(doc, /15 First Street, La Guardia, Lahug, Cebu City, Cebu 6000 · \(032\) 324 1790 · 0917 323 4915 · admin@corcondev\.com/);
+    assert.match(doc, /<img class="vlogo" src="data:image\/jpeg;base64,/);
+    assert.match(doc, /<img class="viso" src="data:image\/jpeg;base64,[^"]+" alt="ISO 9001:2015 certified/);
+    assert.match(doc, /data-form-no="R94"/);
+    assert.match(doc, /Rev\. No\.<\/span><span class="v">1\.0/);
+    assert.match(doc, /Effective<\/span><span class="v">07 Dec 2026/);
+    assert.match(doc, /Controlled form · Corro Const\. Development &amp; Trade Corporation · ISO 9001:2015 Cert\. PH1504/);
     assert.match(doc, /Inventory<br>withdrawal slip/);
     assert.match(doc, /Inventory Withdrawal Slip No\./);
     assert.match(doc, /IWS-0001/);
@@ -325,8 +331,8 @@ describe("IWS backfill", () => {
 });
 
 describe("the page", () => {
-  it("is build 2026-12-07 b and offers Receive items (IN) plus the slip scripts", () => {
-    assert.match(html, /var BUILD = "2026-12-07 b"/);
+  it("is build 2026-12-09 e and offers Receive items (IN) plus the slip scripts", () => {
+    assert.match(html, /var BUILD = "2026-12-09 e"/);
     assert.match(html, /<script src="\/slip-number\.js"><\/script>/);
     assert.match(html, /<script src="\/movement-slip\.js"><\/script>/);
     assert.match(html, /data-receive-in/);

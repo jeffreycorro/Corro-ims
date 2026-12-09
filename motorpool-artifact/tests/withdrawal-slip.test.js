@@ -64,7 +64,13 @@ describe("fuel-reserve withdrawal slip", () => {
     assert.equal(model.approver, "Jeffrey James M. Corro");
     assert.equal(model.approvedSig, SIG);
     assert.match(doc, /CORRO CONST\. DEVELOPMENT AND TRADE CORPORATION/);
-    assert.match(doc, /15 1st St\., La Guardia, Lahug, Cebu City/);
+    assert.match(doc, /15 First Street, La Guardia, Lahug, Cebu City, Cebu 6000 · \(032\) 324 1790 · 0917 323 4915 · admin@corcondev\.com/);
+    assert.match(doc, /<img class="vlogo" src="data:image\/jpeg;base64,/);
+    assert.match(doc, /<img class="viso" src="data:image\/jpeg;base64,[^"]+" alt="ISO 9001:2015 certified/);
+    assert.match(doc, /data-form-no="R59"/);
+    assert.match(doc, /Rev\. No\.<\/span><span class="v">1\.0/);
+    assert.match(doc, /Effective<\/span><span class="v">07 Dec 2026/);
+    assert.match(doc, /Controlled form · Corro Const\. Development &amp; Trade Corporation · ISO 9001:2015 Cert\. PH1504/);
     assert.match(doc, /Fuel reserve<br>withdrawal slip/);
     assert.match(doc, /Withdrawal Slip No\./);
     assert.match(doc, /No slip no\./);
@@ -131,8 +137,8 @@ describe("withdrawal slip — page wiring", () => {
     assert.equal(checked.status, 0, checked.stderr || "node --check failed");
   });
 
-  it("is build 2026-12-07 b and leaves the VRF print gates alone", () => {
-    assert.match(html, /var BUILD = "2026-12-07 b"/);
+  it("is build 2026-12-09 e and leaves the VRF print gates alone", () => {
+    assert.match(html, /var BUILD = "2026-12-09 e"/);
     assert.match(html, /<script src="\/withdrawal-slip\.js"><\/script>/);
     assert.match(html, /return api\.mayPrint\(view\)/);
     assert.match(html, /var VARIANCE_PRINT_MAX=0\.50/);

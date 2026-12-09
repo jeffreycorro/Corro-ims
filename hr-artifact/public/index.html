@@ -189,6 +189,9 @@ input[data-cf]:focus{border-color:var(--accent);outline:2px solid var(--accent);
 .folder{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
 .folder-top{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;gap:13px;align-items:flex-start;background:linear-gradient(to bottom,var(--surface2),var(--surface))}
 .folder-top .av{width:46px;height:46px;flex-basis:46px;font-size:15px;border-radius:6px}
+.av.face{padding:0;overflow:hidden}
+.av.face img{width:100%;height:100%;object-fit:cover;object-position:50% 30%;display:block}
+.folder-top .av.face{width:60px;height:80px;flex-basis:60px}
 .tabs{display:flex;gap:0;border-bottom:1px solid var(--line);overflow-x:auto;background:var(--surface2)}
 .tab{padding:8px 14px;border:0;background:none;cursor:pointer;font-size:12.5px;font-weight:500;color:var(--ink2);border-bottom:2px solid transparent;white-space:nowrap;font-family:var(--f-ui)}
 .tab:hover{color:var(--ink)}
@@ -253,6 +256,8 @@ input[data-cf]:focus{border-color:var(--accent);outline:2px solid var(--accent);
 .pf-head{display:flex;align-items:center;gap:0;border:1.4px solid #000;padding:7px 10px}
 .pf-head img{width:100%;max-width:430px;height:auto;display:block}
 .pf-head .addr{margin-left:auto;text-align:right;font-size:8.6px;font-style:italic;line-height:1.35;padding-left:12px}
+.pf .pf-head img.pf-iso-cert,.pf-head img.pf-iso-cert{width:auto;max-width:none;height:58px;flex:0 0 auto;margin-left:10px;display:block}
+.pf-ctl{font-size:7.4px;letter-spacing:.04em;text-align:center;padding:2px 0 0;color:#000;break-before:avoid;page-break-before:avoid}
 .pf-title{background:#3f3f3f;color:#fff;text-align:center;font-weight:700;font-size:17px;
     letter-spacing:.055em;padding:5px 6px;border:1.4px solid #000;border-top:0}
 .pf-sub{text-align:center;font-style:italic;font-weight:700;font-size:10.6px;padding:4px 6px;
@@ -307,6 +312,7 @@ input[data-cf]:focus{border-color:var(--accent);outline:2px solid var(--accent);
 .pf.t1 .pf-doc ol li{margin-bottom:4px}
 .pf.t1 .pf-head{padding:5px 9px}
 .pf.t1 .pf-head img{max-width:370px}
+.pf.t1 .pf-head img.pf-iso-cert{max-width:none;height:52px}
 .pf.t1 .pf-sign .ink{height:38px}
 
 .pf.t2 .pf-doc{font-size:10.9px;line-height:1.34}
@@ -317,6 +323,7 @@ input[data-cf]:focus{border-color:var(--accent);outline:2px solid var(--accent);
 .pf.t2 .pf-doc ol li{margin-bottom:3px}
 .pf.t2 .pf-head{padding:4px 8px}
 .pf.t2 .pf-head img{max-width:320px}
+.pf.t2 .pf-head img.pf-iso-cert{max-width:none;height:46px}
 .pf.t2 .pf-head .addr{font-size:8px;line-height:1.25}
 .pf.t2 .pf-title{font-size:15px;padding:4px 6px}
 .pf.t2 .pf-band{font-size:11.4px}
@@ -333,6 +340,7 @@ input[data-cf]:focus{border-color:var(--accent);outline:2px solid var(--accent);
 .pf.t3 .pf-doc .ceb{font-size:9.6px}
 .pf.t3 .pf-head{padding:3px 7px}
 .pf.t3 .pf-head img{max-width:280px}
+.pf.t3 .pf-head img.pf-iso-cert{max-width:none;height:40px;margin-left:8px}
 .pf.t3 .pf-head .addr{font-size:7.6px;line-height:1.2}
 .pf.t3 .pf-title{font-size:13.6px;padding:3px 6px}
 .pf.t3 .pf-sub{font-size:9.8px;padding:3px 6px}
@@ -363,6 +371,7 @@ input[data-cf]:focus{border-color:var(--accent);outline:2px solid var(--accent);
 .pf-leave-sheet{font-size:9pt;line-height:1.18}
 .pf-leave-sheet .pf-head{padding:3px 8px}
 .pf-leave-sheet .pf-head img{max-width:300px}
+.pf-leave-sheet .pf-head img.pf-iso-cert{max-width:none;height:46px;margin-left:8px}
 .pf-leave-sheet .pf-head .addr{font-size:8px;line-height:1.2;padding-left:8px}
 .pf-leave-sheet .pf-title{font-size:14px;letter-spacing:.04em;padding:2px 6px}
 .pf-leave-sheet .pf-sub{font-size:9pt;padding:2px 6px}
@@ -422,6 +431,7 @@ input[data-cf]:focus{border-color:var(--accent);outline:2px solid var(--accent);
   html.printing #print-layer{display:block!important;position:static}
   html.printing #print-layer .pf{width:auto;max-width:none;box-shadow:none;border:0;margin:0}
   html.printing{background:#fff}
+  html.printing body{background:#fff!important}
   .pf-head,.pf-title,.pf-sub,.pf-band,.pf-iso,.pf-rev,.pf-foot,
   .pf-sign,.pf-t,.kvt,#print-layer table{break-inside:avoid;page-break-inside:avoid}
   .pf-leave-sheet,.pf.pf-leave{page:leave-request;break-inside:avoid;page-break-inside:avoid}
@@ -537,6 +547,7 @@ td.num .pay-break-btn{display:inline-flex;align-items:center;justify-content:fle
 <script src="/hr-ot-sync.js"></script>
 <script src="/hr-ot-filing.js"></script>
 <script src="/hr-bot-approve.js"></script>
+<script src="/hr-contract-files.js"></script>
 <script>
 "use strict";
 
@@ -954,6 +965,17 @@ const uid = p => p+"_"+Math.random().toString(36).slice(2,9)+Date.now().toString
 const peso = n => "₱"+(Number(n)||0).toLocaleString("en-PH",{minimumFractionDigits:2,maximumFractionDigits:2});
 const num  = (n,d)=> (Number(n)||0).toLocaleString("en-PH",{minimumFractionDigits:d==null?2:d,maximumFractionDigits:d==null?2:d});
 const initials = n => { const p=String(n||"?").replace(/,/g," ").trim().split(/\s+/).filter(Boolean); return ((p[0]||"?")[0]+(p[1]||"")[0]||"").toUpperCase().slice(0,2)||"?"; };
+/* 2026-12-08m: the face saved on Records → 201 Photos (hr-201-faces.js), from
+   the portal's own file storage; the initials when there is none, or when the
+   picture does not load. */
+const FACE_URL_RE = /^\/\.netlify\/functions\/files\?path=[A-Za-z0-9._%\-\/]+$/;
+function avHtml(e, tag){
+  const t=tag||"span";
+  const ini=initials(e&&e.name);
+  const f=e && typeof e.face==="string" && FACE_URL_RE.test(e.face) ? e.face : "";
+  if(!f) return '<'+t+' class="av">'+esc(ini)+'</'+t+'>';
+  return '<'+t+' class="av face" data-ini="'+esc(ini)+'"><img src="'+esc(f)+'" alt="" loading="lazy" onerror="var p=this.parentNode;p.classList.remove(\'face\');p.textContent=p.getAttribute(\'data-ini\')"></'+t+'>';
+}
 function addDays(d,n){ if(!d) return ""; const t=new Date(d+"T00:00:00"); t.setDate(t.getDate()+n); return isoDate(t); }
 function addMonths(d,n){ if(!d) return ""; const t=new Date(d+"T00:00:00"); const day=t.getDate(); t.setMonth(t.getMonth()+n); if(t.getDate()<day) t.setDate(0); return isoDate(t); }
 function daysBetween(a,b){ if(!a||!b) return null; return Math.round((new Date(b+"T00:00:00")-new Date(a+"T00:00:00"))/864e5); }
@@ -1011,6 +1033,7 @@ const S = {
   otplans:{},                       // afternoon overtime plans
   otreps:{},                        // morning overtime reports
   discipline:{},                    // implemented actions: reprimand, suspension, termination
+  empcontracts:{},                  // uploaded employment and salary-increase contracts
   filed:{},                         // forms issued on paper before the portal, read back off Drive
   compliance:{},                    // statutory filings recorded, keyed obligation|period
   forms:{},                         // controlled-form master list (ISO 9001 cl. 7.5)
@@ -1194,7 +1217,8 @@ const clone = typeof structuredClone==="function"
 const COLLS = ["employees","nte","writeups","tasks","templates","periods",
                "memos","resources","onboarding","series","docreg","applicants","exams","roles",
                "advances","leaves","projects","incidents","genfiles","decisions","daily",
-               "payruns","rfds","otreqs","otplans","otreps","discipline","reminders","filed","compliance","forms"];
+               "payruns","rfds","otreqs","otplans","otreps","discipline","reminders","filed","compliance","forms",
+               "empcontracts"];
 
 /* lsSave stringifies every collection, so calling it once per write turned a
    300-record seed into 300 full serialisations of a growing megabyte. */
@@ -2271,7 +2295,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-12-07a";
+const BUILD = "2026-12-09j";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -3411,10 +3435,17 @@ const LOGO = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0
 const CO_ADDR = "15 First Street, La Guardia, Lahug, Cebu City, Cebu 6000";
 const CO_TEL  = "(032) 324 1790 &nbsp;|&nbsp; 0917 323 4915";
 const CO_MAIL = "admin@corcondev.com";
+/* The ISO 9001:2015 certification mark (QAS International, Certificate
+   PH1504). It sits at the right of every letterhead the portal prints, and the
+   control footer names the certificate, so a printed form carries both. */
+const ISO_BADGE = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAASABIAAD/4QDuRXhpZgAATU0AKgAAAAgABgEaAAUAAAABAAAAVgEbAAUAAAABAAAAXgEoAAMAAAABAAIAAAExAAIAAAAhAAAAZgEyAAIAAAAUAAAAiIdpAAQAAAABAAAAnAAAAAAAAABIAAAAAQAAAEgAAAABQWRvYmUgSWxsdXN0cmF0b3IgMjguNyAoV2luZG93cykAADIwMjU6MDk6MTggMDY6NTY6MTAAAASQBAACAAAAFAAAANKgAQADAAAAAQABAACgAgAEAAAAAQAAASygAwAEAAAAAQAAAOgAAAAAMjAyNTowOToxOCAwNzo1NjowOAD/4QowaHR0cDovL25zLmFkb2JlLmNvbS94YXAvMS4wLwA8P3hwYWNrZXQgYmVnaW49Iu+7vyIgaWQ9Ilc1TTBNcENlaGlIenJlU3pOVGN6a2M5ZCI/PiA8eDp4bXBtZXRhIHhtbG5zOng9ImFkb2JlOm5zOm1ldGEvIiB4OnhtcHRrPSJYTVAgQ29yZSA2LjAuMCI+IDxyZGY6UkRGIHhtbG5zOnJkZj0iaHR0cDovL3d3dy53My5vcmcvMTk5OS8wMi8yMi1yZGYtc3ludGF4LW5zIyI+IDxyZGY6RGVzY3JpcHRpb24gcmRmOmFib3V0PSIiIHhtbG5zOnhtcD0iaHR0cDovL25zLmFkb2JlLmNvbS94YXAvMS4wLyIgeG1sbnM6ZGM9Imh0dHA6Ly9wdXJsLm9yZy9kYy9lbGVtZW50cy8xLjEvIiB4bXA6Q3JlYXRlRGF0ZT0iMjAyNS0wOS0xOFQwNzo1NjowOCIgeG1wOk1vZGlmeURhdGU9IjIwMjUtMDktMThUMDY6NTY6MTAiPiA8ZGM6dGl0bGU+IDxyZGY6QWx0PiA8cmRmOmxpIHhtbDpsYW5nPSJ4LWRlZmF1bHQiPlBIMTUwNCBsb2dvPC9yZGY6bGk+IDwvcmRmOkFsdD4gPC9kYzp0aXRsZT4gPC9yZGY6RGVzY3JpcHRpb24+IDwvcmRmOlJERj4gPC94OnhtcG1ldGE+ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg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";
+const ISO_CERT_NO = "PH1504";
+const PF_CONTROL_LINE = "Controlled form \u00b7 Corro Const. Development & Trade Corporation \u00b7 ISO 9001:2015 Cert. "+ISO_CERT_NO;
 
 function pfHead(){
   return '<div class="pf-head"><img src="'+LOGO+'" alt="Corro Const. Development and Trade Corporation">'
-    + '<div class="addr">'+esc(S.settings.address||CO_ADDR)+'<br>'+CO_TEL+'<br>'+CO_MAIL+'</div></div>';
+    + '<div class="addr">'+esc(S.settings.address||CO_ADDR)+'<br>'+CO_TEL+'<br>'+CO_MAIL+'</div>'
+    + '<img class="pf-iso-cert" src="'+ISO_BADGE+'" alt="ISO 9001:2015 certified \u2014 QAS International, Certificate '+ISO_CERT_NO+'"></div>';
 }
 function pfTitle(t,sub){
   return '<div class="pf-title">'+esc(t)+'</div>'+(sub?'<div class="pf-sub">'+esc(sub)+'</div>':"");
@@ -3454,6 +3485,10 @@ function pfSign(cols){
       const src=companySigForColumn(o);
       if(src) o.src=src;
     }
+    /* hr-doc-sign.js: the day Jeffrey approved, or the day the employee signed */
+    if(o.date==null && typeof pfColumnDate==="function"){
+      try{ o.date=pfColumnDate(o)||""; }catch(e){ o.date=""; }
+    }
     return o;
   });
   return '<table class="pf-sign"><tr>'
@@ -3465,7 +3500,7 @@ function pfSign(cols){
         + (c.name ? esc(c.name)
                   : '<i style="font-weight:400;color:#9c3131">'+(c.missing?esc(c.missing):"name not set — Settings")+'</i>')+'</span>'
         + '<span class="rl">'+esc(c.role||"Signature over printed name")+'</span></td>').join("")+'</tr><tr>'
-    + cols.map(()=>'<td style="text-align:left;font-size:10px">Date: ______________</td>').join("")+'</tr></table>';
+    + cols.map(c=>'<td style="text-align:left;font-size:10px">Date: '+(c.date?'<u>'+esc(c.date)+'</u>':'______________')+'</td>').join("")+'</tr></table>';
 }
 function pfFoot(label, no){
   return '<table class="pf-foot"><tr><td style="width:34%">&nbsp;</td>'
@@ -3596,7 +3631,8 @@ function paperDoc(tpl, body, ctx, no, draft){
       + mergeHTML("{{EMP_NO}}",ctx)+'</b></td><td colspan="2">Document No. <b>'+esc(no||"")+'</b>'
       + (draft?' <span style="font-size:8.5px;letter-spacing:.1em;color:#9c3131">NOT YET ISSUED</span>':"")
       + '</td></tr></table>'
-    + '<div class="pf-doc" style="margin-top:12px">'+proseHTML(body,ctx)+'</div>';
+    + '<div class="pf-doc" style="margin-top:12px">'+proseHTML(body,ctx)+'</div>'
+    + (typeof docFormKey==="function" ? pfISO(docFormKey({}, tpl)) : "");
 }
 
 /* ============ document templates ============ */
@@ -4301,18 +4337,25 @@ function jdComplete(e){ const j=jdOf(e); return !!(j.ok && j.purpose && j.duties
 function mergeCtx(e,extra){
   e=e||{};
   const st=S.settings;
+  /* One figure for the rate, its words and the monthly salary. The words used
+     to come from the bare figure on the record while the number came from the
+     rate register, so a contract could say one amount in words and another in
+     figures. */
+  const rr=rateAsOf(e, e.contractStart||TODAY)||currentRate(e);
+  const rate=rr&&rr.rate ? rr.rate : (e.dailyRate||0);
+  const rateType=rr&&rr.rate ? (rr.rateType||e.rateType||"Daily") : (e.rateType||"Daily");
+  const allow=rr&&rr.rate&&rr.allowance ? rr.allowance : (e.allowance||0);
   const c={
     COMPANY:st.company||"", COMPANY_ADDRESS:st.address||"", TIN:st.tin||"", TODAY:longDate(TODAY),
     EMP_NO:e.empNo||"", NAME:e.name||"", FULL_NAME:flipName(e.name)||"", ADDRESS:e.address||"",
     POSITION:e.position||"", DEPT:e.dept||"", PROJECT:e.project||"", SUPERVISOR:e.supervisor||"",
     STATUS:e.status||"", DATE_HIRED:longDate(e.dateHired), PROBATION_END:longDate(probationEnd(e.dateHired)),
     CONTRACT_START:longDate(e.contractStart), CONTRACT_END:longDate(e.contractEnd),
-    DAILY_RATE:(function(){ const r=rateAsOf(e, e.contractStart||TODAY)||currentRate(e);
-      return r&&r.rate?peso(r.rate):(e.dailyRate?peso(e.dailyRate):""); })(),
-    RATE_TYPE:e.rateType||"Daily",
+    DAILY_RATE:rate?peso(rate):"",
+    RATE_TYPE:rateType,
     SIGNATORY:st.signatory||"", SIGNATORY_TITLE:st.signatoryTitle||"", HR_HEAD:st.hrHead||"", HR_TITLE:st.hrTitle||"",
     EXPLAIN_DAYS:String(st.explainDays||5),
-    HOME_ADDRESS:e.address||"", ALLOWANCE:e.allowance?peso(e.allowance):"",
+    HOME_ADDRESS:e.address||"", ALLOWANCE:allow?peso(allow):"",
     /* supplied by the certificate screen when one is issued; defaulted here so a
        reprint does not put {{END_STATEMENT}} on the page */
     END_STATEMENT: e.status==="Separated" && e.separatedOn ? longDate(e.separatedOn) : "the present",
@@ -4323,9 +4366,9 @@ function mergeCtx(e,extra){
        not changed. Built from the role record, it cannot be anyone else's. */
     JD_TITLE:  jdOf(e).title, JD_DEPT: jdOf(e).dept, JD_STATUS: e.status||"",
     JD_LOCATION: st.address||"", JD_PURPOSE: jdOf(e).purpose, JD_DUTIES: jdOf(e).duties,
-    RATE_WORDS:e.dailyRate?pesoWords(e.dailyRate):"", ALLOWANCE_WORDS:e.allowance?pesoWords(e.allowance):"",
-    MONTHLY_SALARY:(e.rateType==="Monthly"&&e.dailyRate)?peso(e.dailyRate):"",
-    MONTHLY_SALARY_WORDS:(e.rateType==="Monthly"&&e.dailyRate)?pesoWords(e.dailyRate):"",
+    RATE_WORDS:rate?pesoWords(rate):"", ALLOWANCE_WORDS:allow?pesoWords(allow):"",
+    MONTHLY_SALARY:(rateType==="Monthly"&&rate)?peso(rate):"",
+    MONTHLY_SALARY_WORDS:(rateType==="Monthly"&&rate)?pesoWords(rate):"",
     NAME_CAPS:(flipName(e.name)||"").toUpperCase(),
     PROJECT_LOCATION:e.projectLocation||"",
     DAY_ORD:ordinal(new Date(TODAY+"T00:00:00").getDate()), MONTH_NAME:MONTHS[new Date(TODAY+"T00:00:00").getMonth()],
@@ -4337,6 +4380,10 @@ function mergeCtx(e,extra){
   return Object.assign(c, extra||{});
 }
 function mergeDoc(body,ctx){
+  /* No allowance prints "an additional allowance of N/A", not "N/A (N/A)"
+     (Jeffrey, 8 Dec 2026: "just sa N/A for allowance"). */
+  if(ctx && ctx.ALLOWANCE==="N/A")
+    body=String(body||"").replace(/\{\{ALLOWANCE_WORDS\}\}\s*\(\{\{ALLOWANCE\}\}\)/g,"N/A");
   return String(body||"").replace(/\{\{([A-Z_]+)\}\}/g,(m,k)=> (ctx[k]!=null && ctx[k]!=="") ? ctx[k] : m);
 }
 function mergeHTML(body,ctx){
@@ -4345,9 +4392,148 @@ function mergeHTML(body,ctx){
   return esc(mergeDoc(body,ctx)).replace(/\{\{([A-Z_]+)\}\}/g,'<span class="merge">[$1]</span>');
 }
 
+/* ============ contract auto-fill (2026-12-08b) ============ */
+/* Jeffrey, 8 Dec 2026: "improve the making of the contracts" → "Auto-fill from
+   201". The 201 file already holds the last contract (its number and term),
+   the dated rate, the project and its location. A renewal used to need all of
+   that typed again, so contracts were made outside the portal: of the 63
+   filed by then, one came from here. Each value below says where it came from
+   and can be changed in the composer for that document alone. */
+const AUTO_TOKENS = ["PRIOR_CONTRACT_NO","CONTRACT_START","CONTRACT_END","PROJECT","PROJECT_LOCATION",
+  "POSITION","DAILY_RATE","MONTHLY_SALARY","ALLOWANCE","HOME_ADDRESS","ADDRESS","EMP_NO","DATE_HIRED"];
+const AUTO_WORDS = { DAILY_RATE:"RATE_WORDS", ALLOWANCE:"ALLOWANCE_WORDS", MONTHLY_SALARY:"MONTHLY_SALARY_WORDS" };
+/* The latest contract on the 201 file: the filed ones (number, start, end),
+   else the number and term the record itself carries. A term on the record
+   with no contract number and no signed contract on file is the new hire's
+   FIRST contract still to be made, not one to renew (2026-12-08g: Pedro, a
+   new hire with his dates typed in, opened on the Renewal form). */
+function lastContract(e){
+  const list=((e&&e.contracts)||[]).filter(k=>k && (k.no||k.start||k.end));
+  if(list.length) return list.slice().sort((a,b)=>
+    String(b.end||b.start||"").localeCompare(String(a.end||a.start||"")))[0];
+  if(!e) return null;
+  const no=e.contractNo || (typeof contractNoFor==="function" ? contractNoFor(e) : "") || "";
+  const signedOnFile=((e.docs||{}).contract||{}).s==="on";
+  return (no || (signedOnFile && e.contractEnd)) ? { no, start:e.contractStart||"", end:e.contractEnd||"" } : null;
+}
+/* How long the last contract ran, in whole months, keeping HR's own way of
+   writing the end (July 3 – October 3 is three months; so is July 3 –
+   October 2). 0 when it was not a whole number of months. */
+function termMonths(a,b){
+  if(!a||!b||b<=a) return { months:0, offset:0 };
+  for(let m=1;m<=36;m++){
+    const x=addMonths(a,m), off=daysBetween(x,b);
+    if(Math.abs(off)<=1) return { months:m, offset:off };
+    if(x>b) break;
+  }
+  return { months:0, offset:0 };
+}
+function isRenewalTpl(tpl, body){
+  return String(body||"").indexOf("{{PRIOR_CONTRACT_NO}}")>=0
+    || /renew|extension/i.test(String((tpl&&tpl.name)||""));
+}
+function contractAuto(e, tpl, body){
+  const out={ ctx:{}, rows:[], notes:[], renewal:false };
+  if(!e) return out;
+  body=String(body||"");
+  const uses=t=>body.indexOf("{{"+t+"}}")>=0;
+  const set=(t, raw, shown, src)=>{
+    if(!uses(t) || raw==null || raw==="") return;
+    out.ctx[t]=shown; out.rows.push({ t, raw:String(raw), src });
+  };
+  const name=flipName(e.name)||"this employee";
+  const last=lastContract(e);
+  out.renewal=isRenewalTpl(tpl, body);
+
+  /* the term: a renewal starts the day after the last contract ends and runs
+     as long as it did; anything else is the term on the record */
+  let start=e.contractStart||"", end=e.contractEnd||"";
+  let startSrc="201 record", endSrc="201 record";
+  if(out.renewal){
+    if(last && last.end){
+      const m=termMonths(last.start, last.end);
+      start=addDays(last.end,1);
+      end = m.months ? addDays(addMonths(start,m.months), m.offset)
+          : last.start ? addDays(start, daysBetween(last.start,last.end)) : "";
+      const lastName=last.no ? "contract "+last.no : "the last contract";
+      startSrc="the day after "+lastName+" ends ("+longDate(last.end)+")";
+      endSrc= m.months ? "same "+m.months+"-month term as "+lastName : "same length as "+lastName;
+      if(start<addDays(TODAY,-30)) out.notes.push(lastName.replace(/^./,x=>x.toUpperCase())+" ended on "
+        +longDate(last.end)+". The renewal starts the day after it — change the start if there was a gap.");
+      if(last.no) set("PRIOR_CONTRACT_NO", last.no, last.no, "last contract on the 201 file");
+    } else {
+      start=""; end="";
+      out.notes.push("No earlier contract is on "+name+"'s 201 file — type the previous contract no. and the term.");
+    }
+  }
+  set("CONTRACT_START", start, longDate(start), startSrc);
+  set("CONTRACT_END", end, longDate(end), endSrc);
+
+  /* the rate as of the day the contract starts (today, for a form with no
+     start), with its words from the same figure */
+  const rateDay = uses("CONTRACT_START") && start ? start : TODAY;
+  const r = rateAsOf(e, rateDay) || currentRate(e);
+  if(r && r.rate){
+    const rsrc = "rate register"+(r.from ? ", from "+longDate(r.from) : "");
+    const monthly = (r.rateType||e.rateType)==="Monthly";
+    set("DAILY_RATE", r.rate, peso(r.rate), rsrc);
+    if(uses("RATE_WORDS")) out.ctx.RATE_WORDS=pesoWords(r.rate);
+    if(monthly){
+      set("MONTHLY_SALARY", r.rate, peso(r.rate), rsrc);
+      if(uses("MONTHLY_SALARY_WORDS")) out.ctx.MONTHLY_SALARY_WORDS=pesoWords(r.rate);
+      if(uses("DAILY_RATE") && /per day|daily/i.test(body))
+        out.notes.push(name+"'s rate on file is "+peso(r.rate)+" a month, but this form states a daily wage. Check the form and the rate.");
+    } else if(uses("MONTHLY_SALARY") && !uses("DAILY_RATE")){
+      out.notes.push(name+"'s rate on file is "+peso(r.rate)+" a day, but this form states a monthly salary. Check the form and the rate.");
+    }
+    const allow = r.allowance>0 ? r.allowance : (e.allowance||0);
+    if(allow>0){
+      set("ALLOWANCE", allow, peso(allow), rsrc);
+      if(uses("ALLOWANCE_WORDS")) out.ctx.ALLOWANCE_WORDS=pesoWords(allow);
+    } else if(uses("ALLOWANCE")){
+      /* none on the register: the contract says N/A (Jeffrey, 8 Dec 2026) */
+      set("ALLOWANCE", "N/A", "N/A", "rate register (none on file)");
+      if(uses("ALLOWANCE_WORDS")) out.ctx.ALLOWANCE_WORDS="N/A";
+    }
+  }
+
+  /* the project, and where it is: typed once on the project list */
+  const pj = e.project ? projectByName(e.project) : null;
+  set("PROJECT", e.project, e.project, "201 record");
+  const loc = e.projectLocation || (pj && pj.location) || "";
+  set("PROJECT_LOCATION", loc, loc, e.projectLocation ? "201 record" : "project list (Settings → Projects)");
+  if(uses("PROJECT_LOCATION") && !loc && e.project)
+    out.notes.push("There is no location for "+e.project+" yet. Type it in the blank below and it is saved on the project, so every contract for "+e.project+" gets it.");
+  if(pj && pj.status==="Closed" && uses("PROJECT"))
+    out.notes.push(e.project+" is marked Closed in Settings → Projects.");
+
+  set("POSITION", e.position, e.position, "201 record");
+  set("HOME_ADDRESS", e.address, e.address, "201 record");
+  set("ADDRESS", e.address, e.address, "201 record");
+  set("EMP_NO", e.empNo, e.empNo, "201 record");
+  set("DATE_HIRED", e.dateHired, longDate(e.dateHired), "201 record");
+  return out;
+}
+/* The form a person most likely needs next, so Generate opens on it. Only the
+   project-based case is clear-cut (48 of 73 on the roster, renewed every few
+   months); for everyone else HR picks. */
+function defaultContractTpl(e){
+  if(!e || !statusIsProjectBased(e.status)) return "";
+  const has=id=>S.templates[id] ? id : "";
+  const last=lastContract(e);
+  return (last && last.end ? has("t_projrenew_ccd") : "") || has("t_proj_ccd");
+}
+
 /* ============ contract state ============ */
 function contractState(e){
-  const onFile = ((e.docs||{}).contract||{}).s === "on" || (e.contracts||[]).length>0;
+  /* An uploaded employment contract is a signed contract on file. A salary
+     increase is not — that list is separate. */
+  let uploaded=false;
+  try{
+    if(typeof window!=="undefined" && window.hrContractFiles && typeof S!=="undefined" && S && S.empcontracts && e && e.id)
+      uploaded=window.hrContractFiles.listRows(S.empcontracts,{empId:e.id, kind:"employment", removed:false}).length>0;
+  }catch(err){ uploaded=false; }
+  const onFile = ((e.docs||{}).contract||{}).s === "on" || (e.contracts||[]).length>0 || uploaded;
   const term = statusIsProjectBased(e.status) || ["Fixed-term","Consultant","Probationary"].indexOf(e.status)>=0;
   if(e.status==="Separated") return {k:"sep",label:"Separated",sev:"mut",days:null,note:e.separatedOn?("since "+e.separatedOn):""};
   if(!e.status){
@@ -5934,7 +6120,9 @@ function printDiscipline(dm, no, opt){
    + pfBand("RECEIVED AND ACKNOWLEDGED BY")
    + pfSign([{who:"Employee", name:e?flipName(e.name):"", role:"Signature over printed name and date"}])
    + pfBand("PREPARED BY")
-   + pfSign([{who:"HR Representative / Authorized Officer", name:S.settings.hrHead||"", role:"Signature and date"}])
+   + pfSign([{who:"HR Representative / Authorized Officer", name:S.settings.hrHead||"", role:"Signature and date"},
+             {who:"Noted by", name:S.settings.adminHead||"", role:S.settings.adminTitle||"Administrative Head"},
+             {who:"Approved by", name:S.settings.signatory||S.settings.president||"", role:S.settings.signatoryTitle||"CEO / President"}])
    + pfFoot("Disciplinary Memorandum No.", no)
    + pfISO("discipline");
   openModal({ title:"Disciplinary memorandum — "+(no||""), wide:true,
@@ -9887,6 +10075,8 @@ function mergeIdList(a,b){
    time, site or holiday on a stale reload must not wipe what Cassie just typed. */
 function mergeDailyRowKeep(local, incoming, opts){
   const loc=local||{}, inc=incoming||{};
+  /* 2026-12-09f: a row the phone editor changed later than this copy is taken whole */
+  if((Number(inc.pv)||0) > (Number(loc.pv)||0)) return Object.assign({}, inc);
   const next=Object.assign({}, loc, inc);
   ["site","in","out","ot","day","hol","rk","ex","r"].forEach(k=>{
     if((inc[k]==null || inc[k]==="") && loc[k]!=null && loc[k]!=="") next[k]=loc[k];
@@ -11517,7 +11707,9 @@ function otFormDoc(kind, id){
 }
 function otPrintBody(doc, kind){
   if(typeof hrOtFormHtml!=="function") return "";
-  return hrOtFormHtml(doc, kind);
+  const body=hrOtFormHtml(doc, kind);
+  if(!body) return "";
+  return body + (/pf-iso/.test(body) ? "" : pfISO(kind==="plan"?"otplan":"otreport"));
 }
 function otFormFileName(doc, kind){
   const day=String((doc&&doc.otDate)||"form");
@@ -12384,6 +12576,10 @@ function viewDaily(){
    + (hrSigSrc()||hrSigSrc(null,"cassie")||hrSigSrc(null,"approved")||hrSigSrc(null,"evaluated")||hrSigSrc(null,"signatory")?'Replace HR e-sigs':'Attach HR e-sigs')+'</button>'
    + hrSigPills()
    + '<button class="btn pri" id="dm-save">Save</button>'
+   + (saved?'<button class="btn" id="dm-phone" title="Edit this day on your phone: scan the QR, one person at a time, with a reason">Edit on phone (QR)</button>'
+       + (dmTableLocked(d)
+          ? '<button class="btn" id="dm-unlock" title="Type on this table here. Needs a reason; it locks again after Save or 30 minutes.">Unlock table</button>'
+          : '<button class="btn" id="dm-relock" title="Save and make the table view-only again">Lock table</button>'):'')
    + '<button class="btn" id="dm-ot-overrides" title="Download OT overrides for a date range">OT overrides</button>'
    + '<span class="lbl" id="dm-savestate" style="text-transform:none;letter-spacing:0"></span>'
    + '<button class="btn" id="dm-add">Add someone</button>'
@@ -12395,6 +12591,7 @@ function viewDaily(){
    + (saved?'<button class="btn danger" id="dm-del">Delete</button>':"")
    + '</div>';
 
+  if(saved) h+=dailyLockNote(d);
   h+='<div class="strip">'
    + tile(t.present,"Present","","ok")
    + tile(lateHead.total,"Late","time in after 8:15 or 1:15",lateHead.total?"warn":"ok")
@@ -12601,14 +12798,12 @@ function viewDaily(){
        + '<td><b>'+esc(nf.last||"—")+'</b></td>'
        + '<td>'+esc(nf.first||"—")+'</td>'
        + '<td style="font-size:11.5px">'+esc(empPosition(e)||"—")+'</td>'
-       + '<td><select data-dms="'+esc(e.id)+'" style="'+sty+'">'
+       /* 2026-12-09a: Jeffrey, "time in and out and present status is not clear here" —
+          the wide OT and reason columns squeezed these to one letter; a floor keeps them readable */
+       + '<td><select data-dms="'+esc(e.id)+'" style="'+sty+';min-width:136px">'
        + DAY_STATUS.map(x=>'<option'+(dayStatusOf(r)===x?" selected":"")+'>'+x+'</option>').join("")+'</select></td>'
-       + '<td><input data-dmin="'+esc(e.id)+'" value="'+esc(r.in||"")+'" placeholder="8:00 AM" title="Required for Present/Late" style="'+sty
-       +   ((r.s==="Present/Late" && !String(r.in||"").trim())?';border-color:var(--crit)':'')+'"'
-       +   (typeof dailyInOutInputAttr==="function"?dailyInOutInputAttr(typeof hrActor==="function"?hrActor():null):"")+'></td>'
-       + '<td><input data-dmout="'+esc(e.id)+'" value="'+esc(r.out||"")+'" placeholder="5:00 PM" title="Required for Undertime" style="'+sty
-       +   ((r.s==="Undertime" && !String(r.out||"").trim())?';border-color:var(--crit)':'')+'"'
-       +   (typeof dailyInOutInputAttr==="function"?dailyInOutInputAttr(typeof hrActor==="function"?hrActor():null):"")+'></td>'
+       + '<td>'+dailyClockCell(e.id, r, "in", sty)+'</td>'
+       + '<td>'+dailyClockCell(e.id, r, "out", sty)+'</td>'
        + '<td>'+otEntryBox(e.id, rec.date, dailySiteOf(rec,e), r.ot, sty, 'data-dmot="'+esc(e.id)+'"', r)
        + (typeof otClockFlagHtml==="function"?otClockFlagHtml(e.id, rec.date, r):"")+'</td>'
        + '<td><input data-dmday="'+esc(e.id)+'" type="number" step="0.5" min="0" max="1" value="'+esc(r.day!=null?r.day:"")+'" placeholder="'+dayCredit(r)+'" style="'+sty+';text-align:right"></td>'
@@ -12659,8 +12854,12 @@ function dailyCollect(){
   if(live) slimDailyRecord(live);
   const rec=clone(live||dailyBlank(d));
   rec.rows=rec.rows||{};
+  /* 2026-12-09f: a view-only day keeps its saved rows; only the phone editor,
+     an unlocked table, or a button's own change writes to them. */
+  const tableLocked=!!live && typeof dmTableLocked==="function" && dmTableLocked(d);
   $$("[data-dms]").forEach(sel=>{
     const id=sel.dataset.dms;
+    if(tableLocked && rec.rows[id]) return;
     const reason=(document.querySelector('[data-dmr="'+id+'"]')||{}).value||"";
     const siteSel=document.querySelector('[data-dmsite="'+id+'"]');
     const site=(siteSel && siteSel.value!=="__new") ? siteSel.value : ((rec.rows[id]||{}).site||"");
@@ -12680,10 +12879,15 @@ function dailyCollect(){
     const clock=typeof applyDailyInOutGuard==="function"
       ? applyDailyInOutGuard(prevRow, {in:g("data-dmin"), out:g("data-dmout")}, typeof hrActor==="function"?hrActor():null)
       : {in:g("data-dmin"), out:g("data-dmout")};
+    /* 2026-12-09f: a phone-clock time changes only through dailyClockEdit */
+    if(typeof dailyClockLocked==="function"){
+      if(dailyClockLocked(prevRow,"in")) clock.in=prevRow.in!=null?prevRow.in:"";
+      if(dailyClockLocked(prevRow,"out")) clock.out=prevRow.out!=null?prevRow.out:"";
+    }
     const lockedOt=(function(){
       const src=prevRow&&typeof prevRow==="object"?prevRow:{};
       const out={};
-      ["ot","otHours","overtime","otSynced","otOverride","otAudit"].forEach(function(k){
+      ["ot","otHours","overtime","otSynced","otOverride","otAudit","clk","clkEdit","pv"].forEach(function(k){
         if(Object.prototype.hasOwnProperty.call(src,k)) out[k]=src[k];
       });
       if(!Object.prototype.hasOwnProperty.call(out,"ot")) out.ot=null;
@@ -12904,7 +13108,14 @@ async function fileDailyToDrive(rec, body){
    the rate as of their own start date, and the current rate is simply the most
    recent one that has taken effect. */
 function rateHistory(e){
-  return ((e && e.rates) || []).slice().sort((a,b)=>(b.from||"").localeCompare(a.from||""));
+  /* Two entries can share a start date: a switch from daily to monthly pay was
+     logged as a second line effective the same day as the daily figure it
+     replaced (Villarosa, Sarcon, 26 Oct 2026). The line entered later is the
+     correction, so among equal dates it comes first — otherwise the register,
+     the contracts and any re-save of the rate fell back to the old daily rate. */
+  return ((e && e.rates) || []).map((r,i)=>({r,i}))
+    .sort((a,b)=>(b.r.from||"").localeCompare(a.r.from||"") || (b.i-a.i))
+    .map(x=>x.r);
 }
 function rateAsOf(e, date){
   const d=date||TODAY, h=rateHistory(e);
@@ -13481,7 +13692,7 @@ function viewEmployees(){
     const back=typeof rehiredActiveAsOf==="function" && rehiredActiveAsOf(x, TODAY);
     const stLabel=back && empStatusIsSeparated(x) ? "Active" : (x.status||"");
     h+='<button class="remp'+(x.id===S.ui.emp?" on":"")+'" data-emp-open="'+x.id+'">'
-     + '<span class="av">'+esc(initials(x.name))+'</span>'
+     + avHtml(x,"span")
      + '<span class="t"><b>'+esc(rn)+'</b><span>'+esc(x.position||x.dept||"—")+(stLabel?" · "+esc(stLabel):"")+(leave?" · "+esc(leave):"")+'</span></span>'
      + (x.folderLink?'<a href="'+esc(x.folderLink)+'" target="_blank" rel="noopener noreferrer" title="Open the 201 folder in Drive" style="color:var(--brass);line-height:0;padding:2px" onclick="event.stopPropagation()"><svg style="width:13px;height:13px"><use href="#i-folder"/></svg></a>':"")
    + '<span class="pc" style="color:'+col+'">'+c.pct+'%</span></button>';
@@ -13495,7 +13706,7 @@ function viewEmployees(){
   const rehiredNow=typeof rehiredActiveAsOf==="function" && rehiredActiveAsOf(e, TODAY);
   const statusLabel=rehiredNow && empStatusIsSeparated(e) ? "Active" : (e.status||"status not set");
   h+='<div class="folder"><div class="folder-top">'
-   + '<div class="av">'+esc(initials(e.name))+'</div>'
+   + avHtml(e,"div")
    + '<div style="flex:1;min-width:0">'
    + '<h2 style="font-size:17px">'+esc(typeof empRosterName==="function"?empRosterName(e):(e.name||"(unnamed)"))+'</h2>'
    + '<div class="row" style="margin-top:5px">'
@@ -13527,13 +13738,17 @@ function viewEmployees(){
    + '</div></div>';
 
   const ob=obProgress(e);
-  const TABS=[["info","Personal & Employment"],["docs","201 Checklist ("+c.have+"/"+c.need+")"],
+  const upN=contractActiveCount(e.id);
+  const TABS=[["info","Personal & Employment"],
+    ["contracts","Contracts"+(upN?" ("+upN+")":"")],
+    ["docs","201 Checklist ("+c.have+"/"+c.need+")"],
     ["onboard","Onboarding ("+ob.done+"/"+ob.need+")"],
     ["disc","Discipline ("+(empNTEs(e.id).length+empWU(e.id).length+empDA(e.id).length)+")"],["pay","Pay & Attendance"]];
   h+='<div class="tabs">'+TABS.map(([k,n])=>'<button class="tab'+(S.ui.tab===k?" on":"")+'" data-tab="'+k+'"'+(k==="docs"?' id="emp-docs-tab"':"")+'>'+esc(n)+'</button>').join("")+'</div>';
   h+='<div class="card-b">';
 
   if(S.ui.tab==="info") h+=empInfo(e,cs);
+  else if(S.ui.tab==="contracts") h+=contractFilePanel(e.id, {fixed:true});
   else if(S.ui.tab==="docs") h+=empDocs(e,c);
   else if(S.ui.tab==="onboard") h+=empOnboard(e);
   else if(S.ui.tab==="disc") h+=empDisc(e);
@@ -13579,7 +13794,7 @@ function trainingBlock(e){
   let h='<div class="sect-h" style="margin:6px 0 0"><h2 style="font-size:13px">Training</h2>'
    + '<span class="rule"></span><span class="lbl">'+list.length+'</span></div>'
    + '<div class="tw"><table><thead><tr><th>Programme</th><th style="width:110px">Started</th>'
-   + '<th style="width:150px">Progress</th><th style="width:86px">Overdue</th><th style="width:80px"></th>'
+   + '<th style="width:150px">Progress</th><th style="width:86px">Overdue</th><th style="width:150px"></th>'
    + '</tr></thead><tbody>';
   list.forEach(enr=>{
     const st=trainingState(e,enr); if(!st) return;
@@ -13587,7 +13802,8 @@ function trainingBlock(e){
      + '<td class="mono">'+esc(enr.started)+'</td>'
      + '<td>'+meterBar(st.pct)+'<span class="lbl">'+st.finished+' of '+st.total+'</span></td>'
      + '<td class="mono">'+(st.overdue?'<span class="pill crit">'+st.overdue+'</span>':'0')+'</td>'
-     + '<td><button class="btn sm" data-tropen="'+esc(e.id)+'|'+esc(enr.pgId)+'">Open</button></td></tr>';
+     + '<td><div class="row"><button class="btn sm" data-tropen="'+esc(e.id)+'|'+esc(enr.pgId)+'">Open</button>'
+     + '<button class="btn sm" data-trprint="'+esc(e.id)+'|'+esc(enr.pgId)+'">Print</button></div></td></tr>';
   });
   h+='</tbody></table></div>';
   return h;
@@ -13759,6 +13975,7 @@ function empInfo(e,cs){
    + fld("Previous contract no.","priorContractNo",e.priorContractNo,"mono")
    + '</div>'
    + contractHistory(e)
+   + contractUploadsNote(e)
    + trainingBlock(e)
    + recruitmentBlock(e);
   if(e.status==="Separated" || e.separationReason || e.separationAudit){
@@ -14560,44 +14777,84 @@ function viewFiled(){
    itself, which form it is, which revision, when that revision took effect and
    who approved it. Their filed originals already carry the R-numbers — those
    are kept exactly as printed, because a portal form that reads R41 has to be
-   the same form as the R41 in the cabinet. Forms that never had a number are
-   marked unassigned rather than given one here: assigning it is the QMS
-   owner's call, not this portal's. */
+   the same form as the R41 in the cabinet. On 7 December 2026 the owner had
+   every remaining form numbered (R72-R90) and dated, so no portal form prints
+   "unassigned" any more; R91-R93 are the overtime and disbursement forms that
+   had no entry at all. A number or date can still be changed in Document
+   Control, which saves an override in the forms table. */
 const FORM_MASTER_SEED = [
- {k:"leave",     no:"R41", title:"Leave Request Form",                       rev:"1.0", eff:"", owner:"HR"},
- {k:"ca",        no:"R40", title:"Cash Advance Form",                        rev:"1.0", eff:"", owner:"HR"},
- {k:"clearance", no:"R50", title:"Employee Clearance Form",                  rev:"1.0", eff:"", owner:"HR"},
- {k:"evaluation",no:"R43", title:"Performance Evaluation Form",              rev:"1.0", eff:"", owner:"HR"},
- {k:"checklist", no:"R39", title:"201 File Requirement Checklist",           rev:"2.0", eff:"", owner:"HR"},
- {k:"discipline",no:"R38", title:"Disciplinary Action Memorandum",           rev:"1.0", eff:"", owner:"HR"},
- {k:"interview", no:"R36", title:"Interview Evaluation Form",                rev:"1.0", eff:"", owner:"HR"},
- {k:"handbook",  no:"R30", title:"Employee Handbook Acknowledgement",        rev:"1.0", eff:"", owner:"HR"},
- {k:"ncr",       no:"R16", title:"Non-Conformance Report",                   rev:"1.0", eff:"", owner:"QMS"},
- {k:"payweek",   no:"",    title:"Weekly Payroll — Site",                    rev:"1.0", eff:"", owner:"HR"},
- {k:"payadmin",  no:"",    title:"Admin Payroll — Semi-monthly",             rev:"1.0", eff:"", owner:"HR"},
- {k:"payslip",   no:"",    title:"Payslip",                                 rev:"1.0", eff:"", owner:"HR"},
- {k:"memo",      no:"",    title:"Company Memorandum",                       rev:"1.0", eff:"", owner:"HR"},
- {k:"minutes",   no:"",    title:"Minutes of the Meeting",                   rev:"1.0", eff:"", owner:"HR"},
- {k:"coe",       no:"",    title:"Certificate of Employment",                rev:"1.0", eff:"", owner:"HR"},
- {k:"alr",       no:"",    title:"Acceptance of Resignation",                rev:"1.0", eff:"", owner:"HR"},
- {k:"rffi",      no:"",    title:"Recommendation for Final Interview",       rev:"1.0", eff:"", owner:"HR"},
- {k:"daily",     no:"",    title:"Daily Manpower Report",                    rev:"1.0", eff:"", owner:"HR"},
- {k:"incident",  no:"",    title:"Incident Report",                          rev:"1.0", eff:"", owner:"Safety"},
- {k:"nte",       no:"",    title:"Notice to Explain",                        rev:"1.0", eff:"", owner:"HR"},
- {k:"contract",  no:"",    title:"Contract of Employment",                   rev:"1.0", eff:"", owner:"HR"},
- {k:"quitclaim", no:"",    title:"Release, Waiver and Quitclaim",            rev:"1.0", eff:"", owner:"HR"},
- {k:"exam",      no:"",    title:"Written Examination Result",               rev:"1.0", eff:"", owner:"HR"},
- {k:"hirepack",  no:"",    title:"Recruitment Record",                       rev:"1.0", eff:"", owner:"HR"},
- {k:"training",  no:"",    title:"Role Training Record",                     rev:"1.0", eff:"", owner:"HR"},
- {k:"gapreport", no:"",    title:"201 File Completion Report",                rev:"1.0", eff:"", owner:"HR"},
- {k:"reminder",  no:"",    title:"Written Reminder",                         rev:"1.0", eff:"", owner:"HR"},
- {k:"attrec",    no:"",    title:"Attendance Records",                       rev:"1.0", eff:"", owner:"HR"}
+ {k:"leave",     no:"R41", title:"Leave Request Form",                       rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"ca",        no:"R40", title:"Cash Advance Form",                        rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"clearance", no:"R50", title:"Employee Clearance Form",                  rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"evaluation",no:"R43", title:"Performance Evaluation Form",              rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"checklist", no:"R39", title:"201 File Requirement Checklist",           rev:"2.0", eff:"2026-12-07", owner:"HR"},
+ {k:"discipline",no:"R38", title:"Disciplinary Action Memorandum",           rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"interview", no:"R36", title:"Interview Evaluation Form",                rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"handbook",  no:"R30", title:"Employee Handbook Acknowledgement",        rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"ncr",       no:"R16", title:"Non-Conformance Report",                   rev:"1.0", eff:"2026-12-07", owner:"QMS"},
+ {k:"payweek",   no:"R72", title:"Weekly Payroll — Site",                    rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"payadmin",  no:"R73", title:"Admin Payroll — Semi-monthly",             rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"payslip",   no:"R74", title:"Payslip",                                 rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"memo",      no:"R75", title:"Company Memorandum",                       rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"minutes",   no:"R76", title:"Minutes of the Meeting",                   rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"coe",       no:"R77", title:"Certificate of Employment",                rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"alr",       no:"R78", title:"Acceptance of Resignation",                rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"rffi",      no:"R79", title:"Recommendation for Final Interview",       rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"daily",     no:"R80", title:"Daily Manpower Report",                    rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"incident",  no:"R81", title:"Incident Report",                          rev:"1.0", eff:"2026-12-07", owner:"Safety"},
+ {k:"nte",       no:"R82", title:"Notice to Explain",                        rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"contract",  no:"R83", title:"Contract of Employment",                   rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"quitclaim", no:"R84", title:"Release, Waiver and Quitclaim",            rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"exam",      no:"R85", title:"Written Examination Result",               rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"hirepack",  no:"R86", title:"Recruitment Record",                       rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"training",  no:"R06", title:"Role Training Record",                     rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"gapreport", no:"R88", title:"201 File Completion Report",                rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"reminder",  no:"R89", title:"Written Reminder",                         rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"attrec",    no:"R90", title:"Attendance Records",                       rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"otplan",    no:"R91", title:"Overtime Plan — Afternoon",                rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"otreport",  no:"R92", title:"Overtime Report — Morning",                rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"rfd",       no:"R93", title:"Request for Disbursement — Payroll",       rev:"1.0", eff:"2026-12-07", owner:"HR"}
 ];
+/* A saved override wins field by field, and only where it says something. An
+   override saved before a form had a number carries no:"" and eff:"" — read
+   whole, it would blank the number the seed now gives. */
+function formMerge(seed, saved){
+  const out=Object.assign({}, seed||{});
+  Object.keys(saved||{}).forEach(f=>{
+    const v=saved[f];
+    if(v!=null && String(v).trim()!=="") out[f]=v;
+  });
+  return out;
+}
 function formMaster(k){
-  return (S.forms && S.forms[k]) || FORM_MASTER_SEED.find(f=>f.k===k) || null;
+  const seed=FORM_MASTER_SEED.find(f=>f.k===k)||null;
+  const saved=(S.forms && S.forms[k])||null;
+  if(!saved) return seed;
+  return formMerge(seed, saved);
 }
 function formList(){
-  return FORM_MASTER_SEED.map(f=>Object.assign({},f,S.forms[f.k]||{}));
+  return FORM_MASTER_SEED.map(f=>formMerge(f, (S.forms||{})[f.k]));
+}
+/* The certificate line alone, for printed reports that are not numbered forms. */
+function pfControlLine(){
+  return '<div class="pf-ctl" style="margin-top:8px">'+esc(PF_CONTROL_LINE)+'</div>';
+}
+/* Which controlled form a composed document is printed on. Every template
+   used to fall back to "contract" (or to no number at all for the notices), so
+   a certificate of employment read R83 and a notice of decision read
+   unassigned. An explicit formKey on the register entry still wins. */
+function docFormKey(d, tpl){
+  d=d||{};
+  if(d.formKey) return d.formKey;
+  const id=String((tpl&&tpl.id)||d.tplId||d.templateId||"");
+  const name=String((tpl&&tpl.name)||d.title||"");
+  const mod=String(d.module||""), series=String(d.seriesKey||"");
+  if(mod==="quitclaim" || /quitclaim/i.test(id+" "+name)) return "quitclaim";
+  if(mod==="nod" || mod==="wu" || id==="t_nod" || id==="t_wu") return "discipline";
+  if(mod==="nte" || /^t_nte/.test(id)) return "nte";
+  if(series==="COE" || /^t_coe/.test(id) || /certificate of employment/i.test(name)) return "coe";
+  if(tpl && tpl.kind && tpl.kind!=="contract" && FORM_MASTER_SEED.some(f=>f.k===tpl.kind)) return tpl.kind;
+  return "contract";
 }
 /* The controlled footer every printed form carries. Four facts, in the order an
    auditor looks for them. */
@@ -14616,6 +14873,7 @@ function pfISO(key, o){
   return '<table class="pf-iso"><tr>'
     + cells.map(c=>'<td><span class="k">'+esc(c[0])+'</span><span class="v">'+esc(c[1])+'</span></td>').join("")
     + '</tr></table>'
+    + '<div class="pf-ctl">'+esc(PF_CONTROL_LINE)+'</div>'
     + (o.note?'<div class="pf-isonote">'+esc(o.note)+'</div>':"");
 }
 
@@ -14641,10 +14899,22 @@ async function composeDoc(o){
     onIssued:o.onIssued, kind:o.kind };
   drawCompose();
 }
+/* What the 201 file fills on a contract (contractAuto), under whatever HR has
+   typed in the composer. Other kinds of document are untouched. */
+function composeAuto(c){
+  if(!c || c.kind!=="contract") return { ctx:{}, rows:[], notes:[], renewal:false };
+  const tpl=S.templates[c.tplId]||null;
+  const body=c.body!=null ? c.body : ((tpl||{}).body||"");
+  return contractAuto(c.emp, tpl, body);
+}
+function composeCtx(c, auto){
+  const a=auto||composeAuto(c);
+  return mergeCtx(c.emp, Object.assign({}, a.ctx, c.extraCtx, {DOC_NO:c.entry.no}));
+}
 function composeText(){
   const c=COMPOSE; if(!c) return "";
   const body = c.body!=null ? c.body : ((S.templates[c.tplId]||{}).body||"");
-  return mergeDoc(body, mergeCtx(c.emp, Object.assign({}, c.extraCtx, {DOC_NO:c.entry.no})));
+  return mergeDoc(body, composeCtx(c));
 }
 
 /* A prose template — a certificate, a contract letter, a resignation
@@ -14694,7 +14964,7 @@ function plainDoc(tpl, body, ctx, entry, draft){
    + (title?pfTitle(title,""):"")
    + '<div class="pf-doc" style="margin-top:12px">'+out.join("")+'</div>'
    + pfControl(entry.no, "Document No.", draft)
-   + pfISO(entry.formKey || (tpl&&tpl.kind==="contract"?"contract":"") || "");
+   + pfISO(docFormKey(entry, tpl));
 }
 
 
@@ -14719,8 +14989,41 @@ const TOKEN_LABEL = {
 };
 function tokenType(t){
   if(/_(END|START)$|^DATE_HIRED$/.test(t)) return "date";
+  if(/_WORDS$/.test(t)) return "text";
   if(/RATE|ALLOWANCE|SALARY/.test(t)) return "number";
   return "text";
+}
+/* The composer's typed values into the document's merge context. A box the
+   201 file filled (data-auto) only counts once it is changed, so switching the
+   person or the template works it out again; a typed rate, allowance or salary
+   brings its words with it unless the words were typed too. */
+function readTokens(ctx, raw){
+  const typed={};
+  $$("[data-tok]").forEach(function(el){
+    const t=el.dataset.tok, v=String(el.value||"").trim();
+    if(el.dataset.auto!=null){
+      if(!v || v===el.dataset.auto){
+        delete ctx[t]; if(raw) delete raw[t];
+        if(AUTO_WORDS[t]) delete ctx[AUTO_WORDS[t]];
+        return;
+      }
+      if(raw) raw[t]=v;
+    }
+    if(!v) return;
+    typed[t]=v;
+    /* the sheet reads "October 27, 2026", not "2026-10-27" — the record keeps
+       the ISO form, the document gets the written one */
+    /* an amount may also be "N/A" (no allowance) rather than a figure */
+    const na=/^n\/?a$/i.test(v);
+    ctx[t] = tokenType(t)==="date" ? longDate(v)
+           : tokenType(t)==="number" ? (na ? "N/A" : isNaN(parseFloat(v.replace(/[^0-9.\-]/g,""))) ? v : peso(v))
+           : v;
+  });
+  Object.keys(AUTO_WORDS).forEach(function(t){
+    const w=AUTO_WORDS[t], n=parseFloat(String(typed[t]||"").replace(/[^0-9.]/g,""));
+    if(typed[t] && !typed[w] && !isNaN(n)) ctx[w]=pesoWords(n);   /* "0" reads Zero Pesos */
+  });
+  return ctx;
 }
 function tokenOpts(t){
   if(t==="STATUS") return ESTAT;
@@ -14741,8 +15044,34 @@ function drawCompose(){
   const c=COMPOSE; if(!c){ closeModal(); return; }
   const tpls = Object.values(S.templates).filter(t=>!c.kind || t.kind===c.kind);
   const body = c.body!=null ? c.body : ((S.templates[c.tplId]||{}).body||"");
-  const ctx = mergeCtx(c.emp, Object.assign({}, c.extraCtx, {DOC_NO:c.entry.no}));
-  const missing = Array.from(new Set((mergeDoc(body,ctx).match(/\{\{([A-Z_]+)\}\}/g)||[])));
+  const auto = composeAuto(c);
+  const ctx = composeCtx(c, auto);
+  /* an amount in words is not asked for when its figure is asked for too: the
+     words come with the figure */
+  const missing0 = Array.from(new Set((mergeDoc(body,ctx).match(/\{\{([A-Z_]+)\}\}/g)||[])));
+  const missing = missing0.filter(m=>!Object.keys(AUTO_WORDS).some(k=>
+    m==="{{"+AUTO_WORDS[k]+"}}" && missing0.indexOf("{{"+k+"}}")>=0));
+  const raw = c.extraRaw || {};
+  /* the card that shows what came from the 201 file, each one changeable */
+  const autoCard = (c.emp && (auto.rows.length || auto.notes.length))
+    ? '<div class="card" id="cd-auto" style="border-left:3px solid var(--ok)"><div class="card-b stack" style="gap:9px">'
+      + '<div><span class="lbl">Filled from '+esc(flipName(c.emp.name))+'\'s 201 file</span>'
+      + '<div style="font-size:12.5px;color:var(--ink2);line-height:1.5;margin-top:2px">Check these before you accept. '
+      + 'Change any of them here for this document; the 201 record stays as it is.</div></div>'
+      + auto.notes.map(n=>'<div class="note" style="border-left-color:var(--warn)">'+esc(n)+'</div>').join("")
+      + (auto.rows.length ? '<div class="grid3">'
+        + auto.rows.map(function(r){
+            const lbl=TOKEN_LABEL[r.t]||r.t.replace(/_/g," ").toLowerCase().replace(/^./,x=>x.toUpperCase());
+            const v=raw[r.t]!=null ? raw[r.t] : r.raw;
+            const changed=raw[r.t]!=null && raw[r.t]!==r.raw;
+            return '<div class="f"><label>'+esc(lbl)+'</label>'
+              + '<input data-tok="'+esc(r.t)+'" data-auto="'+esc(r.raw)+'" type="'
+              + (tokenType(r.t)==="number" && isNaN(parseFloat(v)) ? "text" : tokenType(r.t))+'" value="'+esc(v)+'">'
+              + '<span class="hint">'+(changed ? 'changed for this document — was '+esc(r.raw) : 'from '+esc(r.src))+'</span></div>';
+          }).join("")
+        + '</div>' : "")
+      + '</div></div>'
+    : "";
   const header = '<div style="text-align:right;font-family:var(--f-mono);font-size:11px;color:var(--ink3);margin-bottom:14px">'+esc(c.entry.no)+'</div>';
   const tplObj = S.templates[c.tplId] || null;
   const isPaper = !!(tplObj && tplObj.paper);
@@ -14774,6 +15103,7 @@ function drawCompose(){
       + (c.body==null?'<div class="f"><label>Template</label><select id="cd-tpl">'+tpls.map(t=>'<option value="'+t.id+'"'+(c.tplId===t.id?" selected":"")+'>'+esc(t.name)+'</option>').join("")+'</select></div>':"")
       + '<div class="f"><label>Tags (comma separated)</label><input id="cd-tags" value="'+esc((c.entry.tags||[]).join(", "))+'" placeholder="e.g. Barili, project-based, 2026"></div>'
       + '</div>'
+      + autoCard
       + (missing.length
         ? '<div class="card" style="border-left:3px solid var(--warn)"><div class="card-b stack" style="gap:9px">'
           + '<div><span class="lbl">'+missing.length+' blank'+(missing.length>1?"s":"")+' on this document</span>'
@@ -14800,7 +15130,10 @@ function drawCompose(){
                   : '<input data-tok="'+esc(t)+'" type="'+tokenType(t)+'" value="'+esc(cur)+'">')
                + (TOKEN_FIELD[t] && c.emp
                   ? '<label class="hint" style="display:flex;gap:5px;align-items:center;margin-top:3px;cursor:pointer">'
-                    + '<input type="checkbox" data-tokw="'+esc(t)+'" checked> also save to the 201 record</label>'
+                    + '<input type="checkbox" data-tokw="'+esc(t)+'" checked> '
+                    + (t==="PROJECT_LOCATION" && c.emp.project && projectByName(c.emp.project)
+                       ? 'also save on '+esc(c.emp.project)+' for every contract there'
+                       : 'also save to the 201 record')+'</label>'
                   : '<span class="hint">this document only</span>')
                + '</div>'; }).join("")
           + '</div>'
@@ -14824,25 +15157,29 @@ function drawCompose(){
   const applyTokens=async(persist)=>{
     const ctx=Object.assign({}, c.extraCtx||{});
     const writes={};
+    c.extraRaw=Object.assign({}, c.extraRaw||{});
+    readTokens(ctx, c.extraRaw);
     $$("[data-tok]").forEach(function(el){
       const t=el.dataset.tok, v=String(el.value||"").trim();
-      if(!v) return;
-      /* the sheet reads "October 27, 2026", not "2026-10-27" — the record keeps
-         the ISO form, the document gets the written one */
-      ctx[t] = tokenType(t)==="date" ? longDate(v)
-             : tokenType(t)==="number" ? peso(v)
-             : v;
+      if(!v || el.dataset.auto!=null) return;
       const w=document.querySelector('[data-tokw="'+t+'"]');
       if(persist && w && w.checked && TOKEN_FIELD[t] && c.emp) writes[TOKEN_FIELD[t]]=v;   /* raw */
     });
+    /* a project's location is typed once, on the project, and every contract
+       there picks it up — not copied onto one employee's record */
+    if(writes.projectLocation && c.emp){
+      const pj=projectByName(ctx.PROJECT || c.emp.project);
+      if(pj){
+        if(!pj.location){ await put("projects", pj.id, Object.assign(clone(pj), { location:writes.projectLocation }));
+          toast("Location saved on "+pj.name+".","ok"); }
+        delete writes.projectLocation;
+      }
+    }
     /* the project carries its own location on the master list, so choosing
        the site answers "place of assignment" as well */
     if(ctx.PROJECT && !ctx.PROJECT_LOCATION){
       const pj=projectByName(ctx.PROJECT);
-      if(pj && pj.location){
-        ctx.PROJECT_LOCATION=pj.location;
-        if(persist && TOKEN_FIELD.PROJECT_LOCATION && c.emp) writes[TOKEN_FIELD.PROJECT_LOCATION]=pj.location;
-      }
+      if(pj && pj.location) ctx.PROJECT_LOCATION=pj.location;   /* read from the project, not copied to the person */
     }
     c.extraCtx=ctx;
     if(persist && Object.keys(writes).length && c.emp){
@@ -14860,6 +15197,12 @@ function drawCompose(){
     c.emp = S.employees[ce.value] || null;
     c.entry.empId = ce.value || "";
     if(c.emp && !(c.entry.tags||[]).length && c.emp.dept) c.entry.tags=[c.emp.dept];
+    /* what was filled from the last person's 201 file is theirs, not the new one's */
+    $$("[data-auto]").forEach(el=>el.removeAttribute("data-tok"));
+    AUTO_TOKENS.concat(Object.values(AUTO_WORDS)).forEach(t=>{
+      if(c.extraCtx) delete c.extraCtx[t];
+      if(c.extraRaw) delete c.extraRaw[t];
+    });
     applyTokens(false);   /* keeps whatever is already typed, then redraws */
   };
   const cf=$("#cd-fill"); if(cf) cf.onclick=()=>applyTokens(true);
@@ -14895,11 +15238,8 @@ function drawCompose(){
     }
     /* whatever was typed into the blanks counts, whether or not Apply was pressed */
     const ctx2=Object.assign({}, c.extraCtx||{});
-    $$("[data-tok]").forEach(function(el){
-      const t=el.dataset.tok, v=String(el.value||"").trim();
-      if(!v) return;
-      ctx2[t] = tokenType(t)==="date" ? longDate(v) : tokenType(t)==="number" ? peso(v) : v;
-    });
+    c.extraRaw=Object.assign({}, c.extraRaw||{});
+    readTokens(ctx2, c.extraRaw);
     c.extraCtx=ctx2;
     c.entry.title=title;
     c.entry.status=status;
@@ -14985,7 +15325,7 @@ function paperBody(text, d){
    + '<div class="pf-doc">'+String(text||"").split(/\n{2,}/).map(par=>
        '<p>'+esc(par.replace(/\n/g," "))+'</p>').join("")+'</div>'
    + pfControl(d.no,"Control No.",false)
-   + pfISO(d.formKey||"contract");
+   + pfISO(docFormKey(d, tpl));
 }
 function editWording(){
   const c=COMPOSE;
@@ -15277,17 +15617,226 @@ function contractNoFor(e){
     .sort((a,b)=>(b.date||"").localeCompare(a.date||""))[0];
   return d?d.no:"";
 }
+/* Uploaded scans (2026-12-08k). Separate from the term read off Drive: the
+   file is private, and the row records who uploaded it and when. */
+function contractFilesApi(){
+  return (typeof window!=="undefined" && window.hrContractFiles) ? window.hrContractFiles : null;
+}
+function contractStamp(iso){
+  if(!iso) return "";
+  const d=new Date(iso);
+  if(isNaN(d.getTime())) return String(iso);
+  try{
+    return d.toLocaleString("en-PH",{timeZone:"Asia/Manila",year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+  }catch(err){ return String(iso); }
+}
+function contractActiveCount(empId){
+  const api=contractFilesApi();
+  if(!api || !S.empcontracts) return 0;
+  return api.listRows(S.empcontracts,{empId:empId, removed:false}).length;
+}
+function contractUploadsNote(e){
+  const n=contractActiveCount(e&&e.id);
+  return '<div class="row" style="margin:8px 0"><button class="btn sm" type="button" data-tab="contracts">Uploaded contracts'+(n?" ("+n+")":"")+'</button>'
+    + '<span class="hint">Employment contracts and salary increase contracts, with the scan or PDF</span></div>';
+}
+function contractFileHref(path, download){
+  const api=contractFilesApi();
+  return api ? api.fileHref(path, download) : "";
+}
+async function contractCall(body){
+  const res=await fetch("/.netlify/functions/contracts",{
+    method:"POST", credentials:"include",
+    headers:{"content-type":"application/json", accept:"application/json"},
+    body:JSON.stringify(body||{}),
+  });
+  let json={};
+  try{ json=await res.json(); }catch(err){ json={}; }
+  if(!res.ok) throw new Error((json&&json.error)||"The contract could not be saved.");
+  return json;
+}
+function contractFileSection(kind, empId, fixed){
+  const api=contractFilesApi();
+  if(!api) return "";
+  const title=api.sectionTitle(kind);
+  const rows=api.listRows(S.empcontracts||{},{kind:kind, empId:empId||"", removed:false});
+  const gone=api.listRows(S.empcontracts||{},{kind:kind, empId:empId||"", removed:true});
+  let h='<div class="sect-h"><h2>'+esc(title)+'</h2><span class="rule"></span><span class="pill mut">'+rows.length+'</span></div>';
+  h+='<div class="card" data-cf-section="'+esc(kind)+'" style="margin-bottom:14px">';
+  if(!rows.length){
+    h+='<div class="empty">'+(kind==="increase"
+      ? "No salary increase contract has been uploaded yet."
+      : "No employment contract has been uploaded yet.")+'</div>';
+  }else{
+    h+='<div class="tw"><table><thead><tr>'
+      +(fixed?"":"<th>Employee</th>")
+      +'<th>File</th><th>Effective</th><th>End</th><th>New rate</th><th>Uploaded</th><th></th>'
+      +'</tr></thead><tbody>';
+    rows.forEach(row=>{
+      const person=S.employees[row.empId];
+      const href=contractFileHref(row.path, false);
+      const dl=contractFileHref(row.path, true);
+      const rate=row.rate!=null && row.rate!=="" ? peso(row.rate)+(row.rateType?" "+row.rateType:"") : "—";
+      h+='<tr>'
+        +(fixed?"":'<td class="nm">'+esc(person?flipName(person.name):(row.empId||"—"))+'</td>')
+        +'<td class="nm">'+esc(row.title||"Contract")+'</td>'
+        +'<td class="mono">'+esc(row.effective||"—")+'</td>'
+        +'<td class="mono">'+esc(row.end||"—")+'</td>'
+        +'<td class="num">'+esc(rate)+'</td>'
+        +'<td>Uploaded by '+esc(row.uploadedBy||"HR")
+        +'<div class="lbl" style="text-transform:none;letter-spacing:0;font-family:var(--f-ui);font-size:11px">'+esc(contractStamp(row.uploadedAt))+'</div></td>'
+        +'<td><div class="row">'
+        +(href?'<a class="btn sm" href="'+esc(href)+'" target="_blank" rel="noopener noreferrer">View</a>':"")
+        +(dl?'<a class="btn sm" href="'+esc(dl)+'" target="_blank" rel="noopener noreferrer">Download</a>':"")
+        +'<button class="btn sm danger" type="button" data-cf-remove="'+esc(row.id)+'">Remove</button>'
+        +'</div></td></tr>';
+    });
+    h+='</tbody></table></div>';
+  }
+  if(gone.length){
+    h+='<div class="card-b"><div class="lbl">Removed uploads</div>'
+      +'<div class="tw"><table><thead><tr>'+(fixed?"":"<th>Employee</th>")
+      +'<th>File</th><th>Uploaded</th><th>Removed</th></tr></thead><tbody>';
+    gone.forEach(row=>{
+      const person=S.employees[row.empId];
+      h+='<tr>'+(fixed?"":'<td>'+esc(person?flipName(person.name):"—")+'</td>')
+        +'<td>'+esc(row.title||"Contract")+'</td>'
+        +'<td>'+esc((row.uploadedBy||"HR")+" · "+contractStamp(row.uploadedAt))+'</td>'
+        +'<td>'+esc((row.removedBy||"HR")+" · "+contractStamp(row.removedAt))+'</td></tr>';
+    });
+    h+='</tbody></table></div></div>';
+  }
+  h+='</div>';
+  return h;
+}
+function contractFilePanel(empId, opts){
+  opts=opts||{};
+  const api=contractFilesApi();
+  if(!api) return '<div class="note">Reload the page. Contract upload did not load.</div>';
+  const fixed=!!opts.fixed;
+  const filter=fixed ? (empId||"") : (S.ui.cfEmp||"");
+  const emp=filter && S.employees ? S.employees[filter] : null;
+  let h='';
+  if(fixed){
+    h+='<div class="row" style="margin-bottom:10px"><button class="btn sm" type="button" data-cf-page="'+esc(empId)+'">Open on the Contracts page</button></div>';
+  }
+  h+='<div class="card" style="margin-bottom:14px"><div class="card-h"><h3>Upload a contract</h3></div><div class="card-b">';
+  h+='<form id="cf-upload" class="stack">';
+  if(fixed){
+    h+='<input type="hidden" id="cf-emp" value="'+esc(empId)+'">';
+    h+='<div class="lbl">For '+esc(emp?flipName(emp.name):"this employee")+'</div>';
+  }else{
+    h+='<div class="f"><label>Employee</label>'+empPicker("cf-emp", filter)+'</div>';
+    h+='<div class="row"><button class="btn sm" type="button" id="cf-show">Show this employee</button>'
+      +'<button class="btn sm" type="button" id="cf-all">Show everyone</button></div>';
+  }
+  h+='<div class="f"><label>Type</label><div class="row" style="gap:16px;margin-top:6px">'
+    +'<label style="font-size:13px"><input type="radio" name="cf-kind" value="employment" checked> Employment Contract</label>'
+    +'<label style="font-size:13px"><input type="radio" name="cf-kind" value="increase"> Salary Increase Contract</label>'
+    +'</div></div>';
+  h+='<div class="grid2">'
+    +'<div class="f"><label for="cf-effective">Effective date</label><input id="cf-effective" type="date" required></div>'
+    +'<div class="f"><label for="cf-end">End date</label><input id="cf-end" type="date">'
+    +'<span class="hint">For a fixed term. Leave blank when the contract has no end.</span></div>'
+    +'</div>';
+  h+='<div class="grid2">'
+    +'<div class="f"><label for="cf-rate">New rate</label><input id="cf-rate" type="number" min="0" step="0.01" placeholder="For a salary increase">'
+    +'<span class="hint">The new rate on a salary increase. Leave blank when this paper does not state one.</span></div>'
+    +'<div class="f"><label for="cf-rate-type">Rate basis</label><select id="cf-rate-type">'
+    +'<option value="">—</option><option value="Daily">Daily</option><option value="Monthly">Monthly</option></select></div>'
+    +'</div>';
+  h+='<div class="f"><label for="cf-file">File</label>'
+    +'<input id="cf-file" type="file" accept="'+esc(api.ACCEPT)+'" required>'
+    +'<span class="hint">PDF or a photo (JPG, PNG, WEBP, GIF, HEIC), up to 20 MB. Stored privately. Only HR and admin can open it.</span></div>';
+  h+='<div class="row"><button class="btn pri" type="submit" id="cf-go">Upload</button></div>';
+  h+='</form></div></div>';
+  h+=contractFileSection("employment", filter, fixed);
+  h+=contractFileSection("increase", filter, fixed);
+  return h;
+}
+async function submitContractUpload(){
+  const api=contractFilesApi();
+  if(!api){ toast("Reload the page. Contract upload did not load.","err"); return; }
+  const fileEl=$("#cf-file");
+  const file=fileEl && fileEl.files && fileEl.files[0];
+  const kindEl=document.querySelector('input[name="cf-kind"]:checked');
+  const raw={
+    empId:($("#cf-emp")&&$("#cf-emp").value)||"",
+    kind:kindEl?kindEl.value:"",
+    effective:($("#cf-effective")&&$("#cf-effective").value)||"",
+    end:($("#cf-end")&&$("#cf-end").value)||"",
+    rate:($("#cf-rate")&&$("#cf-rate").value)||"",
+    rateType:($("#cf-rate-type")&&$("#cf-rate-type").value)||"",
+    title:file?file.name:"",
+    mime:file?(file.type||""):"",
+    size:file?file.size:0,
+  };
+  if(!raw.empId || (S.employees && !S.employees[raw.empId])){
+    toast("Choose the employee this contract belongs to.","err"); return;
+  }
+  const check=api.validateMeta(raw);
+  if(!check.ok){ toast(check.error,"err"); return; }
+  if(!file){ toast("Choose the PDF or photo to upload.","err"); return; }
+  const btn=$("#cf-go");
+  if(btn){ btn.disabled=true; btn.textContent="Uploading…"; }
+  try{
+    const prepared=await contractCall(Object.assign({op:"prepare"}, check.doc));
+    const putRes=await fetch(prepared.uploadUrl,{
+      method:"PUT", credentials:"omit",
+      headers:{"content-type":check.doc.mime, "x-upsert":"true"},
+      body:file,
+    });
+    if(!putRes.ok) throw new Error("The file could not be stored.");
+    const saved=await contractCall(Object.assign({op:"commit", id:prepared.id, path:prepared.path}, check.doc));
+    const row=saved && saved.doc;
+    if(!row || !row.id) throw new Error("The upload was not recorded.");
+    if(!S.empcontracts) S.empcontracts={};
+    S.empcontracts[row.id]=row;
+    toast("Contract uploaded.","ok");
+    render();
+  }catch(err){
+    toast((err&&err.message)||"The file could not be stored.","err");
+    if(btn){ btn.disabled=false; btn.textContent="Upload"; }
+  }
+}
+async function removeContractUpload(id){
+  const row=S.empcontracts && S.empcontracts[id];
+  if(!row || row.removed) return;
+  const api=contractFilesApi();
+  const label=api ? api.kindLabel(row.kind) : "contract";
+  const emp=S.employees && S.employees[row.empId];
+  const who=emp ? flipName(emp.name) : "this employee";
+  const ok=await askConfirm(
+    "Remove this "+label+" from "+who+"'s file?\n\nThe file comes off the list. Who uploaded it, and when, stays on the log.",
+    {title:"Remove this upload?", yes:"Remove"}
+  );
+  if(!ok) return;
+  try{
+    const saved=await contractCall({op:"remove", id:id});
+    const next=saved && saved.doc;
+    if(next && next.id) S.empcontracts[next.id]=next;
+    toast("Removed. The log still shows who uploaded it.","ok");
+    render();
+  }catch(err){
+    toast((err&&err.message)||"The upload could not be removed.","err");
+  }
+}
 function viewContracts(){
   const mode=S.ui.cmode||"board";
   setCrumb("Contracts", mode==="board"?"Expiry and renewal status per employee":"Generate from template");
   let h='<div class="row" style="margin-bottom:14px"><div class="seg">'
    + '<button class="'+(mode==="board"?"on":"")+'" data-cmode="board">Contract dashboard</button>'
+   + '<button class="'+(mode==="files"?"on":"")+'" data-cmode="files">Uploaded</button>'
    + '<button class="'+(mode==="gen"?"on":"")+'" data-cmode="gen">Generate</button>'
    + '<button class="'+(mode==="tpl"?"on":"")+'" data-cmode="tpl">Templates</button></div>'
    + '<button class="btn" id="scan-contracts"><svg><use href="#i-link"/></svg> Read contracts from Drive</button>'
    + (S.settings.contractScan&&S.settings.contractScan.on?'<span class="lbl">last read '+esc(S.settings.contractScan.on)+' · '
        +(S.settings.contractScan.files||0)+' files</span>':"")
    + '</div>';
+  if(mode==="files"){
+    setCrumb("Contracts", "Uploaded employment contracts and salary increase contracts");
+    return h+contractFilePanel("", {fixed:false});
+  }
   if(mode==="gen") return h+contractGen();
   if(mode==="tpl") return h+templateManager("contract");
 
@@ -15345,16 +15894,20 @@ function viewContracts(){
     h+='</tbody></table></div></div>';
   });
   if(!emps.length) h+='<div class="card"><div class="empty">No active employees on file.</div></div>';
+  h+='<div class="note">Signed scans are uploaded under <b>Uploaded</b>, in two lists: Contracts, and Salary Increase Contracts. This dashboard still follows the term on the 201 file.</div>';
   h+='<div class="note">Probation end dates are computed as six months from the date hired. A probationary employee allowed to work past that date is a regular employee by operation of law — which is why lapsed probations sit in the critical band rather than the advisory one.</div>';
   return h;
 }
 function contractGen(){
   const eid=S.ui.genEmp||"", e=S.employees[eid];
   const tpls=Object.values(S.templates).filter(t=>t.kind==="contract");
+  /* opens on the form this person most likely needs (a renewal, for someone on
+     a project with a contract on file) until HR picks another */
+  const pick=(S.ui.genTpl && S.templates[S.ui.genTpl]) ? S.ui.genTpl : defaultContractTpl(e);
   let h='<div class="card"><div class="card-h"><h3>Generate a contract or letter</h3></div><div class="card-b stack">'
    + '<div class="grid2">'
    + '<div class="f"><label>Employee</label>'+empPicker("gen-emp", eid)+'</div>'
-   + '<div class="f"><label>Document</label><select id="gen-tpl">'+tpls.map(t=>'<option value="'+t.id+'">'+esc(t.name)+'</option>').join("")+'</select></div>'
+   + '<div class="f"><label>Document</label><select id="gen-tpl">'+tpls.map(t=>'<option value="'+t.id+'"'+(t.id===pick?" selected":"")+'>'+esc(t.name)+'</option>').join("")+'</select></div>'
    + '</div>';
   if(e){
     const c=contractState(e);
@@ -15364,8 +15917,17 @@ function contractGen(){
      + '<dt>Project</dt><dd>'+esc(e.project||"—")+'</dd>'
      + '<dt>Rate</dt><dd>'+rateLabel(e)+'</dd>'
      + '<dt>Term</dt><dd>'+esc(e.contractStart||"—")+' to '+esc(e.contractEnd||"—")+'</dd>'
-     + '<dt>Last no.</dt><dd class="mono">'+(contractNoFor(e)||"none issued")+'</dd>'
-     + '</div>';
+     + '<dt>Last no.</dt><dd class="mono">'+(contractNoFor(e)||((lastContract(e)||{}).no ? esc(lastContract(e).no)+' <span class="hint">(filed)</span>' : "none issued"))+'</dd>';
+    /* what a renewal would say, worked out from the last contract on file */
+    const last=lastContract(e), rt=S.templates.t_projrenew_ccd;
+    if(statusIsProjectBased(e.status) && last && last.end && rt){
+      const a=contractAuto(e, rt, rt.body), row=k=>(a.rows.find(r=>r.t===k)||{}).raw||"";
+      h+='<dt>Last contract</dt><dd><span class="mono">'+esc(last.no||"—")+'</span> · '
+        + esc(longDate(last.start)||"—")+' to '+esc(longDate(last.end))+'</dd>'
+        + '<dt>Renewal</dt><dd>'+esc(longDate(row("CONTRACT_START"))||"—")+' to '+esc(longDate(row("CONTRACT_END"))||"—")
+        + (row("DAILY_RATE")?' · '+esc(peso(row("DAILY_RATE")))+' a day':"")+'</dd>';
+    }
+    h+='</div>';
   }
   h+='<div class="row"><button class="btn pri" id="gen-go"'+(e?"":" disabled")+'>Take a number and compose</button>'
    + '<span class="lbl">A CON number is drawn from the register the moment you compose, so the draft is traceable even before it is signed.</span></div>'
@@ -16001,7 +16563,9 @@ function previewNTE(id, justIssued){
    + '<p>This notice is not a finding. No penalty has been decided and none will be imposed until your '
    + 'explanation has been received and considered.</p></div>'
    + pfSign([["Issued by", S.settings.hrHead||"", S.settings.hrTitle||"HR Officer"],
-             ["Received by", flipName((b.e||{}).name||""), "Employee — signature over printed name and date"]])
+             ["Noted by", S.settings.adminHead||"", S.settings.adminTitle||"Administrative Head"],
+             ["Approved by", S.settings.signatory||S.settings.president||"", S.settings.signatoryTitle||"CEO / President"]])
+   + pfSign([["Received by", flipName((b.e||{}).name||""), "Employee — signature over printed name and date"]])
    + pfControl(no,"NTE No.",draft)
    + pfISO("nte");
   openModal({ title:(draft?"Preview — not yet numbered":"Notice to Explain "+no), wide:true,
@@ -17033,14 +17597,15 @@ function viewTraining(){
     }
     h+='<div class="card"><div class="tw"><table><thead><tr><th>Employee</th><th>Programme</th>'
      + '<th style="width:120px">Started</th><th style="width:150px">Progress</th>'
-     + '<th style="width:96px">Overdue</th><th style="width:130px"></th></tr></thead><tbody>'
+     + '<th style="width:96px">Overdue</th><th style="width:180px"></th></tr></thead><tbody>'
      + enrolled.map(({e,enr,st})=>'<tr><td><b>'+esc(flipName(e.name))+'</b> <span class="mono lbl">'+esc(e.empNo||"")+'</span>'
         + '<div class="lbl" style="text-transform:none;letter-spacing:0;font-family:var(--f-ui);font-size:11px">'+esc(e.position||"")+'</div></td>'
         + '<td>'+esc(st.pg.title)+'</td>'
         + '<td class="mono">'+esc(enr.started)+'</td>'
         + '<td>'+meterBar(st.pct)+'<span class="lbl">'+st.finished+' of '+st.total+'</span></td>'
         + '<td class="mono">'+(st.overdue?'<span class="pill crit">'+st.overdue+'</span>':'0')+'</td>'
-        + '<td><button class="btn sm pri" data-tropen="'+esc(e.id)+'|'+esc(enr.pgId)+'">Open</button></td></tr>').join("")
+        + '<td><div class="row"><button class="btn sm pri" data-tropen="'+esc(e.id)+'|'+esc(enr.pgId)+'">Open</button>'
+        + '<button class="btn sm" data-trprint="'+esc(e.id)+'|'+esc(enr.pgId)+'">Print</button></div></td></tr>').join("")
      + '</tbody></table></div></div>';
     return h;
   }
@@ -17117,8 +17682,71 @@ function trainingSheet(empId, pgId){
           + '</div></div>' : "")
       + '</div>',
     foot:'<button class="btn danger" data-trdrop="'+esc(empId)+'|'+esc(pgId)+'">Take them off</button>'
+      + '<button class="btn" data-trprint="'+esc(empId)+'|'+esc(pgId)+'">Print record (R06)</button>'
       + '<button class="btn pri" id="tr-close">Close</button>'});
   $("#tr-close").onclick=()=>{ closeModal(); render(); };
+}
+/* R06 Role Training Record (the number the 201 checklist already uses): the enrollment as the portal keeps it on the
+   employee record — programme, start date, supervisor, and each week's paper
+   with its due date, the date it was recorded, the score and the note. The
+   trainee and the trainer sign on paper; HR's line takes the Settings
+   signature the way the other forms' "Noted by" does. */
+function trainingRecordBody(e, enr, st){
+  const wkResult=r=>{
+    if(r.done){
+      const d=(enr.done||{})[r.w]||{};
+      if(d.pass===true) return "Passed";
+      if(d.pass===false) return "Below passing mark";
+      return "Recorded";
+    }
+    return r.late ? "Overdue" : "Not yet";
+  };
+  const rows=st.rows.map(r=>{
+    const d=(enr.done||{})[r.w]||{};
+    return '<tr><td class="c">'+esc(r.w)+'</td><td>'+esc(r.n||"")+'</td>'
+      + '<td class="c">'+esc(r.due?longDate(r.due):"")+'</td>'
+      + '<td class="c">'+esc(r.done&&r.on?longDate(r.on):"")+'</td>'
+      + '<td class="c">'+esc(r.score||"")+'</td>'
+      + '<td>'+esc(wkResult(r))+(d.note?'<small style="display:block">'+esc(d.note)+'</small>':"")+'</td></tr>';
+  }).join("");
+  const st8=S.settings||{};
+  return pfHead()
+   + pfTitle("ROLE TRAINING RECORD", st.pg.title||"")
+   + pfBand("TRAINEE")
+   + pfRows([["Name of Employee",flipName(e.name||"")],["Employee No.",e.empNo||""],
+             ["Position",e.position||""],["Department",e.dept||""],["Project / Site",e.project||""]])
+   + pfBand("PROGRAMME")
+   + pfRows([["Programme",st.pg.title||""],["Started",enr.started?longDate(enr.started):""],
+             ["Supervisor / Trainer",enr.by||""],
+             ["Progress",st.finished+" of "+st.total+" weeks recorded"+(st.overdue?" · "+st.overdue+" overdue":"")
+               +(st.complete?" · COMPLETED":"")],
+             ["Orientation material",(st.pg.materials||[]).map(m=>m.n).join(" · ")]])
+   + (st.total
+      ? pfBand("WEEKLY PAPERS")
+        + '<table class="pf-t reg"><tr><td class="hd" style="width:7%">Week</td><td class="hd">Paper / topic</td>'
+        + '<td class="hd" style="width:15%">Due</td><td class="hd" style="width:15%">Recorded</td>'
+        + '<td class="hd" style="width:10%">Score</td><td class="hd" style="width:19%">Result</td></tr>'
+        + rows + '</table>'
+      : pfNote("This programme has orientation material but no weekly papers."))
+   + pfSign([{who:"Trainee", name:flipName(e.name||""), role:"Employee signature over printed name"},
+             {who:"Trainer / Supervisor", name:enr.by||"", role:"Signature over printed name", missing:"name not recorded"},
+             {who:"Noted by", name:st8.hrHead||"", role:st8.hrTitle||"HR Officer"}])
+   + pfISO("training");
+}
+function printTrainingRecord(empId, pgId){
+  const e=S.employees[empId]; if(!e) return;
+  const enr=enrolmentOf(e,pgId); if(!enr) return;
+  const st=trainingState(e,enr); if(!st) return;
+  if(blockCompanyPrint(["dept"])) return;
+  const body=trainingRecordBody(e, enr, st);
+  const no="Training record — "+flipName(e.name||"")+" — "+(st.pg.title||"");
+  openModal({ title:no, wide:true, body:pfWrap(body),
+    foot:'<button class="btn" id="trp-back">Back</button>'
+      + '<button class="btn" id="trp-pdf"><svg><use href="#i-dl"/></svg> Save as PDF</button>'
+      + '<button class="btn pri" id="trp-print">Print</button>'});
+  $("#trp-back").onclick=()=>trainingSheet(empId,pgId);
+  $("#trp-print").onclick=()=>printDoc(no, body);
+  $("#trp-pdf").onclick=()=>savePDF((e.empNo||"")+"-TRAINING-"+pgId, body);
 }
 function enrolEditor(presetEmp){
   const pgOpts=PROGRAMMES.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.title)
@@ -17374,13 +18002,15 @@ function viewSettings(){
   h+='<div class="card"><div class="card-h"><h3>Projects</h3><div class="sp">'
    + '<span class="lbl">every project dropdown in the portal reads this list</span>'
    + '<button class="btn sm" id="new-proj"><svg><use href="#i-plus"/></svg> Add project</button></div></div>'
-   + '<div class="tw"><table><thead><tr><th>Project</th><th>Location — prints on contracts</th><th>Status</th>'
+   + '<div class="tw"><table><thead><tr><th>Project</th><th>Location — prints on contracts</th>'
+   + '<th title="For the Phone Time Clock: a punch farther than the radius from this pin is flagged for HR">Site pin — phone time clock</th><th>Status</th>'
    + '<th class="num">Assigned</th><th class="num">Cash advances</th><th></th></tr></thead><tbody>'
    + projectList().map(pj=>{
        const assigned=activeEmps().filter(e=>e.project===pj.name).length;
        const cas=Object.values(S.advances).filter(a=>a.project===pj.name);
        return '<tr><td class="nm">'+esc(pj.name)+'</td>'
         + '<td><input data-proj-loc="'+pj.id+'" value="'+esc(pj.location||"")+'" placeholder="e.g. Barili, Cebu" style="width:100%"></td>'
+        + projPinCell(pj)
         + '<td>'+sevPill(pj.status==="Active"?"ok":"mut",pj.status)+'</td>'
         + '<td class="num">'+(assigned||"—")+'</td>'
         + '<td class="num">'+(cas.length?cas.length+" · "+peso(cas.reduce((s,a)=>s+(+a.amount||0),0)):"—")+'</td>'
@@ -20056,6 +20686,16 @@ function examEditor(id,kind){
 
 /* ============ projects ============ */
 function projectList(){ return Object.values(S.projects).sort((a,b)=>a.name.localeCompare(b.name)); }
+/* Settings → Projects: the Phone Time Clock pin (lat/lng on the project) and radius in metres. */
+function projPinCell(pj){
+  const tc=typeof window!=="undefined" ? window.hrTimeClock : null;
+  const has=Number.isFinite(Number(pj.lat)) && Number.isFinite(Number(pj.lng)) && pj.lat!=null && pj.lng!=null && pj.lat!=="" && pj.lng!=="";
+  const txt=has ? Number(pj.lat).toFixed(6)+", "+Number(pj.lng).toFixed(6) : "";
+  return '<td style="min-width:230px"><input data-proj-pin="'+esc(pj.id)+'" value="'+esc(txt)+'" placeholder="Paste a Google Maps pin" style="width:100%">'
+   + '<div style="display:flex;gap:6px;align-items:center;margin-top:4px"><input data-proj-radius="'+esc(pj.id)+'" type="number" min="30" max="5000" step="10" value="'+esc(pj.radius||"")+'" placeholder="300" style="width:80px"><span class="lbl">m radius</span>'
+   + (has ? ' <a href="'+esc(tc && tc.mapUrl ? tc.mapUrl(pj.lat,pj.lng) : "https://www.google.com/maps?q="+pj.lat+","+pj.lng)+'" target="_blank" rel="noopener">Map</a>' : '')
+   + '</div></td>';
+}
 /* Every name a project is known by anywhere in the portal: the master list
    first, then anything typed onto a record that the master does not have. */
 function projectNames(){
@@ -21232,8 +21872,33 @@ function namesClose(a,b){
   const tb=fb.split(" ").filter(t=>t.length>=4);
   return tb.length>0 && tb.every(t=>fa.indexOf(t)>=0);
 }
-function signatorySig(){
+function signatorySigRaw(){
   return findHrSig("signatory", /jeffrey|\bcorro\b|signatory|president|\bceo\b|final approval/);
+}
+/* COE, Notice to Explain, Disciplinary and Company Memos and contracts wait for
+   Jeffrey (2026-12-08a). While one is drawn, hr-approver.js sets
+   window.__hrDocSigs: until he approves, his line and the Administrative
+   Head's stay blank; his Approve draws both. Everything else is unchanged. */
+function docSigCtx(){
+  return (typeof window!=="undefined" && window && window.__hrDocSigs) || null;
+}
+function signatorySig(){
+  const ds=docSigCtx();
+  if(ds) return ds.approved ? (ds.signatory||signatorySigRaw()) : "";
+  return signatorySigRaw();
+}
+function adminSig(){
+  return findHrSig("admin", /marian|admin(istrative)? head|corp\.? ?sec/);
+}
+/* Marian's line: drawn only on an approval document Jeffrey has approved. */
+function adminLineSig(){
+  const ds=docSigCtx();
+  return ds && ds.approved ? (ds.admin||adminSig()) : "";
+}
+/* A CEO / President line on an approval document (Approved by, Conformed). */
+function docSignatoryLine(){
+  const ds=docSigCtx();
+  return ds && ds.approved ? (ds.signatory||signatorySigRaw()) : "";
 }
 function cassieSig(rec){
   const direct=(typeof hrSigSrc==="function" ? hrSigSrc(rec||null, "cassie") : "")
@@ -21263,7 +21928,8 @@ function companySigForColumn(c){
   if(employeeSigLine(who, role)) return "";
   if(/^finance$/i.test(who)) return "";
   if(/final approval/i.test(who)) return "";
-  if(/^approved by$/i.test(who) && /ceo|president|management|signatory/i.test(role+" "+name)) return "";
+  if(/admin(istrative)? head|corp\.?\s*secretary/.test(sigBlob(who, role, name)) && !/\bhr\b/i.test(role)) return adminLineSig();
+  if(/^approved by$/i.test(who) && /ceo|president|management|signatory/i.test(role+" "+name)) return docSignatoryLine();
   if(/^evaluated by$/i.test(who)) return leaveCaSig("evaluated");
   if(/^reviewed by$/i.test(who)){
     const cat=(S.settings&&S.settings.payrollBy)||"Catherine A. Largo";
@@ -21317,7 +21983,7 @@ function companySigForChain(label, name, title){
   const nm=String(name||"");
   const blob=sigBlob(who, role, nm);
   if(/\bemployee\b|\baffiant\b|received by/.test(blob)) return "";
-  if(/admin(istrative)? head|corp\.?\s*secretary/.test(blob) && !/\bhr\b|human resource|hr dept|\bhrd\b/.test(role.toLowerCase())) return "";
+  if(/admin(istrative)? head|corp\.?\s*secretary/.test(blob) && !/\bhr\b|human resource|hr dept|\bhrd\b/.test(role.toLowerCase())) return adminLineSig();
   if(/^prepared by$/i.test(who)){
     if(/hr staff/i.test(role)){
       if(!nm || namesClose(nm, hrStaffName()) || /cassie|moran|cassandra/i.test(nm)) return cassieSig();
@@ -21345,8 +22011,8 @@ function companySigForPlain(name, role){
   if(/\bwitness\b|\bnotary\b/.test(blob)) return "";
   if(/\bemployee\b|\baffiant\b|project employee/.test(blob)) return "";
   if(/immediate supervisor/.test(blob) && !/\/\s*hr|\bhr\b|human resource/.test(blob)) return "";
-  if(/president|\bceo\b|for corro|for the company|corporate president/.test(blob)) return "";
-  if(/admin(istrative)? head|corp\.?\s*secretary/.test(blob) && !/\bhr\b/.test(String(role||"").toLowerCase())) return "";
+  if(/president|\bceo\b|for corro|for the company|corporate president/.test(blob)) return docSignatoryLine();
+  if(/admin(istrative)? head|corp\.?\s*secretary/.test(blob) && !/\bhr\b/.test(String(role||"").toLowerCase())) return adminLineSig();
   if(/hr head|hr officer|hr dept|human resource|immediate supervisor\s*\/\s*hr|\bhr\b/.test(blob)) return leaveCaSig("dept");
   if(/hr staff/.test(blob)) return cassieSig();
   return "";
@@ -21357,11 +22023,12 @@ function companyPrintBlocked(keys){
     cassie:{label:"Prepared by — Cassie ("+hrStaffName()+")", file:"cassie, casey, moran, manpower, or attendance"},
     dept:{label:"Department Head — "+(st.hrHead||"Domingo C. Monte Jr."), file:"domingo, monte, hr-head, or approved"},
     evaluated:{label:"Evaluated by — "+(st.payrollBy||"Catherine A. Largo"), file:"catherine, largo, evaluated, or payroll"},
-    signatory:{label:"Authorizing officer — "+(st.signatory||st.president||"Jeffrey James M. Corro"), file:"jeffrey, corro, ceo, or signatory"}
+    signatory:{label:"Authorizing officer — "+(st.signatory||st.president||"Jeffrey James M. Corro"), file:"jeffrey, corro, ceo, or signatory"},
+    admin:{label:"Administrative Head — "+(st.adminHead||"Marian U. Corro"), file:"marian or admin-head"}
   };
   const miss=[];
   (keys||[]).forEach(k=>{
-    const src=k==="cassie"?cassieSig():k==="dept"?leaveCaSig("dept"):k==="evaluated"?leaveCaSig("evaluated"):k==="signatory"?signatorySig():"";
+    const src=k==="cassie"?cassieSig():k==="dept"?leaveCaSig("dept"):k==="evaluated"?leaveCaSig("evaluated"):k==="signatory"?signatorySigRaw():k==="admin"?adminSig():"";
     if(!src && spec[k]) miss.push(spec[k].label+" (JPEG named "+spec[k].file+")");
   });
   if(!miss.length) return "";
@@ -21407,7 +22074,7 @@ function findHrSig(slot, hints){
   const direct=hrSigSrc(null, slot);
   if(direct) return direct;
   const map=(S.settings&&S.settings.hrSigs)||{};
-  const skip={prepared:1, approved:1, evaluated:1, signatory:1, cassie:1};
+  const skip={prepared:1, approved:1, evaluated:1, signatory:1, cassie:1, admin:1};
   const keys=Object.keys(map);
   for(let i=0;i<keys.length;i++){
     const k=keys[i];
@@ -21415,6 +22082,8 @@ function findHrSig(slot, hints){
     const p=map[k];
     if(!p||!(p.data||p.link)) continue;
     const blob=(k+" "+(p.name||"")+" "+(p.title||"")+" "+(p.slot||"")).toLowerCase().replace(/[_-]+/g," ");
+    /* "Marian Corro.png" shares Jeffrey's surname: never his, only hers */
+    if(slot!=="admin" && /\bmarian\b/.test(blob)) continue;
     if(hints.test(blob)) return p.data||p.link;
   }
   return "";
@@ -21497,7 +22166,10 @@ function hrSigSlotDefs(){
       names:[st.payrollBy||"Catherine A. Largo"]},
     {k:"signatory", label:"Final approval", role:st.signatoryTitle||st.presidentTitle||"CEO / President",
       aliases:["signatory","president","ceo","jeffrey","final approval","management"],
-      names:[st.signatory||"", st.president||"Jeffrey James M. Corro"].filter(Boolean)}
+      names:[st.signatory||"", st.president||"Jeffrey James M. Corro"].filter(Boolean)},
+    {k:"admin", label:"Administrative Head", role:st.adminTitle||"Administrative Head",
+      aliases:["marian","admin head","administrative head","corp secretary"],
+      names:[st.adminHead||"Marian U. Corro"].filter(Boolean)}
   ];
 }
 function matchHrSigFilename(filename, used){
@@ -22732,6 +23404,82 @@ function closeModal(){ $("#modal-root").innerHTML=""; COMPOSE=null; document.rem
    "on file / not on file" rather than the numbers themselves. */
 let ASK_BUSY=null;
 const ASK_CAP = 150;      /* most rows any one tool will return */
+/* One model call. The sample function is killed at 26s; this is the client
+   bound so a dead connection cannot leave the card on "Looking up…". */
+const ASK_ROUND_MS = 32000;
+/* The whole question, including a few tool rounds. */
+const ASK_TOTAL_MS = 120000;
+/* attendance_for once per person freezes the tab. After a handful in one
+   burst, stop scanning and tell the model to rank the roster once. */
+let ASK_ATT_BURST = 0, ASK_ATT_BURST_AT = 0;
+function askAttendanceBurst(){
+  const now = Date.now();
+  if(now - ASK_ATT_BURST_AT > 2000){ ASK_ATT_BURST = 0; ASK_ATT_BURST_AT = now; }
+  ASK_ATT_BURST++;
+  return ASK_ATT_BURST;
+}
+function askFailWhy(err){
+  const code = err && err.code;
+  const msg = (err && err.message) || "";
+  if(code==="not_granted") return "Asking was declined for this view.";
+  if(code==="cancelled") return "Stopped. You can ask again.";
+  if(code==="timeout") return "That lookup took too long and was stopped. Nothing was changed. Ask again, or name one employee and a month.";
+  if(code==="rate_limited") return "Too many questions at once — try again in a moment.";
+  if(code==="prompt_too_large") return "That conversation is too long. Press Start again.";
+  if(code==="tool_error" && /too many tool rounds/i.test(msg))
+    return "The lookup stopped after too many steps. Ask the roster question once — it is one ranking, not one lookup per person. Nothing was changed.";
+  if(code==="tool_error" && msg) return msg;
+  const status = err && err.status ? " (server "+err.status+")" : "";
+  return "The lookup did not finish"+status+". Nothing was changed. You can ask again.";
+}
+/* Rejects even when the request underneath never settles. Abort so a late
+   reply cannot write into the next question. */
+function askBound(promise, ms, ctl){
+  return new Promise((resolve, reject)=>{
+    let done=false;
+    const timer=setTimeout(()=>{
+      if(done) return;
+      done=true;
+      try{ if(ctl) ctl.abort(); }catch(e){}
+      const err=new Error("The lookup timed out.");
+      err.code="timeout";
+      reject(err);
+    }, ms);
+    Promise.resolve(promise).then(v=>{
+      if(done) return;
+      done=true; clearTimeout(timer); resolve(v);
+    }, e=>{
+      if(done) return;
+      done=true; clearTimeout(timer); reject(e);
+    });
+  });
+}
+function askRosterRank(i){
+  i=i||{};
+  const api=window.hrAskAttendance;
+  if(!api || typeof api.rankFromDaily!=="function"){
+    throw new Error("Attendance ranking is not loaded. Reload the page and ask again.");
+  }
+  return api.rankFromDaily({
+    daily:S.daily,
+    employees:S.employees,
+    from:i.from, to:i.to, sort:i.sort, limit:i.limit,
+    department:i.department, project:i.project,
+    today:TODAY,
+    beforeRehire: typeof beforeRehire==="function" ? beforeRehire : null,
+    rowShown: typeof dailyRowShown==="function" ? dailyRowShown : null,
+    effectiveStatus: typeof effectiveStatus==="function" ? effectiveStatus : null,
+    rowExcused: typeof rowExcused==="function" ? rowExcused : null
+  });
+}
+function askLookupWho(name, input){
+  input=input||{};
+  const api=window.hrAskAttendance;
+  if(name==="attendance_ranking") return "whole roster";
+  if(name==="attendance_for" && api && api.isRosterWide && api.isRosterWide(input.empNo)) return "whole roster";
+  const id=input.empNo||input.query||"";
+  return id ? String(id) : "";
+}
 
 function askEmp(q){
   const t=String(q||"").toLowerCase().trim();
@@ -22778,17 +23526,26 @@ function askTools(){
   },
   {
     name:"attendance_for",
-    description:"The attendance the daily manpower reports record for one person over a date range: "
+    description:"The attendance the daily manpower reports record for ONE person over a date range: "
       +"one row per recorded day with the date, the status (Present, Present/Late, Absent, Leave, "
       +"Regular Holiday, Special Holiday, Half Day, Rest Day), the reason written on the report and "
       +"the site. Days with no row were never recorded on any report — that is not the same as being "
-      +"present. Also returns counts.",
+      +"present. Also returns counts. For who has the most or least across the roster, call "
+      +"attendance_ranking instead. Never call this once per employee.",
     inputSchema:{type:"object",properties:{
       empNo:{type:"string"},
       from:{type:"string",description:"first date, YYYY-MM-DD"},
       to:{type:"string",description:"last date, YYYY-MM-DD"}},required:["empNo"]},
     execute(i){
-      const e=askEmp(i.empNo); if(!e) throw new Error("No single employee matches \""+i.empNo+"\". Call find_employee first.");
+      /* An all-roster question used to arrive here with no employee. That throw
+         sent the model back for another round, and the card waited forever. */
+      const wide=window.hrAskAttendance && window.hrAskAttendance.isRosterWide
+        && window.hrAskAttendance.isRosterWide(i && i.empNo);
+      if(wide) return askRosterRank(i||{});
+      if(askAttendanceBurst()>4){
+        throw new Error("Too many attendance lookups at once. Call attendance_ranking once for the whole roster.");
+      }
+      const e=askEmp(i.empNo); if(!e) throw new Error("No single employee matches \""+(i&&i.empNo||"")+"\". For one person, call find_employee first. For who has the most or least attendance, call attendance_ranking.");
       const rows=askDayRows(e.id, String(i.from||""), String(i.to||""));
       const count=s=>rows.filter(r=>r.status===s).length;
       return {employee:{empNo:e.empNo, name:e.name},
@@ -22799,6 +23556,23 @@ function askTools(){
         days:rows.slice(0,ASK_CAP),
         truncated: rows.length>ASK_CAP};
     }
+  },
+  {
+    name:"attendance_ranking",
+    description:"Rank the whole roster by attendance over a date range. Use this for who has the most "
+      +"days present, the least absence, the least tardiness, the least undertime, or complete "
+      +"attendance — any question that compares people or asks about everyone, not one named employee. "
+      +"One call. Do not call attendance_for once per person. Read-only: it changes no record. "
+      +"When from and to are omitted, the range is the current month through today, and the result "
+      +"states that range. Days with no manpower row are not counted as present. Returns employee numbers.",
+    inputSchema:{type:"object",properties:{
+      from:{type:"string",description:"first date, YYYY-MM-DD. Omit for the first day of the current month."},
+      to:{type:"string",description:"last date, YYYY-MM-DD. Omit for today."},
+      sort:{type:"string",description:"best (default: complete attendance, then fewest absences, fewest tardies, fewest undertime, most days present), present, absent, tardy, or undertime"},
+      department:{type:"string"},
+      project:{type:"string"}},
+      required:[]},
+    execute(i){ return askRosterRank(i||{}); }
   },
   {
     name:"employee_record",
@@ -22961,6 +23735,11 @@ const ASK_RULES =
 + "- When a question is about leave, call leave_for after find_employee. Always include the type, "
 + "dates, status, AND the Reason for Leave the tool returns. That reason is the leave form field. "
 + "If reason is blank or reasonOnForm is false, say the form has no reason written. Do not invent one.\n"
++ "- When a question asks who has the most or least days present, absences, tardiness, undertime, or "
++ "complete attendance — anyone, everyone, the roster — call attendance_ranking once. Do not call "
++ "attendance_for without an employee number, and do not call it once per person. Say the date range "
++ "in range.statement. If range.defaulted is true, say the current month through today was used because "
++ "no dates were given. Name each employee number. The ranking changes nothing.\n"
 + "- Write dates the way a document does: August 5, 2026.\n"
 + "- Amounts are Philippine pesos.\n\n"
 + "Answer in two or three sentences unless asked for more. Lead with the answer, then the evidence. "
@@ -22985,6 +23764,7 @@ function viewAssistant(){
      + '<div class="lbl">Try one of these</div><div class="row" style="flex-wrap:wrap">'
      + ["Was Glory Mae Abadiano late on August 5?",
         "How many days was 1241 absent in August 2026?",
+        "Who has the most days present and the least absence and tardiness?",
         "What is still missing from Jaica Pedrano's 201 file?",
         "Who has a contract ending in the next 60 days?",
         "Does anyone at Tawason have an unliquidated cash advance?",
@@ -23011,7 +23791,7 @@ function viewAssistant(){
     }else{
       h+='<div class="card" style="margin-right:8%"><div class="card-b">'
        + '<div class="row" style="margin-bottom:5px"><span class="lbl">'
-       + (t.pending?(t.phase==="answering"?"Answering":"Looking up the records"):"From the records")+'</span>'
+       + (t.pending?(t.phase==="answering"?"Answering":"Looking up the records"):(t.failed?"Could not finish":"From the records"))+'</span>'
        + (t.used?'<span class="lbl" style="margin-left:auto">'+esc(t.used)+'</span>':"")+'</div>'
        + '<div style="font-size:13.5px;line-height:1.6;white-space:pre-wrap">'
        + esc(t.content||(t.pending?"…":""))+'</div>'
@@ -23029,12 +23809,12 @@ function viewAssistant(){
         +(a.preview?'<img src="'+esc(a.preview)+'" alt="" style="width:22px;height:22px;object-fit:cover;border-radius:3px;vertical-align:middle;margin-right:4px">':"")
         +esc(a.name||a.kind||"file")+' ×</span>').join("")
    + '</div>'
-   + '<div class="row"><button class="btn pri" id="ask-go">Ask</button>'
+   + '<div class="row"><button class="btn pri" id="ask-go"'+(ASK_BUSY?" disabled":"")+'>Ask</button>'
    + '<button class="btn" id="ask-attach" type="button">Attach</button>'
    + '<input id="ask-files" type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif,application/pdf,text/plain,.pdf,.txt,.csv" hidden>'
    + '<button class="btn" id="ask-stop" disabled>Stop</button>'
    + (turns.length?'<button class="btn" id="ask-clear">Start again</button>':"")
-   + '<span class="lbl" id="ask-status"></span></div>'
+   + '<span class="lbl" id="ask-status" style="text-transform:none;letter-spacing:0;font-family:var(--f-ui);font-size:12px;white-space:normal;flex:1;min-width:12em"></span></div>'
    + '<span class="hint">Reading the records takes half a minute or so — it is looking things up, not '
    + 'recalling them. Attach a photo or PDF when the question is about a form.</span>'
    + '</div></div>';
@@ -24531,9 +25311,9 @@ function printRfd(rec){
   }
   const stamp=(typeof window!=="undefined" && window.__hrStamp) || null;
   const sig=(rec && rec.pdfIncludesSignature && (rec.signatureStamp || (stamp && stamp.src))) || (stamp && stamp.src) || "";
-  const body=hrDisburse.printHtml(rec, { signature:sig });
+  const body=pfHead() + hrDisburse.printHtml(rec, { signature:sig }) + pfISO("rfd");
   const no=(rec && rec.no) || "Request for disbursement";
-  openModal({ title:no, wide:true, body:body,
+  openModal({ title:no, wide:true, body:pfWrap(body),
     foot:'<button class="btn" id="rfd-back">Back</button>'
       + '<button class="btn" id="rfd-pdf"><svg><use href="#i-dl"/></svg> Save as PDF</button>'
       + '<button class="btn pri" id="rfd-print">Print</button>'});
@@ -24843,6 +25623,13 @@ function viewPayrollRun(){
 /* What Preview & print / Save as PDF hands to the company sheet. An approved
    run carries status, approvedAt, and Jeffrey's stored signatory image
    (signatorySig → hrSigs.signatory, jeffrey.png). A draft passes no image. */
+/* Form number, revision and effective date for the payroll sheet's footer,
+   from the same form master every other print reads. */
+function payControl(kind){
+  const f=(typeof formMaster==="function" && formMaster(kind==="semi"?"payadmin":"payweek")) || {};
+  return { no:f.no||"", rev:f.rev||"1.0", eff:f.eff ? longDate(f.eff) : "",
+    line:typeof PF_CONTROL_LINE==="string" ? PF_CONTROL_LINE : "" };
+}
 function payPrintOptions(kind, per, lines, release, savedRun){
   const st=(typeof S!=="undefined" && S && S.settings)||{};
   const status=savedRun && savedRun.status || "";
@@ -24871,6 +25658,8 @@ function payPrintOptions(kind, per, lines, release, savedRun){
     approvedAt:(savedRun && savedRun.approvedAt) || "",
     note:(savedRun && (savedRun.note || savedRun.notes)) || "",
     logo:typeof LOGO==="string" ? LOGO : "",
+    isoBadge:typeof ISO_BADGE==="string" ? ISO_BADGE : "",
+    control:typeof payControl==="function" ? payControl(kind) : null,
     printedAt:new Date().toISOString(),
     signatorySrc:src,
     signatoryName:st.signatory||"Jeffrey James M. Corro",
@@ -25657,6 +26446,190 @@ function applyDailyInOutGuard(prevRow, nextRow, actor){
 function dailyInOutInputAttr(actor){
   if(!dailyInOutLocked(actor)) return "";
   return ' readonly tabindex="-1" title="Time in and time out are limited to admin, HR, and Cassie\'s account"';
+}
+/* 2026-12-09f — Jeffrey: "lock the times already when the time in via phone
+   was logged and put an edit with reason if ever its clicked." A time the
+   Phone Time Clock wrote (row.clk, hr-dm-lock.js) shows read-only with an
+   Edit button that asks for the new time and the reason. The server keeps
+   the phone time on any save that has no such reason. */
+function dailyClockLocked(r, f){
+  return typeof hrDmLock!=="undefined" && hrDmLock && hrDmLock.locked(r, f);
+}
+function dailyClockCell(id, r, f, sty){
+  const isIn=f==="in";
+  const attr=isIn?"data-dmin":"data-dmout";
+  const val=String((r&&r[f])||"");
+  const need=isIn ? (r && r.s==="Present/Late" && !val.trim()) : (r && r.s==="Undertime" && !val.trim());
+  const actor=typeof hrActor==="function"?hrActor():null;
+  if(!dailyClockLocked(r, f)){
+    return '<input '+attr+'="'+esc(id)+'" value="'+esc(val)+'" placeholder="—" title="'
+      + (isIn?"Time in, like 8:00 AM. Required for Present/Late":"Time out, like 5:00 PM. Required for Undertime")
+      + '" style="'+sty+';min-width:82px'+(need?';border-color:var(--crit)':'')+'"'
+      + (typeof dailyInOutInputAttr==="function"?dailyInOutInputAttr(actor):"")+'>';
+  }
+  const last=hrDmLock.lastEdit(r, f);
+  const canEdit=!(typeof dailyInOutLocked==="function" && dailyInOutLocked(actor));
+  const tip=last
+    ? "Changed from the phone time "+(last.from||"blank")+" by "+(last.by||"HR")+(last.at?" · "+last.at:"")+" — reason: "+(last.why||"")
+    : "From the phone clock. Changing it needs a reason.";
+  return '<div style="display:flex;gap:3px;align-items:center">'
+    + '<input '+attr+'="'+esc(id)+'" value="'+esc(val)+'" readonly tabindex="-1" data-dmlocked="1" title="'+esc(tip)+'" style="'+sty
+    + ';min-width:72px;background:var(--surface2,#f3f4f6);color:var(--ink)">'
+    + (canEdit?'<button class="btn sm" type="button" data-dmclk="'+esc(id)+'|'+f+'" title="Change this phone time — needs a reason" style="padding:2px 6px">Edit</button>':'')
+    + '</div><div class="lbl" style="font-size:10.5px;margin-top:2px" title="'+esc(tip)+'">'
+    + (last?'edited · '+esc(String(last.why||"").slice(0,24)):'phone · locked')+'</div>';
+}
+/* 2026-12-09f — Jeffrey: "better to give HR a QR code to edit the daily
+   manpower to minimize errors in clicking the whole screen" (he picked the
+   phone editor, with "Unlock table" for typing a whole day). A saved day is
+   view-only on the computer; HR edits it on a phone from the QR, one person
+   at a time with a reason, or unlocks the table with a reason. A day not
+   saved yet is typed here as before. */
+const DM_UNLOCK_MIN = 30;
+function dmTableLocked(d){
+  if(!dailyGet(d)) return false;
+  const u=S.ui && S.ui.dmUnlock;
+  return !(u && u.date===d && Date.now()<u.until);
+}
+function dailyLockNote(d){
+  if(dmTableLocked(d)){
+    return '<div class="note" style="margin:0 0 12px">🔒 <b>View-only.</b> To change someone, press <b>Edit on phone (QR)</b> '
+      + 'and scan it — one person at a time, with a reason. To type a whole day here, press <b>Unlock table</b> '
+      + '(asks for a reason; it locks again after Save or '+DM_UNLOCK_MIN+' minutes).</div>';
+  }
+  const u=S.ui.dmUnlock;
+  if(!u) return "";
+  const until=new Date(u.until).toLocaleTimeString("en-PH",{hour:"numeric",minute:"2-digit"});
+  return '<div class="note" style="margin:0 0 12px;border-left-color:var(--warn)">Unlocked by '+esc(u.by||"HR")+' until '+esc(until)
+    + ' — reason: '+esc(u.why||"")+'. Press <b>Save</b> or <b>Lock table</b> when done.</div>';
+}
+function dailyLockInputs(v, d){
+  if(!dmTableLocked(d)) return;
+  $$("#view [data-dms],#view [data-dmin],#view [data-dmout],#view [data-dmr],#view [data-dmrk],#view [data-dmexpick],#view [data-dmday],#view [data-dmhol],#view [data-dmsite],#view [data-dmot]")
+    .forEach(el=>{ el.disabled=true; });
+  $$("#view [data-drag]").forEach(el=>{ el.setAttribute("draggable","false"); });
+  ["#dm-allpresent","#dm-allrest","#dm-allpending","#dm-paste"].forEach(sel=>{
+    const b=$(sel,v); if(b){ b.disabled=true; b.title="Unlock the table first"; }
+  });
+}
+let DM_UNLOCK_T=null;
+async function dailyUnlock(d){
+  const r=await askText("Unlock "+longDate(d)+" for typing here", [
+    {k:"why", label:"Reason", placeholder:"e.g. encoding the site reports for the whole day",
+      hint:"Kept on this day's history with your name. The table locks again after Save, Lock table, or "+DM_UNLOCK_MIN+" minutes."}
+  ], {yes:"Unlock", note:"Times from the phone clock stay locked even then — each has its own Edit with a reason."});
+  if(!r || !r.why) return;
+  if(r.why.trim().length<3){ toast("Give the reason for unlocking.","err"); return; }
+  try{ await dailySave(dailyCollect(), "table unlocked on the computer — reason: "+r.why.trim()); }
+  catch(e){ toast(e.message,"err"); return; }
+  S.ui.dmUnlock={date:d, until:Date.now()+DM_UNLOCK_MIN*60000, why:r.why.trim(), by:whoEdits()};
+  if(DM_UNLOCK_T) clearTimeout(DM_UNLOCK_T);
+  DM_UNLOCK_T=setTimeout(async()=>{ DM_UNLOCK_T=null; if(S.ui.dmUnlock && Date.now()>=S.ui.dmUnlock.until){
+    try{ if(S.ui.view==="daily") await enqueueDailySave(""); }catch(e){}
+    S.ui.dmUnlock=null; if(S.ui.view==="daily") render(); toast("Daily Manpower is view-only again ("+DM_UNLOCK_MIN+" minutes).");
+  } }, DM_UNLOCK_MIN*60000+1000);
+  render();
+}
+async function dailyRelock(){
+  let ok=true;
+  try{ ok=await enqueueDailySave(""); }catch(e){ ok=false; }
+  if(ok===false) return;
+  S.ui.dmUnlock=null;
+  if(DM_UNLOCK_T){ clearTimeout(DM_UNLOCK_T); DM_UNLOCK_T=null; }
+  render();
+}
+/* The shared copy of one day, merged into this screen. A row the phone
+   editor changed after this copy (row.pv higher) is taken as it is. */
+async function dailyRefresh(d){
+  if(!S.db) return false;
+  const id=dailyId(d);
+  try{
+    const snap=await S.db.doc("daily/"+id).get();
+    const data=snap && (typeof snap.data==="function" ? snap.data() : snap.data);
+    if(!data || typeof data!=="object") return false;
+    const local=S.daily[id];
+    const incoming=Object.assign({id:id}, data);
+    const before=local ? JSON.stringify(local.rows||{}) : "";
+    const merged=local && typeof mergeIncomingDoc==="function" ? mergeIncomingDoc("daily", incoming, local) : incoming;
+    Object.keys(incoming.rows||{}).forEach(k=>{
+      const inc=incoming.rows[k], loc=local && local.rows && local.rows[k];
+      if(inc && (Number(inc.pv)||0) > (Number(loc&&loc.pv)||0)) merged.rows[k]=clone(inc);
+    });
+    S.daily[id]=merged;
+    lsSaveSoon();
+    return JSON.stringify(merged.rows||{})!==before;
+  }catch(e){ return false; }
+}
+let DM_PHONE_POLL=null;
+async function dailyPhoneLink(d){
+  if(typeof hrQr==="undefined" || !hrQr){ toast("Reload the portal — the QR maker did not load.","err"); return; }
+  let rec;
+  try{ rec=await dailySave(dailyCollect()); }catch(e){ toast(e.message,"err"); return; }
+  rec=dailyGet(d)||rec;
+  const roster=dailyPeople(rec)
+    .filter(e=>rec.rows && rec.rows[e.id])
+    .map(e=>({id:e.id, name:flipName(e.name), no:String(e.empNo||""), site:String(dailySiteOf(rec,e)||"")}));
+  const vocab={ statuses:DAY_STATUS.slice(), needReason:DAY_STATUS.filter(statusNeedsReason),
+    reasons:REASON_CATALOG.map(r=>({k:r.k, n:r.n, excused:!!r.excused, for:r.for||null, other:!!r.other})) };
+  let j;
+  try{
+    const res=await fetch("/.netlify/functions/dm-edit",{method:"POST",credentials:"same-origin",
+      headers:{"content-type":"application/json"},
+      body:JSON.stringify({action:"issue", date:d, vocab:vocab, roster:roster, by:whoEdits()})});
+    j=await res.json().catch(()=>({}));
+    if(!res.ok) throw new Error(j.error||"Could not make the phone link.");
+  }catch(e){ toast(e.message,"err"); return; }
+  const until=new Date(j.expiresAt).toLocaleTimeString("en-PH",{hour:"numeric",minute:"2-digit"});
+  openModal({ title:"Edit "+longDate(d)+" on your phone",
+    body:'<div class="stack" style="align-items:center;text-align:center">'
+      + '<div style="background:#fff;padding:8px;border-radius:8px">'+hrQr.svg(j.url,{px:260, border:3, title:"Daily Manpower phone editor"})+'</div>'
+      + '<div class="note" style="text-align:left">Scan with your phone camera. Pick a person, make the change, say why, Save. '
+      + 'The link works until <b>'+esc(until)+'</b>, only for '+esc(longDate(d))+', and every change is filed under <b>'+esc(j.by||whoEdits())+'</b>.</div>'
+      + '<div class="lbl" id="dmq-live" style="text-transform:none;letter-spacing:0">Changes from the phone show on this screen as they are saved.</div>'
+      + '<details style="width:100%;text-align:left"><summary class="lbl">Link (if the camera will not scan)</summary>'
+      + '<input readonly value="'+esc(j.url)+'" style="width:100%;font-size:12px" onclick="this.select()"></details></div>',
+    foot:'<button class="btn" id="dmq-close" title="Stop this link now">Done — close the link</button>' });
+  const stop=()=>{ if(DM_PHONE_POLL){ clearInterval(DM_PHONE_POLL); DM_PHONE_POLL=null; } };
+  stop();
+  const exp=Date.parse(j.expiresAt);
+  DM_PHONE_POLL=setInterval(async()=>{
+    if(!document.getElementById("dmq-live") || Date.now()>exp){ stop(); await dailyRefresh(d); if(S.ui.view==="daily") render(); return; }
+    if(await dailyRefresh(d)){
+      const t=new Date().toLocaleTimeString("en-PH",{hour:"numeric",minute:"2-digit"});
+      if(S.ui.view==="daily") render();
+      const el=document.getElementById("dmq-live"); if(el) el.textContent="Updated from the phone at "+t+".";
+    }
+  }, 8000);
+  const dc=$("#dmq-close"); if(dc) dc.onclick=async()=>{
+    stop();
+    try{ await fetch("/.netlify/functions/dm-edit",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({action:"close", date:d})}); }catch(e){}
+    await dailyRefresh(d);
+    closeModal(); render();
+    toast("Phone link closed.","ok");
+  };
+}
+async function dailyClockEdit(id, f){
+  if(typeof hrDmLock==="undefined" || !hrDmLock){ toast("Reload the portal — the phone-time lock did not load.","err"); return false; }
+  const rec=dailyCollect();
+  const row=(rec.rows||{})[id]||{};
+  const emp=S.employees[id];
+  const who=emp?flipName(emp.name):"this person";
+  const label=f==="in"?"Time in":"Time out";
+  const last=hrDmLock.lastEdit(row, f);
+  const r=await askText(label+" for "+who, [
+    {k:"t", label:"New "+label.toLowerCase(), value:row[f]||"", placeholder:f==="in"?"8:00 AM":"5:00 PM",
+      hint:"Now "+(row[f]||"blank")+(last?" (phone time was "+(last.from||"blank")+")":" — from the phone clock")+". Type like 8:00 AM or 5:00 PM."},
+    {k:"why", label:"Reason for the change", value:"", placeholder:"e.g. clocked in late because the link was new",
+      hint:"Required. It stays on this day's history with your name."}
+  ], {yes:"Save the change", note:"This time came from the Phone Time Clock, so it is locked. Changing it needs a reason."});
+  if(!r) return false;
+  const res=hrDmLock.applyEdit(row, f, r.t, r.why, whoEdits(), nowStamp());
+  if(!res.ok){ toast(res.error,"err"); return false; }
+  rec.rows[id]=res.row;
+  await dailySave(rec, label.toLowerCase()+" from the phone clock changed for "+who+": "+(res.from||"blank")+" → "+res.to+" — reason: "+String(r.why||"").trim());
+  toast(who+": "+label.toLowerCase()+" is now "+res.to+" (reason saved)","ok");
+  render();
+  return true;
 }
 
 const DAILY_FIELD = {s:"status", r:"reason", site:"area", in:"time in", out:"time out",
@@ -27184,6 +28157,7 @@ const DOC_ACTIONS = {
     pickSigned(coll, el.dataset.signedid);
   },
   "data-tropen": el=>{ const [id,pg]=el.dataset.tropen.split("|"); trainingSheet(id,pg); },
+  "data-trprint": el=>{ const [id,pg]=el.dataset.trprint.split("|"); printTrainingRecord(id,pg); },
   "data-trdone": el=>{ const [id,pg,w]=el.dataset.trdone.split("|"); recordWeek(id,pg,+w); },
   "data-trundo": async el=>{
     const [id,pg,w]=el.dataset.trundo.split("|");
@@ -27248,6 +28222,8 @@ const DOC_ACTIONS = {
     $("#hp-print").onclick=()=>printDoc((emp.empNo||"")+"-RECRUITMENT", pack.body);
     $("#hp-html").onclick=()=>saveFile((emp.empNo||"rec")+"-recruitment.html", pack.html);
   },
+  "data-cf-remove": el=>removeContractUpload(el.dataset.cfRemove),
+  "data-cf-page": el=>{ S.ui.cmode="files"; S.ui.cfEmp=el.dataset.cfPage||""; go("contracts"); },
   "data-ct-add":  el=>contractEditor(el.dataset.ctAdd,null),
   "data-ct-edit": el=>{ const [id,i]=el.dataset.ctEdit.split("|"); contractEditor(id,+i); },
   "data-ct-del":  el=>{ const [id,i]=el.dataset.ctDel.split("|"); contractEditor(id,+i); },
@@ -27375,7 +28351,10 @@ function wire(){
     const ui=S.ui||{};
     const week=weekStart(ui.otFrom||TODAY);
     const report=otTrack({from:ui.otFrom||week, to:ui.otTo||addDays(week,6), site:ui.otSite||"", empId:ui.otEmp||"", mode:ui.otMode||"week"});
-    let body='<h1 style="font-size:16px">Overtime tracking</h1><p>'+esc((report.from||"")+" to "+(report.to||""))
+    /* A report, not a controlled form: letterhead with the ISO badge and the
+       certificate line, no form number. */
+    let body=pfHead()+pfTitle("OVERTIME TRACKING", (report.from||"")+" to "+(report.to||""))
+      +'<p>'+esc((report.from||"")+" to "+(report.to||""))
       +' · '+report.requests+' OT request'+(report.requests===1?"":"s")+'</p>';
     (report.buckets||[]).forEach(b=>{
       body+='<h2 style="font-size:13px">'+esc(b.label)+'</h2><p>Approved '+esc(num(b.approvedHours,1))
@@ -27391,6 +28370,7 @@ function wire(){
       body+='</table>';
       body+=otBySitePrint(b, otBySiteDates(b, report));
     });
+    body+=pfControlLine();
     openModal({ title:"Overtime tracking", wide:true, body:pfWrap(body,{land:true}),
       foot:'<button class="btn" id="otp-back">Back</button><button class="btn pri" id="otp-print">Print</button>'});
     $("#otp-back").onclick=closeModal;
@@ -27418,7 +28398,7 @@ function wire(){
     let caps=null; try{ caps=await sample.limits(); }catch(e){}
     if(caps && !caps.tools){
       toast("This view cannot run the lookups the assistant needs.","err"); return; }
-    const tools=askTools().slice(0, (caps&&caps.tools&&caps.tools.maxCount) || 8);
+    const tools=askTools().slice(0, (caps&&caps.tools&&caps.tools.maxCount) || 12);
     const api=window.hrAskAttach;
     const content=api&&api.userContent?api.userContent(q,files):q;
     const display=api&&api.historyText?api.historyText(q,files):q;
@@ -27428,10 +28408,16 @@ function wire(){
     /* an empty assistant turn so the answer has somewhere to stream into */
     turns.push({role:"assistant", content:"", pending:true, phase:"looking"});
     S.ui.askFiles=[];
+    const ctl=new AbortController(); ASK_BUSY=ctl;
+    let askClosed=false;
+    const used=[];
+    let answer="";
+    let askFailed=false;
+    try{
     render();
 
-    const ctl=new AbortController(); ASK_BUSY=ctl;
     const sb=$("#ask-stop",v); if(sb) sb.disabled=false;
+    const askGoNow=$("#ask-go",v); if(askGoNow) askGoNow.disabled=true;
     askSay("Looking up the records\u2026");
 
     const bubble=()=>{
@@ -27439,47 +28425,45 @@ function wire(){
       const last=cards[cards.length-1];
       return last ? last.querySelector("div[style*=pre-wrap]") : null;
     };
-    const used=[];
     const watched=tools.map(t=>Object.assign({}, t, {
       execute:(input,ctx)=>{
         used.push(t.name);
-        askSay("Looking up: "+t.name.replace(/_/g," "));
+        const who=askLookupWho(t.name, input);
+        askSay("Looking up: "+t.name.replace(/_/g," ")+(who?" \u2014 "+who:""));
         return t.execute(input,ctx);
       }}));
 
-    let answer="";
-    try{
       const payload=[{role:"user",content:ASK_RULES}]
         .concat(turns.filter(t=>!t.pending).map((t,i,arr)=>{
           if(i===arr.length-1) return {role:t.role, content:content};
           return {role:t.role, content:t.content};
         }));
-      const r=await sample(payload, {
+      const r=await askBound(sample(payload, {
         tools:watched, signal:ctl.signal, cache:false,
+        timeoutMs:ASK_ROUND_MS,
         onText:({text})=>{
+          if(askClosed || (ctl.signal && ctl.signal.aborted)) return;
           answer=text; askSay("Answering\u2026");
           const last=askTurns()[askTurns().length-1];
           if(last&&last.pending) last.phase="answering";
           const b=bubble(); if(b) b.textContent=text;
         }
-      });
+      }), ASK_TOTAL_MS, ctl);
       answer=r.text||answer;
       if(r.truncated) answer+="\n\n(Cut short \u2014 ask for less at a time.)";
     }catch(err){
-      const code=err&&err.code;
-      answer = (err&&err.text) || "";
-      const why = code==="not_granted" ? "Asking was declined for this view."
-        : code==="cancelled" ? "Stopped."
-        : code==="rate_limited" ? "Too many questions at once \u2014 try again in a moment."
-        : code==="prompt_too_large" ? "That conversation is too long. Press Start again."
-        : "The lookup did not finish.";
-      answer = answer ? answer+"\n\n("+why+")" : why;
+      askFailed=true;
+      const why = askFailWhy(err);
+      const prior = (err&&err.text) || "";
+      answer = prior && prior!==why ? prior+"\n\n"+why : why;
     }finally{
+      askClosed=true;
       ASK_BUSY=null;
       const t2=askTurns();
       const last=t2[t2.length-1];
       if(last && last.pending){ last.content=answer||"No answer came back."; delete last.pending;
         delete last.phase;
+        if(askFailed) last.failed=true;
         last.used = used.length ? Array.from(new Set(used)).join(" \u00b7 ") : ""; }
       /* keep the thread inside the prompt budget */
       while(t2.length>12) t2.splice(0,2);
@@ -27975,6 +28959,16 @@ function wire(){
   const te=$("#tr-enroll"); if(te) te.onclick=()=>enrolEditor("");
   const cpd=$("#cp-days"); if(cpd) cpd.onclick=compEditor;
   on("[data-cmode]","click",e=>{ S.ui.cmode=e.currentTarget.dataset.cmode; render(); });
+  const cfForm=$("#cf-upload", v);
+  if(cfForm) cfForm.addEventListener("submit", function(ev){ ev.preventDefault(); submitContractUpload(); });
+  const cfShow=$("#cf-show", v);
+  if(cfShow) cfShow.onclick=function(){
+    const box=$("#cf-emp");
+    S.ui.cfEmp=(box&&box.value)||"";
+    render();
+  };
+  const cfAll=$("#cf-all", v);
+  if(cfAll) cfAll.onclick=function(){ S.ui.cfEmp=""; render(); };
   on("[data-rmode]","click",e=>{ S.ui.rmode=e.currentTarget.dataset.rmode; render(); });
   on("[data-omode]","click",e=>{ S.ui.omode=e.currentTarget.dataset.omode; render(); });
   on("[data-ntef]","click",e=>{ S.ui.nteFilter=e.currentTarget.dataset.ntef; render(); });
@@ -28069,6 +29063,13 @@ function wire(){
   on("[data-dmshift]","click",e=>{
     openDailyDate(addDays(dailySheetDate(), +e.currentTarget.dataset.dmshift));
   });
+  if($("#dm-date",v)){
+    const dmDay=S.ui.dailyDate||TODAY;
+    dailyLockInputs(v, dmDay);
+    const dph=$("#dm-phone",v); if(dph) dph.onclick=()=>dailyPhoneLink(dmDay);
+    const dul=$("#dm-unlock",v); if(dul) dul.onclick=()=>dailyUnlock(dmDay);
+    const drl=$("#dm-relock",v); if(drl) drl.onclick=()=>dailyRelock();
+  }
   const dap=$("#dm-allpresent",v); if(dap) dap.onclick=()=>{
     $$("[data-dms]").forEach(sel=>{ sel.value="Present"; });
     $$("[data-dmr]").forEach(i=>{ i.value=""; });
@@ -28096,6 +29097,8 @@ function wire(){
     if(!els.length) return;
     els.forEach(el=>{ el.value=String(code); });
     const rec=dailyCollect();
+    /* 2026-12-09f: on a view-only day the boxes are not read, so set it on the rows */
+    els.forEach(el=>{ const id=el.dataset.dmhol; if(rec.rows && rec.rows[id]) rec.rows[id].hol=code; });
     await dailySave(rec, code ? "holiday premium "+holLabel(code)+" for everyone eligible" : "holiday premium cleared for the day");
     toast(code ? holLabel(code)+" given to all "+els.length+" — change anyone who should not have it"
                : "Premium cleared for all "+els.length, "ok");
@@ -28118,6 +29121,7 @@ function wire(){
   on("[data-dmexpick]","change",e=>syncReasonRow(e.currentTarget.dataset.dmexpick));
   on("[data-dmin]","input",e=>syncReasonRow(e.currentTarget.dataset.dmin));
   on("[data-dmout]","input",e=>syncReasonRow(e.currentTarget.dataset.dmout));
+  on("[data-dmclk]","click",e=>{ const [id,f]=String(e.currentTarget.dataset.dmclk||"").split("|"); if(id && (f==="in"||f==="out")) dailyClockEdit(id,f); });
   on("[data-dm-ot-restore]","click", ()=>{ restoreDailyOtFromHistory(); });
   on("[data-dmday]","input", queueDailyAutosave);
   const dhs=$("#dm-hrsig",v); if(dhs) dhs.onclick=pickHrSig;
@@ -28133,6 +29137,8 @@ function wire(){
     try{ ok=await enqueueDailySave(""); }
     finally{ dms.disabled=false; }
     if(!ok) return;
+    /* 2026-12-09f: Save puts an unlocked table back to view-only */
+    if(S.ui.dmUnlock){ S.ui.dmUnlock=null; if(DM_UNLOCK_T){ clearTimeout(DM_UNLOCK_T); DM_UNLOCK_T=null; } setTimeout(render, 0); }
     if(bad.length){
       bad.forEach(b=>syncReasonRow(b.id));
       toast(bad[0].text+(bad.length>1?" — and "+(bad.length-1)+" more":"")+" — the day was saved anyway. Add the time before you print.","err");
@@ -28471,8 +29477,9 @@ function wire(){
   };
   const nr=$("#new-res",v); if(nr) nr.onclick=()=>resEditor(null);
 
-  on("[data-gen-contract]","click",e=>{ S.ui.cmode="gen"; S.ui.genEmp=e.currentTarget.dataset.genContract; go("contracts"); });
-  const ge=$("#gen-emp",v); if(ge) ge.onchange=()=>{ S.ui.genEmp=ge.value; render(); };
+  on("[data-gen-contract]","click",e=>{ S.ui.cmode="gen"; S.ui.genEmp=e.currentTarget.dataset.genContract; S.ui.genTpl=""; go("contracts"); });
+  const ge=$("#gen-emp",v); if(ge) ge.onchange=()=>{ S.ui.genEmp=ge.value; S.ui.genTpl=""; render(); };
+  const gt=$("#gen-tpl",v); if(gt) gt.onchange=()=>{ S.ui.genTpl=gt.value; };
   const gg=$("#gen-go",v); if(gg) gg.onclick=()=>{
     const emp=S.employees[$("#gen-emp",v).value]; if(!emp) return;
     const tplId=$("#gen-tpl",v).value, tpl=S.templates[tplId];
@@ -28750,6 +29757,26 @@ function wire(){
   on("[data-proj-loc]","change",async e=>{
     const pj=S.projects[e.target.dataset.projLoc]; if(!pj) return;
     const c=clone(pj); c.location=e.target.value.trim(); await put("projects",c.id,c); });
+  /* Phone Time Clock (2026-12-08e): the site's map pin and radius. A punch
+     farther than the radius is flagged for HR, never refused. */
+  on("[data-proj-pin]","change",async e=>{
+    const pj=S.projects[e.target.dataset.projPin]; if(!pj) return;
+    const tc=window.hrTimeClock;
+    const raw=e.target.value.trim();
+    const c=clone(pj);
+    if(!raw){ delete c.lat; delete c.lng; await put("projects",c.id,c); toast("Map pin cleared for "+pj.name,"ok"); render(); return; }
+    const pin=tc && typeof tc.parsePin==="function" ? tc.parsePin(raw) : null;
+    if(!pin){ toast(tc && tc.pinError ? tc.pinError(raw) : "Paste the two numbers of the pin, like 10.2951, 123.8912.","err"); return; }
+    c.lat=pin.lat; c.lng=pin.lng; await put("projects",c.id,c);
+    toast(pj.name+" pinned at "+pin.lat+", "+pin.lng,"ok"); render(); });
+  on("[data-proj-radius]","change",async e=>{
+    const pj=S.projects[e.target.dataset.projRadius]; if(!pj) return;
+    const n=Math.round(Number(e.target.value));
+    const c=clone(pj);
+    if(!e.target.value.trim()) delete c.radius;
+    else if(Number.isFinite(n) && n>=30 && n<=5000) c.radius=n;
+    else { toast("Radius is in metres, between 30 and 5000.","err"); return; }
+    await put("projects",c.id,c); render(); });
   on("[data-ommerge]","click",async e=>{
     const from=e.currentTarget.dataset.ommerge;
     const sel=document.querySelector('[data-omsel="'+from.replace(/"/g,'\\"')+'"]');

@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#1f2a3c">
+<title>Your document — CORCONDEV HR</title>
+<link rel="icon" href="/favicon.svg">
+<style>
+  :root{--ink:#1d2430;--muted:#5d6675;--line:#d6dbe3;--ground:#eef1f5;--brand:#1f2a3c;--ok:#1d6b3a;--err:#9c3131;--pen:#13245f}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--ground);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
+  header{background:var(--brand);color:#f4f1ea;padding:calc(10px + env(safe-area-inset-top,0px)) 16px 10px;font-weight:700;letter-spacing:.02em}
+  header small{display:block;font-weight:500;opacity:.8;font-size:12px;letter-spacing:0}
+  main{max-width:880px;margin:0 auto;padding:14px 12px calc(28px + env(safe-area-inset-bottom,0px))}
+  h1{font-size:20px;margin:4px 0 2px}
+  .meta{color:var(--muted);margin:0 0 12px;font-size:14px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px;margin:12px 0}
+  .sheet-wrap{background:#fff;border:1px solid var(--line);border-radius:6px;overflow:hidden;position:relative}
+  .sheet-wrap iframe{border:0;display:block;transform-origin:0 0;background:#fff}
+  .hint{color:var(--muted);font-size:13px}
+  .ceb{display:block;color:var(--muted);font-size:12.5px;font-style:italic}
+  label{display:block;font-weight:600;margin:0 0 6px}
+  input[type=text]{width:100%;font:inherit;font-size:17px;padding:12px;border:1px solid #b9c1cc;border-radius:8px}
+  .pad{position:relative;border:2px dashed #9aa6b6;border-radius:10px;background:#fbfcfe;touch-action:none;height:220px}
+  .pad canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+  .pad .base{position:absolute;left:18px;right:18px;bottom:46px;border-bottom:1.5px solid #c3cad6;pointer-events:none}
+  .pad .x{position:absolute;left:18px;bottom:50px;color:#9aa6b6;font-size:22px;pointer-events:none}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .agree{display:flex;gap:10px;align-items:flex-start;font-weight:500}
+  .agree input{width:24px;height:24px;margin:2px 0 0;flex:0 0 auto}
+  button{font:inherit;font-weight:650;border-radius:10px;padding:12px 18px;min-height:48px;cursor:pointer;border:1px solid #b9c1cc;background:#fff;color:var(--ink)}
+  button.pri{background:var(--brand);border-color:var(--brand);color:#fff;font-size:17px;width:100%}
+  button:disabled{opacity:.55;cursor:default}
+  .msg{padding:12px 14px;border-radius:10px;margin:12px 0;font-weight:500}
+  .msg.err{background:#fbecec;color:var(--err);border:1px solid #efc7c7}
+  .msg.ok{background:#e9f5ee;color:var(--ok);border:1px solid #bfe0cb}
+  .done-sig{max-height:90px;max-width:100%;display:block;margin:8px 0}
+  .muted{color:var(--muted)}
+  @media print{header,.card,.msg,.no-print{display:none!important}main{padding:0}.sheet-wrap{border:0}}
+</style>
+</head>
+<body>
+<header>CORCONDEV HR<small>Corro Const. Development and Trade Corporation</small></header>
+<main id="app"><p class="muted">Opening your document…</p></main>
+<script>
+(function () {
+  "use strict";
+
+  /* The empty mark the portal puts on the employee's line; it becomes the
+     signature here once it is signed. Same constant as hr-doc-sign.js. */
+  var MARK = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+  var app = document.getElementById("app");
+  var params = new URLSearchParams(String(location.hash || "").replace(/^#/, ""));
+  var token = params.get("t") || "";
+  var inPerson = params.get("p") === "1";
+  var docInfo = null;
+  var frame = null;
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function manila(iso) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return String(iso || "");
+    try {
+      return d.toLocaleString("en-PH", { timeZone: "Asia/Manila", year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
+    } catch (e) {
+      return d.toString();
+    }
+  }
+
+  function call(body) {
+    return fetch("/.netlify/functions/doc-sign", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify(body),
+      credentials: "omit",
+      cache: "no-store",
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (j) {
+        if (!res.ok) {
+          var e = new Error(j.error || "Something went wrong (" + res.status + ").");
+          e.code = j.code;
+          throw e;
+        }
+        return j;
+      });
+    });
+  }
+
+  function fail(message) {
+    app.innerHTML = '<div class="msg err">' + esc(message) + '</div>'
+      + '<p class="muted">If you need help, message CORCONDEV HR.</p>';
+  }
+
+  function sheetDoc(html, css) {
+    return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' + css + '</style>'
+      + '<style>html,body{margin:0;background:#fff}body{padding:14px}'
+      + '.pf{width:186mm;max-width:none;margin:0;box-shadow:none;background:#fff}'
+      + '@page{size:A4 portrait;margin:12mm 12mm 10mm}@media print{body{padding:0}.pf{width:auto}}</style>'
+      + '</head><body><div class="pf">' + html + '</div></body></html>';
+  }
+
+  function fitFrame() {
+    if (!frame) return;
+    var d = frame.contentDocument;
+    if (!d || !d.documentElement) return;
+    var natural = Math.max(d.documentElement.scrollWidth, 700);
+    var tall = d.documentElement.scrollHeight;
+    var wrap = frame.parentNode;
+    var k = Math.min(1, wrap.clientWidth / natural);
+    frame.style.width = natural + "px";
+    frame.style.height = tall + "px";
+    frame.style.transform = "scale(" + k + ")";
+    wrap.style.height = Math.ceil(tall * k) + "px";
+  }
+
+  function putSignature(src) {
+    var d = frame && frame.contentDocument;
+    if (!d) return 0;
+    var n = 0;
+    Array.prototype.forEach.call(d.images, function (img) {
+      if (img.getAttribute("src") === MARK) {
+        img.setAttribute("src", src || MARK);
+        img.style.maxHeight = "48px";
+        n += 1;
+      }
+    });
+    setTimeout(fitFrame, 50);
+    return n;
+  }
+
+  function renderSheet(view) {
+    var wrap = document.createElement("div");
+    wrap.className = "sheet-wrap";
+    frame = document.createElement("iframe");
+    frame.title = view.title || "Document";
+    /* no scripts inside the form; same-origin only so this page can size it and print it */
+    frame.setAttribute("sandbox", "allow-same-origin allow-modals");
+    frame.setAttribute("srcdoc", sheetDoc(view.html, view.css));
+    frame.addEventListener("load", function () {
+      fitFrame();
+      if (view.status === "Signed" && view.signature) putSignature(view.signature);
+      setTimeout(fitFrame, 400);
+    });
+    wrap.appendChild(frame);
+    return wrap;
+  }
+
+  /* ---- signature pad: finger, Apple Pencil or mouse ---- */
+  function makePad(box) {
+    var canvas = box.querySelector("canvas");
+    var ctx = canvas.getContext("2d");
+    var dpr = Math.max(1, window.devicePixelRatio || 1);
+    var drawing = false, last = null, length = 0, bounds = null, strokes = [];
+
+    function size() {
+      var r = canvas.getBoundingClientRect();
+      var old = canvas.width ? canvas.toDataURL() : null;
+      canvas.width = Math.round(r.width * dpr);
+      canvas.height = Math.round(r.height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue("--pen").trim() || "#13245f";
+      redraw();
+      return old;
+    }
+    function redraw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      strokes.forEach(function (s) {
+        for (var i = 1; i < s.length; i++) seg(s[i - 1], s[i]);
+      });
+    }
+    function seg(a, b) {
+      ctx.lineWidth = 1.4 + 2.2 * (b.p || 0.5);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+    function at(ev) {
+      var r = canvas.getBoundingClientRect();
+      var p = ev.pressure && ev.pointerType === "pen" ? ev.pressure : 0.5;
+      return { x: ev.clientX - r.left, y: ev.clientY - r.top, p: p };
+    }
+    function grow(pt) {
+      if (!bounds) bounds = { x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y };
+      bounds.x0 = Math.min(bounds.x0, pt.x); bounds.y0 = Math.min(bounds.y0, pt.y);
+      bounds.x1 = Math.max(bounds.x1, pt.x); bounds.y1 = Math.max(bounds.y1, pt.y);
+    }
+    canvas.addEventListener("pointerdown", function (ev) {
+      ev.preventDefault();
+      try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
+      drawing = true;
+      last = at(ev);
+      strokes.push([last]);
+      grow(last);
+      seg(last, { x: last.x + 0.1, y: last.y + 0.1, p: last.p });
+      box.dispatchEvent(new Event("change"));
+    });
+    canvas.addEventListener("pointermove", function (ev) {
+      if (!drawing) return;
+      ev.preventDefault();
+      var list = ev.getCoalescedEvents ? ev.getCoalescedEvents() : [ev];
+      list.forEach(function (e) {
+        var pt = at(e);
+        seg(last, pt);
+        length += Math.hypot(pt.x - last.x, pt.y - last.y);
+        strokes[strokes.length - 1].push(pt);
+        grow(pt);
+        last = pt;
+      });
+    });
+    function end() {
+      if (!drawing) return;
+      drawing = false;
+      box.dispatchEvent(new Event("change"));
+    }
+    canvas.addEventListener("pointerup", end);
+    canvas.addEventListener("pointercancel", end);
+    canvas.addEventListener("pointerleave", end);
+    window.addEventListener("resize", function () { if (!drawing) size(); });
+    size();
+
+    return {
+      empty: function () { return length < 40; },
+      clear: function () { strokes = []; length = 0; bounds = null; redraw(); box.dispatchEvent(new Event("change")); },
+      /* crop to the ink, at most 600px wide, transparent background */
+      png: function () {
+        if (!bounds) return "";
+        var pad = 8;
+        var x0 = Math.max(0, bounds.x0 - pad), y0 = Math.max(0, bounds.y0 - pad);
+        var w = Math.min(canvas.width / dpr - x0, bounds.x1 - bounds.x0 + 2 * pad);
+        var h = Math.min(canvas.height / dpr - y0, bounds.y1 - bounds.y0 + 2 * pad);
+        var k = Math.min(2, 600 / w);
+        var out = document.createElement("canvas");
+        out.width = Math.max(1, Math.round(w * k));
+        out.height = Math.max(1, Math.round(h * k));
+        out.getContext("2d").drawImage(canvas, x0 * dpr, y0 * dpr, w * dpr, h * dpr, 0, 0, out.width, out.height);
+        return out.toDataURL("image/png");
+      },
+    };
+  }
+
+  function showDone(view, signedAt, name, signature, via) {
+    var card = document.getElementById("sign-card");
+    var html = '<div class="msg ok">' + (view.needsSignature ? "Signed" : "Received") + " by <b>" + esc(name) + "</b> on "
+      + esc(manila(signedAt)) + (via === "in person" ? " (in person, at the office)" : "") + ".</div>";
+    if (signature) html += '<img class="done-sig" src="' + esc(signature) + '" alt="Your signature">';
+    html += '<p>HR has your ' + (view.needsSignature ? "signed " : "") + 'copy. ' + (inPerson ? "Please hand the iPad back to HR." : "You can close this page.") + "</p>"
+      + '<p class="ceb">Naa na sa HR ang imong kopya.</p>'
+      + '<div class="row no-print"><button type="button" id="save-copy">Save or print a copy</button></div>';
+    if (card) card.innerHTML = html;
+    var b = document.getElementById("save-copy");
+    if (b) b.onclick = function () {
+      try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch (e) { window.print(); }
+    };
+  }
+
+  function renderForm(view) {
+    var card = document.createElement("section");
+    card.className = "card";
+    card.id = "sign-card";
+    var sign = !!view.needsSignature;
+    card.innerHTML =
+      (sign
+        ? '<label>Sign here with your finger or Apple Pencil<span class="ceb">Pirmahi diri gamit ang imong tudlo o Apple Pencil</span></label>'
+          + '<div class="pad" id="pad"><span class="x">×</span><span class="base"></span><canvas aria-label="Signature box"></canvas></div>'
+          + '<div class="row" style="justify-content:space-between;margin:6px 0 14px"><span class="hint">Your signature goes on your line of the form above.</span>'
+          + '<button type="button" id="clear">Clear</button></div>'
+        : "")
+      + '<label for="nm">Your full name<span class="ceb">I-type ang imong tibuok ngalan</span></label>'
+      + '<input type="text" id="nm" autocomplete="name" autocapitalize="words" placeholder="' + esc(view.empName || "Full name") + '">'
+      + '<div style="height:14px"></div>'
+      + '<label class="agree"><input type="checkbox" id="ok"><span>'
+      + (sign
+          ? "I have read this document and I sign it of my own free will."
+            + '<span class="ceb">Nabasa nako kini nga dokumento ug gipirmahan nako kini sa akong kaugalingong kabubut-on.</span>'
+          : "I received this document." + '<span class="ceb">Nadawat nako kini nga dokumento.</span>')
+      + "</span></label>"
+      + '<div id="form-msg"></div>'
+      + '<div style="height:10px"></div>'
+      + '<button type="button" class="pri" id="go" disabled>' + (sign ? "Sign and send to HR" : "I received this") + "</button>";
+    app.appendChild(card);
+
+    var pad = sign ? makePad(card.querySelector("#pad")) : null;
+    var nm = card.querySelector("#nm");
+    var ok = card.querySelector("#ok");
+    var go = card.querySelector("#go");
+    var msg = card.querySelector("#form-msg");
+    function ready() {
+      go.disabled = !(ok.checked && nm.value.trim().length >= 3 && (!pad || !pad.empty()));
+    }
+    if (pad) {
+      card.querySelector("#pad").addEventListener("change", ready);
+      card.querySelector("#clear").onclick = function () { pad.clear(); putSignature(MARK); ready(); };
+    }
+    nm.addEventListener("input", ready);
+    ok.addEventListener("change", ready);
+    go.onclick = function () {
+      msg.innerHTML = "";
+      var signature = pad ? pad.png() : "";
+      go.disabled = true;
+      go.textContent = "Sending…";
+      call({ action: "sign", token: token, name: nm.value, signature: signature, agree: ok.checked === true, inPerson: inPerson })
+        .then(function (out) {
+          if (signature) putSignature(signature);
+          showDone(view, out.signedAt, out.signedName || nm.value, signature, out.via);
+        })
+        .catch(function (err) {
+          msg.innerHTML = '<div class="msg err">' + esc(err.message) + "</div>";
+          go.textContent = sign ? "Sign and send to HR" : "I received this";
+          ready();
+        });
+    };
+  }
+
+  function render(view) {
+    docInfo = view;
+    document.title = (view.title || "Document") + " — CORCONDEV HR";
+    app.innerHTML = "<h1>" + esc(view.title || "Your document") + "</h1>"
+      + '<p class="meta">' + esc(view.no || "") + (view.empName ? " · for " + esc(view.empName) : "") + "</p>"
+      + (view.status === "Signed" ? "" : '<p class="hint">Read the whole document first. Scroll down to ' + (view.needsSignature ? "sign" : "confirm") + " at the end.</p>");
+    app.appendChild(renderSheet(view));
+    if (view.status === "Signed") {
+      var card = document.createElement("section");
+      card.className = "card";
+      card.id = "sign-card";
+      app.appendChild(card);
+      showDone(view, view.signedAt, view.signedName, view.signature, view.via);
+    } else {
+      renderForm(view);
+    }
+  }
+
+  window.addEventListener("resize", function () { setTimeout(fitFrame, 60); });
+
+  if (!token) {
+    fail("This link is incomplete. Open the whole link HR sent you.");
+    return;
+  }
+  call({ action: "view", token: token }).then(render).catch(function (err) { fail(err.message); });
+})();
+</script>
+</body>
+</html>

@@ -266,7 +266,7 @@ function workedWeek(ctx, rate) {
 
 describe("Days dialog earnings follow the payroll gross", () => {
   it("is build 2026-12-02a and leaves pay, snapshots, and the print gates alone", () => {
-    assert.match(html, /const BUILD = "2026-12-07a"/);
+    assert.match(html, /const BUILD = "2026-12-09j"/);
     assert.match(extractFunction(html, "payBreakPack"), /payBreakFreshLine\(empId\)/);
     assert.match(extractFunction(html, "payPersonDays"), /payNoRateHtml\(\)/);
     assert.match(extractFunction(html, "payPersonDays"), /payBreakPanels\(empId,\{dedOpen:true,earnOpen:false\}\)/);

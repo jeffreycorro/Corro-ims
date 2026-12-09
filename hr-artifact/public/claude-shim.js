@@ -158,7 +158,9 @@
         "right:max(8px,env(safe-area-inset-right,0px));z-index:2147483646;font-family:system-ui,sans-serif}" +
         "button{min-height:44px;min-width:44px;padding:8px 14px;border:1px solid #3a4a63;border-radius:8px;" +
         "background:#243044;color:#f4f1ea;font-size:14px;font-weight:650;cursor:pointer}" +
-        "button:disabled{opacity:0.6}";
+        "button:disabled{opacity:0.6}" +
+        /* it sits outside <body>, so the print layer does not hide it */
+        "@media print{:host{display:none!important}}";
       shadow.appendChild(style);
       var btn = document.createElement("button");
       btn.type = "button";
@@ -559,6 +561,40 @@
       var tools = options.tools || [];
       var round = 0;
 
+      function boundSignal(ms) {
+        var parent = options.signal;
+        var timeoutMs = Number(ms);
+        if (!(timeoutMs > 0)) {
+          return { signal: parent, clear: function () {}, timedOut: function () { return false; } };
+        }
+        var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+        if (!ctrl) {
+          return { signal: parent, clear: function () {}, timedOut: function () { return false; } };
+        }
+        var timedOut = false;
+        function onParentAbort() {
+          ctrl.abort();
+        }
+        if (parent) {
+          if (parent.aborted) ctrl.abort();
+          else if (parent.addEventListener) parent.addEventListener("abort", onParentAbort);
+        }
+        var timer = setTimeout(function () {
+          timedOut = true;
+          ctrl.abort();
+        }, timeoutMs);
+        return {
+          signal: ctrl.signal,
+          clear: function () {
+            clearTimeout(timer);
+            if (parent && parent.removeEventListener) parent.removeEventListener("abort", onParentAbort);
+          },
+          timedOut: function () {
+            return timedOut;
+          },
+        };
+      }
+
       function once(msgs) {
         if (options.signal && options.signal.aborted) {
           var cancelled = new Error("cancelled");
@@ -570,6 +606,7 @@
           loop.code = "tool_error";
           return Promise.reject(loop);
         }
+        var bound = boundSignal(options.timeoutMs);
         return gatedCall(
           "sample",
           {
@@ -578,8 +615,9 @@
             tools: toolDefs(tools),
             cache: options.cache,
           },
-          { signal: options.signal }
+          { signal: bound.signal }
         ).then(function (out) {
+          bound.clear();
           if (out && out.toolCalls && out.toolCalls.length) {
             var next = msgs.slice();
             next.push({
@@ -598,6 +636,14 @@
             } catch (e) {}
           }
           return { text: text, truncated: Boolean(out && out.truncated) };
+        }, function (err) {
+          bound.clear();
+          if (bound.timedOut() && !(options.signal && options.signal.aborted)) {
+            var timed = new Error("The lookup timed out.");
+            timed.code = "timeout";
+            throw timed;
+          }
+          throw err;
         });
       }
 
@@ -625,7 +671,7 @@
 
     sample.limits = function () {
       return Promise.resolve({
-        tools: { maxCount: 8 },
+        tools: { maxCount: 12 },
         modelTiers: ["default", "complex"],
         maxOutputTokens: 8192,
       });
@@ -1047,8 +1093,24 @@
     loadCompanion("/hr-onboarding-links.js", "data-hr-onboarding-links");
     loadCompanion("/hr-ask-leave.js", "data-hr-ask-leave");
     loadCompanion("/hr-ask-attach.js", "data-hr-ask-attach");
+    loadCompanion("/hr-ask-attendance.js", "data-hr-ask-attendance");
     loadCompanion("/hr-ca-numbers.js", "data-hr-ca-numbers");
     loadCompanion("/hr-discipline.js", "data-hr-discipline");
+    loadCompanion("/hr-contract-files.js", "data-hr-contract-files");
+    /* after hr-approver.js: COE, notices, memos and contracts wait for Jeffrey */
+    loadCompanion("/hr-doc-approval.js", "data-hr-doc-approval");
+    /* QR codes: the Phone Time Clock poster (and the iPad signing panel, with hr-doc-sign.js) */
+    loadCompanion("/hr-qr.js", "data-hr-qr");
+    /* Daily Manpower: times from the phone clock stay locked; changing one needs a reason (2026-12-09f) */
+    loadCompanion("/hr-dm-lock.js", "data-hr-dm-lock");
+    /* Phone Time Clock: HR reviews punches from /clock before they reach Daily Manpower */
+    loadCompanion("/hr-timeclock.js", "data-hr-timeclock");
+    /* Site Reports: morning and afternoon reports from /report; HR accepts into Daily Manpower */
+    loadCompanion("/hr-sitereport.js", "data-hr-sitereport");
+    /* 201 Photos: find each person's face in their own 201 scans; the register shows it */
+    loadCompanion("/hr-201-faces.js", "data-hr-201-faces");
+    /* after hr-doc-approval.js: send approved documents to employees to sign */
+    loadCompanion("/hr-doc-sign.js", "data-hr-doc-sign");
   }
 
   var apiObj = {

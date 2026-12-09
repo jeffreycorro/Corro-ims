@@ -786,6 +786,57 @@ function approveSpendVariance(liq, rawName, at, resolveApprover) {
   return { ok: true, name: who.name, at: when };
 }
 
+var LIQUIDATED_LINE_STATUS = {
+  closed: 1,
+  "variance pending": 1,
+  "not bought": 1,
+  "not-bought": 1,
+  cancelled: 1,
+  canceled: 1,
+  duplicate: 1,
+  liquidated: 1,
+  "liquidated – variance pending approval": 1,
+  "liquidated - variance pending approval": 1,
+};
+
+/**
+ * A ledger row that is the result of Liquidate, including a variance that is
+ * still waiting on Jeffrey or Carmel. A Requested hold is not one of these.
+ */
+function rowIsLiquidation(row) {
+  if (!row || typeof row !== "object") return false;
+  var vs = String(row.vstatus || row.status || "")
+    .trim()
+    .toLowerCase();
+  if (LIQUIDATED_LINE_STATUS[vs]) return true;
+  if (row.notBought) return true;
+  if (row.liq && typeof row.liq === "object") return true;
+  return false;
+}
+
+/**
+ * Append is how the first lines of a VRF land. A liquidation of a VRF that
+ * already has lines — Closed, variance pending, or still Open on the server —
+ * replaces those lines. A stale page that still chooses "seed" must not
+ * concatenate a second copy onto the stored ledger.
+ * An ordinary extra line (no liquidation stamp) still appends.
+ */
+function ledgerLiquidationWriteMode(existingRows, incomingRows, requestedMode) {
+  var mode = requestedMode === "append" ? "append" : "replace";
+  if (mode !== "append") return "replace";
+  var incoming = incomingRows || [];
+  var liquidating = false;
+  for (var i = 0; i < incoming.length; i++) {
+    if (rowIsLiquidation(incoming[i])) {
+      liquidating = true;
+      break;
+    }
+  }
+  if (!liquidating) return "append";
+  if (!(existingRows || []).length) return "append";
+  return "replace";
+}
+
 /** Pending ledger lines become Closed. Other rows are copied through. */
 function promoteVarianceRows(rows) {
   return (rows || []).map(function (row) {
@@ -824,6 +875,8 @@ var api = {
   spendVariancePrintLines: spendVariancePrintLines,
   approveSpendVariance: approveSpendVariance,
   promoteVarianceRows: promoteVarianceRows,
+  rowIsLiquidation: rowIsLiquidation,
+  ledgerLiquidationWriteMode: ledgerLiquidationWriteMode,
 };
 if (typeof module === "object" && module.exports) module.exports = api;
 if (typeof window !== "undefined") window.VrfLiquidation = api;

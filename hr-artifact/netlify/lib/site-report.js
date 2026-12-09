@@ -1,0 +1,765 @@
+"use strict";
+
+/**
+ * Morning and afternoon site reports (build 2026-12-08l; files 2026-12-09d;
+ * the date, the morning/afternoon match and HR's edits 2026-12-09g).
+ *
+ * Jeffrey, 9 Dec 2026 (09g): "you cant choose a date" → today or yesterday,
+ * a report for yesterday flagged as filed late; "when making morning report
+ * you should match it. and note if theres no match or the person in the
+ * morning report is not in the afternoon report" → the morning is matched
+ * with the previous afternoon report of the site; "when someone files the
+ * afternoon report, make sure that person is present in the daily manpower
+ * for the day" → checked on the phone too; "let also HR edit the reports to
+ * match" → who is here and the names, the phone's list kept in edits.
+ *
+ * Jeffrey, 8 Dec 2026: "how about filing of morning and afternoon report ...
+ * QR also to make it easier for them where they can attach photos ... and hr
+ * collates and makes the final reports". His choices:
+ *   - each report holds the manpower list and the work done with photos;
+ *   - one person files for each site (foreman, timekeeper or engineer);
+ *   - the CORCONDEV Office files too (it is one more site on the list);
+ *   - HR reviews, and Accept fills Daily Manpower; HR also prints a daily
+ *     site report with every site's reports and photos.
+ *
+ * The phone page is corcondev-hr.netlify.app/report (no login, one link and
+ * one QR for every site). This file is the pure part: who is on a site's
+ * list, checking what the phone sent, the row, the receipt and HR's decision.
+ * The time a report counts at follows the time clock's rule: a report sent
+ * late from a phone with no signal counts at the time it was made
+ * (lib/time-clock.js countedTime), and a phone clock that moved is flagged.
+ */
+
+const crypto = require("crypto");
+const clock = require("./time-clock");
+
+const PARTS = Object.freeze(["am", "pm"]);
+const PART_LABEL = Object.freeze({ am: "Morning", pm: "Afternoon" });
+const STATUSES = Object.freeze(["New", "Accepted", "Rejected"]);
+const MAX_PHOTOS = 8;
+/* 2026-12-09d: files beside the photos (Jeffrey, 9 Dec 2026: "can they
+   attach attachments ?" → "Yes, add files"). PDF, Word, Excel, CSV or text,
+   up to 3 in one report and 3 MB in all, so a report with 8 photos still
+   goes in one request (Netlify takes at most 6 MB). Pictures go through the
+   photo buttons, which stamp them. */
+const MAX_FILES = 3;
+const MAX_FILES_BYTES = 3 * 1024 * 1024;
+const MIN_FILE_BYTES = 8;
+const FILE_KINDS = Object.freeze({
+  pdf: { type: "application/pdf", label: "PDF" },
+  doc: { type: "application/msword", label: "Word" },
+  docx: { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", label: "Word" },
+  xls: { type: "application/vnd.ms-excel", label: "Excel" },
+  xlsx: { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", label: "Excel" },
+  csv: { type: "text/csv", label: "CSV" },
+  txt: { type: "text/plain", label: "text" },
+});
+const FILE_TYPES = Object.freeze(Object.keys(FILE_KINDS).map(function (k) { return FILE_KINDS[k].type; }).filter(function (t, i, a) { return a.indexOf(t) === i; }));
+const FILE_DATA_RE = /^data:[^;,]{0,120}(?:;[^;,]{0,60})*;base64,([A-Za-z0-9+/]*={0,2})$/;
+const MAX_WORK = 2000;
+const MAX_PEOPLE = 400;
+const CLIENT_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
+const OFFICE = "CORCONDEV Office";
+
+function str(v) {
+  return v == null ? "" : String(v);
+}
+
+/* Site names are compared without case or doubled spaces; the stored name is
+   the project's own spelling. */
+function siteKey(name) {
+  return str(name).trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/* The sites on the phone's list: every project not Closed, the office
+   included (it is a project in Settings → Projects). */
+function activeSites(projects) {
+  const seen = {};
+  const out = [];
+  (projects || []).forEach(function (p) {
+    if (!p || typeof p !== "object") return;
+    if (/^closed$/i.test(str(p.status).trim())) return;
+    if (p.deleted === true || p.deleted === "true") return;
+    const name = str(p.name).trim().replace(/\s+/g, " ");
+    if (!name || seen[siteKey(name)]) return;
+    seen[siteKey(name)] = true;
+    out.push(name);
+  });
+  if (!seen[siteKey(OFFICE)]) out.push(OFFICE);
+  out.sort(function (a, b) { return a.localeCompare(b, "en", { sensitivity: "base" }); });
+  return out;
+}
+
+function findSite(sites, name) {
+  const k = siteKey(name);
+  if (!k) return "";
+  for (let i = 0; i < (sites || []).length; i++) if (siteKey(sites[i]) === k) return sites[i];
+  return "";
+}
+
+/* Who the filer sees ticked for a site: the people Daily Manpower has there
+   on the latest day it has (a person moved to another site stays where HR
+   put them), else their 201 project; plus anyone who timed in today with the
+   phone clock at that site. Only an opaque id and the name go to the phone. */
+function crewOf(o) {
+  const site = siteKey(o.site);
+  const dayRows = (o.day && o.day.rows) || {};
+  const emps = {};
+  (o.employees || []).forEach(function (e) { if (e && e.id) emps[e.id] = e; });
+  const punchedIn = {};
+  const punchedHere = {};
+  (o.punches || []).forEach(function (p) {
+    if (!p || p.kind !== "in") return;
+    punchedIn[p.emp_id] = true;
+    if (siteKey(p.near_site) === site) punchedHere[p.emp_id] = true;
+  });
+  const out = [];
+  (o.list || []).forEach(function (r) {
+    const e = emps[r.empId] || {};
+    const row = dayRows[r.empId];
+    const where = (row && row.site) || e.project || OFFICE;
+    /* 08o: "ADMINS" is CORCONDEV Office, "Tawason" is Tawason Yard 2 (the alias list) */
+    const here = siteKey(clock.sitePin(where)) === siteKey(clock.sitePin(o.site));
+    if (!here && !punchedHere[r.empId]) return;
+    out.push({ id: r.id, name: r.name, timedIn: !!punchedIn[r.empId], fromElsewhere: !here });
+  });
+  out.sort(function (a, b) { return a.name.localeCompare(b.name, "en", { sensitivity: "base" }); });
+  return out;
+}
+
+function reportId(clientId) {
+  const c = str(clientId).trim();
+  if (!CLIENT_ID_RE.test(c)) return "";
+  return "sr_" + crypto.createHash("sha256").update("hr-site-report:" + c, "utf8").digest("hex").slice(0, 32);
+}
+
+function fail(code, error) {
+  return { status: 400, error: { code: code, error: error } };
+}
+
+/* ---- 2026-12-09g: the date, the match and HR's edits ---- */
+
+/* asked = the date the phone picked ("" = today); made = the Manila date the
+   report was made (lib/time-clock countedTime). Today or yesterday only. */
+function workDateOf(asked, made) {
+  const a = str(asked).trim().slice(0, 10);
+  if (!a || a === made) return { date: made, late: false };
+  if (a === addDays(made, -1)) return { date: a, late: true };
+  return fail("bad_date", "Pick today or yesterday.");
+}
+
+function otAsked(raw) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  return Array.isArray(r.people) && r.people.length > 0;
+}
+
+/* The afternoon report a morning report is matched with: the site's latest
+   afternoon report in the 3 days before `date` (Monday → Saturday's when
+   Sunday has none). null = none to match. */
+function prevPmOf(o) {
+  const from = addDays(o.date, -OT_LOOKBACK_DAYS);
+  const to = addDays(o.date, -1);
+  let best = null;
+  (o.reports || []).forEach(function (r) {
+    if (!r || r.part !== "pm" || r.status === "Rejected" || !sameSite(r.site, o.site)) return;
+    const d = str(r.work_date).slice(0, 10);
+    if (d < from || d > to) return;
+    const at = str(r.counted_at || r.submitted_at);
+    if (best && (d < best.date || (d === best.date && at <= best.at))) return;
+    best = { id: str(r.id), date: d, at: at, filer: str(r.filer_name), people: Array.isArray(r.people) ? r.people : [] };
+  });
+  return best;
+}
+
+/* For the phone: opaque ids only. A person no longer on the list keeps the
+   name with no id. */
+function prevPmForPhone(prev, list) {
+  if (!prev) return null;
+  const byEmp = {};
+  (list || []).forEach(function (p) { byEmp[p.empId] = p; });
+  return {
+    date: prev.date,
+    filer: prev.filer,
+    people: prev.people.filter(function (x) { return x && x.empId; }).map(function (x) {
+      const hit = byEmp[x.empId];
+      return { id: hit ? hit.id : "", name: hit ? hit.name : str(x.name), present: x.present === true };
+    }),
+  };
+}
+
+/* Daily Manpower words: what counts as marked present for the phone's check
+   (the same as HR's Accept: public/hr-sitereport.js PRESENT_OK, PENDING). */
+const DM_PRESENT_RE = /^(|present|present\/late|undertime|half day|has not yet arrived)$/i;
+
+/* Each crew person on that day's Daily Manpower: "ok" (marked present, or
+   the day's default), "not" (marked otherwise: absent, leave, holiday; the
+   phone is not told which), "missing" (not on the day). started = HR has
+   opened that day. day = store.latestDay(date) */
+function dmCheckOf(day, date) {
+  const started = !!(day && day.id === "d" + str(date).replace(/-/g, ""));
+  const rows = (started && day.rows) || {};
+  return {
+    started: started,
+    of: function (empId) {
+      if (!started) return "";
+      const row = rows[empId];
+      if (!row) return "missing";
+      return DM_PRESENT_RE.test(str(row.s).trim()) ? "ok" : "not";
+    },
+  };
+}
+
+const MAX_EDITS_KEPT = 10;
+
+/* HR changes who is on a report and who is here, before Accept. body =
+   {people: [{empId, present}]}; ctx.employees = {empId: {name, deleted}}.
+   The phone's list stays in edits[0].before. */
+function editPeople(row, body, ctx, who, now) {
+  if (!row) return { status: 404, error: { code: "not_found", error: "That report is not there any more. Refresh." } };
+  if (row.status !== "New") return fail("not_waiting", "Only a waiting report can be edited. Reopen it first.");
+  const emps = (ctx && ctx.employees) || {};
+  const sent = Array.isArray(body && body.people) ? body.people.slice(0, MAX_PEOPLE) : [];
+  /* a name already on the report stays even if it has left the 201 since;
+     a name HR adds must be in the 201 */
+  const had = {};
+  (Array.isArray(row.people) ? row.people : []).forEach(function (p) { if (p && p.empId) had[p.empId] = str(p.name); });
+  const seen = {};
+  const people = [];
+  for (let i = 0; i < sent.length; i++) {
+    const empId = str(sent[i] && sent[i].empId).slice(0, 40);
+    if (!empId || seen[empId]) continue;
+    const e = emps[empId];
+    const name = e && !e.deleted ? str(e.name) : had[empId];
+    if (name == null) return fail("bad_person", "Someone added is not in the 201. Refresh and try again.");
+    seen[empId] = true;
+    people.push({ empId: empId, name: name, present: sent[i].present === true });
+  }
+  if (!people.length) return fail("no_people", "Keep at least one name on the report.");
+  const ot = row.ot || {};
+  if (ot.kind === "plan") {
+    const here = {};
+    people.forEach(function (p) { if (p.present) here[p.empId] = true; });
+    const off = (ot.rows || []).filter(function (x) { return x && x.empId && !here[x.empId]; });
+    if (off.length) return fail("bad_ot", off.map(function (x) { return x.name; }).join(", ") + (off.length === 1 ? " is" : " are") + " on tonight's overtime on this report. Keep them ticked here, or reject the report.");
+  }
+  const before = Array.isArray(row.people) ? row.people : [];
+  const key = function (list) { return list.map(function (p) { return p.empId + ":" + (p.present === true); }).sort().join("|"); };
+  if (key(before) === key(people)) return fail("no_change", "Nothing changed.");
+  let edits = (Array.isArray(row.edits) ? row.edits : []).concat([{
+    at: (now || new Date()).toISOString(),
+    by: str(who && (who.email || who.name || who.sub)).slice(0, 160) || "HR",
+    before: before,
+    after: people,
+  }]);
+  if (edits.length > MAX_EDITS_KEPT) edits = [edits[0]].concat(edits.slice(edits.length - MAX_EDITS_KEPT + 1));
+  const present = people.filter(function (p) { return p.present; }).length;
+  return { status: 200, patch: { people: people, present_count: present, absent_count: people.length - present, edits: edits } };
+}
+
+/* ---- files (2026-12-09d) ---- */
+
+/* "Delivery receipt (DR 0412).pdf": the name HR sees and downloads, with no
+   folder, control or odd characters; the extension says the kind. */
+function fileName(raw) {
+  let n = str(raw).split(/[\\/]/).pop().normalize("NFC");
+  n = n.replace(/[\u0000-\u001f\u007f<>:"|?*;]+/g, " ").replace(/\s+/g, " ").trim();
+  const m = /\.([A-Za-z0-9]{1,5})$/.exec(n);
+  const ext = m ? m[1].toLowerCase() : "";
+  let stem = m ? n.slice(0, -m[0].length).trim() : n;
+  if (stem.length > 90) stem = stem.slice(0, 90).trim();
+  if (!stem) stem = "file";
+  return { name: ext ? stem + "." + ext : stem, ext: ext };
+}
+
+function hasBytes(buf, text, limit) {
+  return buf.subarray(0, limit || buf.length).indexOf(Buffer.from(text, "latin1")) >= 0;
+}
+
+/* The kind comes from the extension, and the first bytes have to agree: a
+   renamed picture or program is refused, whatever the phone called it. */
+function fileKindOf(ext, buf) {
+  const kind = FILE_KINDS[ext];
+  if (!kind) return null;
+  const head = buf.subarray(0, 8);
+  const ole = head.length >= 8 && head.equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]));
+  const zip = buf.length > 4 && buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04;
+  if (ext === "pdf") return hasBytes(buf, "%PDF-", 1024) ? kind : null;
+  if (ext === "doc" || ext === "xls") return ole ? kind : null;
+  if (ext === "docx") return zip && hasBytes(buf, "word/") ? kind : null;
+  if (ext === "xlsx") return zip && hasBytes(buf, "xl/") ? kind : null;
+  /* csv and txt: plain text, no zero bytes */
+  return buf.indexOf(0) < 0 ? kind : null;
+}
+
+/* raw = [{name, data: data URL}] from the phone →
+   {files: [{name, ext, type, bytes}]} or a 400 */
+function filesOf(raw) {
+  if (raw == null) return { files: [] };
+  if (!Array.isArray(raw)) return fail("bad_file", "The files did not come through. Add them again.");
+  if (raw.length > MAX_FILES) return fail("too_many_files", "At most " + MAX_FILES + " files in one report.");
+  const out = [];
+  let total = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const f = raw[i] || {};
+    const label = "File " + (i + 1) + ": ";
+    const nm = fileName(f.name);
+    if (!FILE_KINDS[nm.ext]) {
+      return fail("bad_file", label + "only PDF, Word, Excel, CSV or text files. Add pictures with Take photo or From gallery.");
+    }
+    const m = FILE_DATA_RE.exec(str(f.data));
+    if (!m) return fail("bad_file", label + "it did not come through. Add it again.");
+    const bytes = Buffer.from(m[1], "base64");
+    if (bytes.length < MIN_FILE_BYTES) return fail("bad_file", label + "it is empty. Add it again.");
+    total += bytes.length;
+    if (total > MAX_FILES_BYTES) return fail("files_too_large", "The files are more than 3 MB in all. Send a smaller file, or take photos of the pages instead.");
+    const kind = fileKindOf(nm.ext, bytes);
+    if (!kind) return fail("bad_file", label + nm.name + " is not a real " + FILE_KINDS[nm.ext].label + " file. Save it again and add it, or take a photo of it.");
+    out.push({ name: nm.name, ext: nm.ext, type: kind.type, bytes: bytes });
+  }
+  return { files: out };
+}
+
+/* Check what the phone sent and build the row. ctx:
+     filer   the roster entry of the person filing ({id, empId, name}) or null
+     byPid   opaque id → roster entry, for the people ticked
+     sites   the active site names
+     pins    pinnedSites(projects)
+     meta    {ip, userAgent}
+   The photos are uploaded by the caller to photo_paths and the files
+   (2026-12-09d) to files[].path, then the row is written. */
+function reportRow(body, ctx, now) {
+  const b = body || {};
+  const c = ctx || {};
+  const id = reportId(b.clientId);
+  if (!id) return fail("bad_request", "Reload the page and try again.");
+  const part = str(b.part);
+  if (PARTS.indexOf(part) < 0) return fail("bad_part", "Pick Morning or Afternoon.");
+  const site = findSite(c.sites, b.site);
+  if (!site) return fail("bad_site", "Pick your site from the list. If it is not there, ask HR.");
+  if (!c.filer) return { status: 404, error: { code: "not_found", error: "Your name is not on the list. Ask HR." } };
+
+  const seen = {};
+  const people = [];
+  (Array.isArray(b.people) ? b.people : []).slice(0, MAX_PEOPLE).forEach(function (p) {
+    const pid = str(p && p.id).slice(0, 40);
+    const hit = (c.byPid || {})[pid];
+    if (!hit || seen[hit.empId]) return;
+    seen[hit.empId] = true;
+    people.push({ empId: hit.empId, name: hit.name, present: p.present === true });
+  });
+  if (!people.length) return fail("no_people", "Tick who is at the site. Add the names that are missing.");
+
+  const work = str(b.work).trim().slice(0, MAX_WORK);
+  const shots = Array.isArray(b.photos) ? b.photos : [];
+  if (!shots.length) return fail("no_photo", "Add at least one photo of the site or the crew.");
+  if (shots.length > MAX_PHOTOS) return fail("too_many_photos", "At most " + MAX_PHOTOS + " photos in one report.");
+  const photos = [];
+  for (let i = 0; i < shots.length; i++) {
+    const d = clock.decodePhoto(shots[i]);
+    if (d.error) return fail(d.error.code, "Photo " + (i + 1) + ": " + d.error.error.replace("Take your picture first.", "it did not come through.").replace(/Take it again\.$/, "Add it again."));
+    photos.push(d.bytes);
+  }
+  const attached = filesOf(b.files);
+  if (attached.status) return attached;
+
+  const at = now || new Date();
+  const counted = clock.countedTime(at, b);
+  /* 09g: the report is for the day it is made, or the day before */
+  const when = workDateOf(b.forDate, clock.manilaDate(counted.at));
+  if (when.status) return when;
+  const day = when.date;
+  /* 08p: overtime tonight (afternoon) or last night (morning). 09g: not on
+     a report for yesterday: tonight has passed, and last night's plan is
+     the next morning's to answer. */
+  if (when.late && otAsked(b.ot)) return fail("bad_ot", "Overtime can't go on a report for yesterday. Untick it; HR files it on the OT forms.");
+  const ot = when.late ? { ot: {} } : part === "pm" ? otPlanOf(b.ot, c, people) : otConfirmOf(b.ot, c, day, c.lastNight);
+  if (ot.status) return ot;
+  const lat = clock.num(b.lat);
+  const lng = clock.num(b.lng);
+  const hasFix = clock.validLatLng(lat, lng);
+  const pin = (c.pins || []).filter(function (p) { return siteKey(p.name) === siteKey(site); })[0] || null;
+  const present = people.filter(function (p) { return p.present; }).length;
+  const meta = c.meta || {};
+  const row = {
+    id: id,
+    work_date: day,
+    part: part,
+    site: site,
+    filer_emp_id: c.filer.empId,
+    filer_name: c.filer.name,
+    people: people,
+    present_count: present,
+    absent_count: people.length - present,
+    work_done: work,
+    photo_paths: photos.map(function (_, i) { return day + "/" + id + "-" + (i + 1) + ".jpg"; }),
+    files: attached.files.map(function (f, i) {
+      return { path: day + "/" + id + "-f" + (i + 1) + "." + f.ext, name: f.name, type: f.type, bytes: f.bytes.length };
+    }),
+    lat: hasFix ? lat : null,
+    lng: hasFix ? lng : null,
+    accuracy_m: hasFix ? clock.num(b.accuracy) : null,
+    site_m: hasFix && pin ? clock.metersBetween({ lat: lat, lng: lng }, pin) : null,
+    site_radius_m: pin ? pin.radius : null,
+    submitted_at: at.toISOString(),
+    counted_at: counted.at.toISOString(),
+    offline: counted.offline,
+    clock_check: counted.check,
+    sent_phone_time: clock.isoOrEmpty(b.sentAt) || null,
+    status: "New",
+    decided_at: null,
+    decided_by: "",
+    decision_note: "",
+    applied: {},
+    ot: ot.ot,
+    ip: str(meta.ip).slice(0, 64),
+    user_agent: str(meta.userAgent).slice(0, 300),
+  };
+  return { status: 200, row: row, photos: photos, files: attached.files };
+}
+
+/* ---- overtime (build 2026-12-08p) ----
+   Jeffrey, 8 Dec 2026: "just let them choose person who will OT ?", then his
+   pick "Pick tonight, confirm AM": the afternoon report ticks who will do OT
+   tonight (until what time, the task, the reason) and HR's Accept makes the
+   Afternoon OT Plan; the next morning's report says who really did OT and
+   until when (filled in from the plan) and HR's Accept makes the Morning OT
+   Report, whose hours reach Daily Manpower through the OT sync. */
+const OT_TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const OT_REASONS = Object.freeze(["Weather", "Materials/Equipment", "Other"]);
+/* 09g: "most of the time 5-6 is break" — overtime starts at 6 PM unless
+   the phone says otherwise (the afternoon picks 3-8 PM) */
+const OT_START = "18:00";
+const OT_PLAN_MAX_HOURS = 12;
+const OT_DONE_MAX_HOURS = 14;
+const OT_LOOKBACK_DAYS = 3;
+const OT_TEXT = 300;
+
+function otTime(v) {
+  const s = str(v).trim();
+  return OT_TIME_RE.test(s) ? s : "";
+}
+function otMinutes(t) {
+  const m = OT_TIME_RE.exec(str(t));
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+/* From start to until; an until before the start is after midnight. */
+function otHours(start, until) {
+  const a = otMinutes(start), b = otMinutes(until);
+  if (a == null || b == null || a === b) return 0;
+  let mins = b - a;
+  if (mins < 0) mins += 1440;
+  return Math.round(mins / 60 * 100) / 100;
+}
+function otText(v) {
+  return str(v).trim().replace(/\s+/g, " ").slice(0, OT_TEXT);
+}
+function addDays(date, n) {
+  return new Date(Date.parse(date + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
+}
+function sameSite(a, b) {
+  return !!siteKey(a) && siteKey(clock.sitePin(a)) === siteKey(clock.sitePin(b));
+}
+function nameOf(c, empId) {
+  const hit = ((c && c.list) || []).filter(function (p) { return p.empId === empId; })[0];
+  return hit ? hit.name : "";
+}
+
+/* Afternoon: who will do OT tonight. Only people ticked as here can be on it.
+   raw = {start, task, reason, people:[{id, until}]} */
+function otPlanOf(raw, ctx, people) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const picked = Array.isArray(r.people) ? r.people.slice(0, MAX_PEOPLE) : [];
+  if (!picked.length) return { ot: {} };
+  const start = otTime(r.start) || OT_START;
+  if (r.start != null && str(r.start).trim() && !otTime(r.start)) return fail("bad_ot", "Overtime: pick the start time from the list.");
+  const task = otText(r.task);
+  const reason = otText(r.reason);
+  if (!task) return fail("bad_ot", "Overtime: write the task for tonight.");
+  if (!reason) return fail("bad_ot", "Overtime: write why overtime is needed.");
+  const here = {};
+  (people || []).forEach(function (p) { if (p.present) here[p.empId] = p; });
+  const seen = {};
+  const rows = [];
+  for (let i = 0; i < picked.length; i++) {
+    const hit = ((ctx && ctx.byPid) || {})[str(picked[i] && picked[i].id).slice(0, 40)];
+    if (!hit || seen[hit.empId]) continue;
+    seen[hit.empId] = true;
+    if (!here[hit.empId]) return fail("bad_ot", "Overtime: " + hit.name + " is not ticked as here.");
+    const until = otTime(picked[i].until);
+    if (!until) return fail("bad_ot", "Overtime: pick until what time for " + hit.name + ".");
+    const hours = otHours(start, until);
+    if (!(hours > 0)) return fail("bad_ot", "Overtime: " + hit.name + " until " + until + " is the start time. Pick a later time.");
+    if (hours > OT_PLAN_MAX_HOURS) return fail("bad_ot", "Overtime: " + hit.name + " until " + until + " is more than " + OT_PLAN_MAX_HOURS + " hours.");
+    rows.push({ empId: hit.empId, name: hit.name, until: until, hours: hours });
+  }
+  if (!rows.length) return { ot: {} };
+  return { ot: { kind: "plan", start: start, task: task, reason: reason, rows: rows } };
+}
+
+/* Last night's plan for a site, for the morning report: the latest day in
+   the 3 days before `date` with an afternoon report that planned OT, or an
+   Afternoon OT Plan HR made in the portal. o = {reports, plans, confirmed,
+   site, date}: reports = site reports of those days (afternoon plans and
+   morning confirmations); plans = otplans documents; confirmed = the planIds
+   of Morning OT Reports already in the portal.
+   08q: a plan is skipped once it is answered — a Morning OT Report has it,
+   or a morning site report after it has passed (that morning was the one to
+   confirm it). Asking again would make a second Morning OT Report, and the
+   OT sync adds a second clock span: double pay. */
+function lastNightOf(o) {
+  const from = addDays(o.date, -OT_LOOKBACK_DAYS);
+  const to = addDays(o.date, -1);
+  const done = {};
+  (o.confirmed || []).forEach(function (id) { if (id) done[str(id)] = true; });
+  let lastMorning = "";
+  (o.reports || []).forEach(function (r) {
+    if (!r || r.part !== "am" || r.status === "Rejected" || !sameSite(r.site, o.site)) return;
+    const d = str(r.work_date).slice(0, 10);
+    if (d < from || d > to) return;
+    if (d > lastMorning) lastMorning = d;
+    ((r.ot && r.ot.planIds) || []).forEach(function (id) { done[str(id)] = true; });
+  });
+  const cands = [];
+  (o.reports || []).forEach(function (r) {
+    if (!r || r.part !== "pm" || r.status === "Rejected") return;
+    const d = str(r.work_date).slice(0, 10);
+    if (d < from || d > to || !sameSite(r.site, o.site)) return;
+    const ot = r.ot || {};
+    if (ot.kind !== "plan" || !Array.isArray(ot.rows) || !ot.rows.length) return;
+    cands.push({ date: d, at: str(r.counted_at || r.submitted_at), id: "otp_" + r.id, start: ot.start || OT_START, task: ot.task || "", rows: ot.rows, phone: true });
+  });
+  (o.plans || []).forEach(function (p) {
+    if (!p || typeof p !== "object") return;
+    if (p.source && p.source.kind === "site-report") return; /* the afternoon report above */
+    const d = str(p.otDate).slice(0, 10);
+    if (d < from || d > to || !sameSite(p.site, o.site)) return;
+    const rows = (Array.isArray(p.rows) ? p.rows : []).filter(function (x) { return x && x.empId && !x.noOt; }).map(function (x) {
+      return { empId: str(x.empId), name: str(x.name), until: otTime(x.timeTo), hours: Number(x.expectedHours) || otHours(otTime(x.timeFrom) || OT_START, otTime(x.timeTo)) || 0, start: otTime(x.timeFrom) };
+    });
+    if (!rows.length || p.noOt) return;
+    cands.push({ date: d, at: str(p.filedOn), id: str(p.id), start: (rows[0] && rows[0].start) || OT_START, task: "", rows: rows, phone: false });
+  });
+  const open = cands.filter(function (c) { return !done[c.id] && c.date >= lastMorning; });
+  if (!open.length) return null;
+  cands.length = 0;
+  open.forEach(function (c) { cands.push(c); });
+  const day = cands.map(function (c) { return c.date; }).sort().pop();
+  const onDay = cands.filter(function (c) { return c.date === day; });
+  /* the latest afternoon report counts (as on HR's screen); HR's own plans add */
+  const phone = onDay.filter(function (c) { return c.phone; }).sort(function (a, b) { return a.at.localeCompare(b.at); }).pop();
+  const used = (phone ? [phone] : []).concat(onDay.filter(function (c) { return !c.phone; }));
+  const seen = {};
+  const rows = [];
+  used.forEach(function (c) {
+    c.rows.forEach(function (x) {
+      if (!x.empId || seen[x.empId]) return;
+      seen[x.empId] = true;
+      rows.push({ empId: x.empId, name: x.name, until: x.until || "", hours: Number(x.hours) || 0, start: x.start || c.start });
+    });
+  });
+  return { otDate: day, start: used[0].start, task: (phone && phone.task) || "", planIds: used.map(function (c) { return c.id; }), rows: rows };
+}
+
+/* Morning: who really did OT last night. raw = {description, people:[{id,
+   did, until, noReason, noNote, notInPlanReason}]}. The planned people come
+   from lastNight (worked out on the server, not taken from the phone); the
+   phone can add someone who did OT without being on the plan, with a reason. */
+function otConfirmOf(raw, ctx, workDate, lastNight) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const c = ctx || {};
+  const plan = lastNight && Array.isArray(lastNight.rows) && lastNight.rows.length ? lastNight : null;
+  const sent = {};
+  (Array.isArray(r.people) ? r.people.slice(0, MAX_PEOPLE) : []).forEach(function (p) {
+    const hit = (c.byPid || {})[str(p && p.id).slice(0, 40)];
+    if (hit && !sent[hit.empId]) sent[hit.empId] = { p: p, hit: hit };
+  });
+  if (!plan && !Object.keys(sent).length) return { ot: {} };
+  const start = (plan && plan.start) || OT_START;
+  const otDate = plan ? plan.otDate : addDays(workDate, -1);
+  const rows = [];
+  const planned = {};
+  const check = function (empId, name, p, onPlan, from) {
+    const did = p && p.did === true;
+    const row = { empId: empId, name: name, planned: onPlan, did: did, until: "", hours: 0, noReason: "", noNote: "", notInPlanReason: "" };
+    if (did) {
+      row.until = otTime(p.until);
+      if (!row.until) return fail("bad_ot", "Overtime last night: until what time did " + name + " work?");
+      row.start = from || start;
+      row.hours = otHours(row.start, row.until);
+      if (!(row.hours > 0)) return fail("bad_ot", "Overtime last night: " + name + " until " + row.until + " is the start time. Pick a later time.");
+      if (row.hours > OT_DONE_MAX_HOURS) return fail("bad_ot", "Overtime last night: " + name + " until " + row.until + " is more than " + OT_DONE_MAX_HOURS + " hours.");
+      if (!onPlan) {
+        row.notInPlanReason = otText(p.notInPlanReason);
+        if (!row.notInPlanReason) return fail("bad_ot", "Overtime last night: " + name + " was not on the plan. Say why.");
+      }
+    } else {
+      if (!onPlan) return null;
+      if (!p || p.did !== false) return fail("bad_ot", "Overtime last night: did " + name + " work overtime? Pick Yes or No.");
+      row.noReason = OT_REASONS.indexOf(str(p.noReason)) >= 0 ? str(p.noReason) : "";
+      if (!row.noReason) return fail("bad_ot", "Overtime last night: why did " + name + " not work overtime?");
+      row.noNote = otText(p.noNote);
+      if (row.noReason === "Other" && !row.noNote) return fail("bad_ot", "Overtime last night: write the reason for " + name + ".");
+    }
+    return row;
+  };
+  /* a planned person the phone never asked about (a report made with no
+     signal before the plan reached the phone) is left for HR, not refused:
+     a refused report that waited on the phone would be lost */
+  const unanswered = [];
+  if (plan) {
+    for (let i = 0; i < plan.rows.length; i++) {
+      const x = plan.rows[i];
+      planned[x.empId] = true;
+      const got = sent[x.empId];
+      const name = (got && got.hit.name) || x.name || nameOf(c, x.empId) || x.empId;
+      if (!got) { unanswered.push({ empId: x.empId, name: name }); continue; }
+      const row = check(x.empId, name, got.p, true, x.start);
+      if (row && row.status) return row;
+      if (row) rows.push(row);
+    }
+  }
+  const extra = Object.keys(sent).filter(function (id) { return !planned[id]; });
+  for (let i = 0; i < extra.length; i++) {
+    const got = sent[extra[i]];
+    /* 09g: someone not on the plan says when they started */
+    const row = check(got.hit.empId, got.hit.name, got.p, false, otTime(got.p && got.p.start) || start);
+    if (row && row.status) return row;
+    if (row) rows.push(row);
+  }
+  if (!rows.length && !unanswered.length) return { ot: {} };
+  const description = otText(r.description);
+  if (rows.some(function (x) { return x.did; }) && !description) return fail("bad_ot", "Overtime last night: write what was done.");
+  return { ot: { kind: "confirm", otDate: otDate, start: start, description: description, planIds: plan ? plan.planIds.slice(0, 5) : [], rows: rows, unanswered: unanswered } };
+}
+
+/* What the phone shows for last night: public ids, never employee ids. */
+function lastNightForPhone(lastNight, list) {
+  if (!lastNight) return null;
+  const byEmp = {};
+  (list || []).forEach(function (p) { byEmp[p.empId] = p; });
+  const rows = lastNight.rows.map(function (x) {
+    const p = byEmp[x.empId];
+    return p ? { id: p.id, name: p.name, until: x.until, hours: x.hours } : null;
+  }).filter(Boolean);
+  if (!rows.length) return null;
+  return { otDate: lastNight.otDate, start: lastNight.start, task: lastNight.task, people: rows };
+}
+
+function receipt(row) {
+  const counted = new Date(row.counted_at || row.submitted_at);
+  return {
+    ok: true,
+    id: str(row.id),
+    part: str(row.part),
+    partLabel: PART_LABEL[row.part] || "",
+    site: str(row.site),
+    date: str(row.work_date),
+    /* 09g: a report for yesterday */
+    late: str(row.work_date) < clock.manilaDate(counted),
+    clock: clock.manilaClock(counted),
+    arrivedClock: clock.manilaClock(new Date(row.submitted_at)),
+    offline: !!row.offline,
+    present: Number(row.present_count) || 0,
+    absent: Number(row.absent_count) || 0,
+    photos: Array.isArray(row.photo_paths) ? row.photo_paths.length : 0,
+    files: Array.isArray(row.files) ? row.files.length : 0,
+    filer: str(row.filer_name),
+    ot: otSummary(row.ot),
+  };
+}
+
+/* "3 on overtime tonight" / "2 did overtime last night, 1 did not" */
+function otSummary(ot) {
+  const o = ot || {};
+  const rows = Array.isArray(o.rows) ? o.rows : [];
+  if (o.kind === "plan" && rows.length) return rows.length + " on overtime tonight";
+  if (o.kind === "confirm" && rows.length) {
+    const did = rows.filter(function (x) { return x.did; }).length;
+    return did + " did overtime last night" + (rows.length > did ? ", " + (rows.length - did) + " did not" : "");
+  }
+  return "";
+}
+
+function decision(body, who, now) {
+  const status = str(body && body.status);
+  if (STATUSES.indexOf(status) < 0) return { error: { code: "bad_status", error: "Accept or reject." } };
+  const ids = Array.isArray(body.ids) ? body.ids.map(str).filter(function (x) { return /^sr_[0-9a-f]{32}$/.test(x); }).slice(0, 50) : [];
+  if (!ids.length) return { error: { code: "bad_request", error: "Which reports?" } };
+  let applied = body.applied && typeof body.applied === "object" && !Array.isArray(body.applied) ? body.applied : {};
+  if (JSON.stringify(applied).length > 8000) applied = { note: "too long to keep" };
+  const reopen = status === "New";
+  return {
+    ids: ids,
+    from: reopen ? "Rejected" : "New",
+    patch: {
+      status: status,
+      decided_at: reopen ? null : (now || new Date()).toISOString(),
+      decided_by: reopen ? "" : str(who && (who.email || who.name || who.sub)).slice(0, 160),
+      decision_note: str(body.note).slice(0, 400),
+      applied: reopen ? {} : applied,
+    },
+  };
+}
+
+/* Columns HR reads. Not the IP or browser: those stay in the table for a dispute. */
+const LIST_COLUMNS = [
+  "id", "work_date", "part", "site", "filer_emp_id", "filer_name", "people", "present_count", "absent_count",
+  "work_done", "photo_paths", "lat", "lng", "accuracy_m", "site_m", "site_radius_m", "submitted_at", "counted_at",
+  "offline", "clock_check", "status", "decided_at", "decided_by", "decision_note", "applied", "ot", "files", "edits",
+];
+/* 09g: before migration 20261209000002 the table has no edits column */
+const NO_EDITS_LIST_COLUMNS = LIST_COLUMNS.filter(function (c) { return c !== "edits"; });
+/* 2026-12-09d: before migration 20261209000001 the table has no files column */
+const NO_FILES_LIST_COLUMNS = NO_EDITS_LIST_COLUMNS.filter(function (c) { return c !== "files"; });
+/* 08p: before migration 20261208000006 the table has no ot column either */
+const BASE_LIST_COLUMNS = NO_FILES_LIST_COLUMNS.filter(function (c) { return c !== "ot"; });
+
+/* Which new column a "column not found" error is about: "files", "ot", "edits" or "". */
+function missingColumnName(err) {
+  const d = (err && err.details) || {};
+  const text = str(d.message || (err && err.message));
+  const m = /'(files|ot|edits)' column|column [a-z_]*\.?(files|ot|edits)\b/i.exec(text);
+  return m ? (m[1] || m[2]).toLowerCase() : "";
+}
+
+module.exports = {
+  BASE_LIST_COLUMNS,
+  FILE_KINDS,
+  FILE_TYPES,
+  LIST_COLUMNS,
+  MAX_FILES,
+  MAX_FILES_BYTES,
+  NO_EDITS_LIST_COLUMNS,
+  NO_FILES_LIST_COLUMNS,
+  OT_REASONS,
+  OT_START,
+  MAX_PHOTOS,
+  MAX_WORK,
+  OFFICE,
+  PARTS,
+  PART_LABEL,
+  STATUSES,
+  activeSites,
+  crewOf,
+  decision,
+  dmCheckOf,
+  editPeople,
+  fileKindOf,
+  fileName,
+  filesOf,
+  findSite,
+  lastNightForPhone,
+  lastNightOf,
+  missingColumnName,
+  otConfirmOf,
+  otHours,
+  otPlanOf,
+  otSummary,
+  prevPmForPhone,
+  prevPmOf,
+  receipt,
+  reportId,
+  reportRow,
+  siteKey,
+  workDateOf,
+};

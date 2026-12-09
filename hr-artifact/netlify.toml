@@ -29,6 +29,9 @@
 [functions.files]
   timeout = 26
 
+[functions.contracts]
+  timeout = 26
+
 [functions.transcribe]
   timeout = 26
 
@@ -37,6 +40,20 @@
 
 [functions.ot-sync-daily]
   schedule = "0 14 * * *"
+
+[functions.time-clock]
+  timeout = 20
+
+# Morning and afternoon site reports with photos (up to 8 a report)
+[functions.site-report]
+  timeout = 26
+
+[functions.doc-sign]
+  timeout = 20
+
+# HR's phone editor for Daily Manpower (2026-12-09f)
+[functions.dm-edit]
+  timeout = 20
 
 [functions.hr-approve]
   timeout = 60
@@ -47,6 +64,7 @@
     "public/hr-ot-forms.js",
     "public/hr-decision-info.js",
     "public/hr-disburse.js",
+    "public/hr-doc-approval.js",
     "public/separated-roster.json",
     "netlify/lib/fonts/DejaVuSans-subset.ttf",
     "netlify/lib/fonts/DejaVuSans-Bold-subset.ttf",
@@ -76,3 +94,27 @@
     Referrer-Policy = "no-referrer"
     X-Content-Type-Options = "nosniff"
     Cache-Control = "no-store"
+
+# Phone time in / time out: corcondev-hr.netlify.app/clock (no login).
+[[redirects]]
+  from = "/clock"
+  to = "/clock.html"
+  status = 200
+
+# Morning and afternoon site reports: corcondev-hr.netlify.app/report (no login).
+[[redirects]]
+  from = "/report"
+  to = "/report.html"
+  status = 200
+
+# Employee signing page: corcondev-hr.netlify.app/sign#t=<token> (no login).
+[[redirects]]
+  from = "/sign"
+  to = "/sign.html"
+  status = 200
+
+# HR's phone editor for one day of Daily Manpower: /dm#<token> from the QR (2026-12-09f).
+[[redirects]]
+  from = "/dm"
+  to = "/dm.html"
+  status = 200

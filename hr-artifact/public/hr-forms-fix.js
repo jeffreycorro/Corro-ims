@@ -357,7 +357,9 @@
   function decoratePaperHtml(html, host, tpl) {
     html = str(html);
     if (!html) return html;
-    if (html.indexOf("pf-iso-mark") < 0 && html.indexOf("pf-head") >= 0) {
+    /* pfHead now carries the certification badge itself (pf-iso-cert); the
+       text mark is only for a letterhead that has neither. */
+    if (html.indexOf("pf-iso-mark") < 0 && html.indexOf("pf-iso-cert") < 0 && html.indexOf("pf-head") >= 0) {
       html = html.replace(
         /(<div class="pf-head">)([\s\S]*?)(<div class="addr">)/,
         function (_m, a, mid, addr) {
@@ -390,7 +392,7 @@
     if (typeof orig !== "function" || orig._hrFormsFix) return false;
     host.pfHead = function () {
       var html = orig.apply(this, arguments);
-      if (str(html).indexOf("pf-iso-mark") >= 0) return html;
+      if (str(html).indexOf("pf-iso-mark") >= 0 || str(html).indexOf("pf-iso-cert") >= 0) return html;
       return str(html).replace(
         /(<div class="pf-head">)([\s\S]*?)(<div class="addr">)/,
         function (_m, a, mid, addr) {

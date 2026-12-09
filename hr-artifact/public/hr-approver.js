@@ -184,6 +184,48 @@
     return doc.kind === "contract" && (doc.seriesKey === "CON" || /employment contract|project-based contract/i.test(name));
   }
 
+  /* Documents that wait for Jeffrey (7 Dec 2026, Jeffrey: "once i approve it
+     adds marian and my signature", "same goes with the notices"). Issuing one
+     sends it to this queue; his Approve puts the Administrative Head's and his
+     own e-signature on it. Contracts (CON) already worked this way. Documents
+     issued before this build keep printing as they always did. */
+  /* Only forms with an Administrative Head and a CEO / President line that can
+     carry a picture. Notice of Decision, Written Warning, Written Reminder and
+     plain memos print from text templates without those lines: they stay as
+     they are until their forms get them. */
+  var APPROVAL_SERIES = { CON: "Contract", COE: "COE", NTE: "Notice to Explain", DM: "Disciplinary Memo", CM: "Company Memo" };
+
+  function isApprovalDoc(doc) {
+    if (!doc || typeof doc !== "object") return false;
+    if (isEmploymentContract(doc)) return true;
+    return !!(doc.seriesKey && Object.prototype.hasOwnProperty.call(APPROVAL_SERIES, doc.seriesKey) && doc.seriesKey !== "CON");
+  }
+
+  function docKind(doc) {
+    return isEmploymentContract(doc) ? "contract" : "doc";
+  }
+
+  /* Marian's specimen: Settings → HR e-signatures, slot "admin" (Administrative Head). */
+  function adminSignatureSrc(S, rec) {
+    if (rec && rec.adminStamp) return str(rec.adminStamp);
+    var st = (S && S.settings) || {};
+    var map = st.hrSigs || {};
+    if (map.admin && (map.admin.data || map.admin.link)) return str(map.admin.data || map.admin.link);
+    var keys = Object.keys(map);
+    for (var i = 0; i < keys.length; i++) {
+      var p = map[keys[i]];
+      if (!p || !(p.data || p.link)) continue;
+      var blob = (keys[i] + " " + str(p.name) + " " + str(p.title) + " " + str(p.slot)).toLowerCase();
+      if (/marian|admin(istrative)? head|corp\.? ?sec/.test(blob)) return str(p.data || p.link);
+    }
+    return "";
+  }
+
+  function adminName(S) {
+    var st = (S && S.settings) || {};
+    return str(st.adminHead || "Marian U. Corro");
+  }
+
   function evaluatorName(S, coll) {
     var st = (S && S.settings) || {};
     if (coll === "docreg") return str(st.hrHead || "");
@@ -259,7 +301,7 @@
       return next;
     }
 
-    if (coll === "docreg" && isEmploymentContract(next)) {
+    if (coll === "docreg" && isApprovalDoc(next)) {
       if (next.approverStatus === "Approved" || next.approverStatus === "Rejected") return next;
       if (prev && prev.pdfIncludesSignature && !next.pdfIncludesSignature) {
         next.pdfIncludesSignature = true;
@@ -267,6 +309,8 @@
         next.approvedAt = next.approvedAt || prev.approvedAt;
         next.approvedOn = next.approvedOn || prev.approvedOn;
         next.approvedBy = next.approvedBy || prev.approvedBy;
+        next.adminStamp = next.adminStamp || prev.adminStamp;
+        next.adminBy = next.adminBy || prev.adminBy;
         next.approverStatus = prev.approverStatus || "Approved";
         return next;
       }
@@ -302,6 +346,8 @@
       var p = map[keys[i]];
       if (!p || !(p.data || p.link)) continue;
       var blob = (keys[i] + " " + str(p.name) + " " + str(p.title) + " " + str(p.slot)).toLowerCase();
+      /* Marian (Administrative Head) shares the surname: her specimen is never Jeffrey's */
+      if (keys[i] === "admin" || /\bmarian\b|admin(istrative)? head/.test(blob)) continue;
       if (/jeffrey|corro|signatory|president|\bceo\b|final approval/.test(blob)) return str(p.data || p.link);
     }
     if (st.signatorySig) return str(st.signatorySig);
@@ -817,9 +863,18 @@
     }
     var next = Object.assign({}, rec || {});
     var kind = opts.kind || "";
-    if (kind === "contract" || isEmploymentContract(next)) {
+    var isDoc = kind === "contract" || kind === "doc" || isApprovalDoc(next);
+    if (isDoc && !str(opts.adminSignature)) {
+      return {
+        ok: false,
+        error: "Attach Marian's e-signature in Settings → HR e-signatures (Administrative Head, filename marian or admin-head) before approving.",
+      };
+    }
+    if (isDoc) {
       next.approverStatus = "Approved";
       next.approvalLabel = "Approved";
+      next.adminStamp = str(opts.adminSignature);
+      next.adminBy = str(opts.adminBy || "");
     } else {
       next.status = "Approved";
       next.approvalLabel = "Approved";
@@ -842,7 +897,7 @@
     opts = opts || {};
     var next = Object.assign({}, rec || {});
     var kind = opts.kind || "";
-    if (kind === "contract" || isEmploymentContract(next)) {
+    if (kind === "contract" || kind === "doc" || isApprovalDoc(next)) {
       next.approverStatus = "Rejected";
       next.approvalLabel = "Rejected";
     } else {
@@ -867,7 +922,7 @@
   function waitingContract(rec) {
     return !!(
       rec &&
-      isEmploymentContract(rec) &&
+      isApprovalDoc(rec) &&
       rec.approverStatus === FOR_APPROVAL &&
       !rec.pdfIncludesSignature &&
       rec.status !== "Void" &&
@@ -931,11 +986,12 @@
     values(S.docreg).forEach(function (d) {
       if (!waitingContract(d)) return;
       rows.push({
-        kind: "contract",
+        kind: docKind(d),
         id: d.id,
         no: d.no || "",
+        series: d.seriesKey || "",
         employee: personName(S, d.empId, ""),
-        detail: d.title || "Employment contract",
+        detail: d.title || (APPROVAL_SERIES[d.seriesKey] || "Employment contract"),
         evaluator: d.evaluatedBy || evaluatorName(S, "docreg"),
         pdf: d.approvedPdfLink || d.signedLink || d.link || "",
         when: d.evaluatedAt || d.date || "",
@@ -952,6 +1008,7 @@
     if (k === "ca") return "Cash advance";
     if (k === "contract") return "Contract";
     if (k === "rfd") return "Disbursement";
+    if (k === "doc") return "COE / notice";
     return k || "";
   }
 
@@ -978,7 +1035,7 @@
       return filter === "all" || r.kind === filter;
     });
     var sig = signatureSrc(S);
-    var counts = { leave: 0, ca: 0, contract: 0, rfd: 0 };
+    var counts = { leave: 0, ca: 0, contract: 0, rfd: 0, doc: 0 };
     rows.forEach(function (r) {
       counts[r.kind] = (counts[r.kind] || 0) + 1;
     });
@@ -991,6 +1048,7 @@
       ["all", "All"],
       ["leave", "Leave"],
       ["contract", "Contracts"],
+      ["doc", "COE & notices"],
       ["ca", "Cash advances"],
       ["rfd", "Disbursement"],
     ].forEach(function (pair) {
@@ -1008,6 +1066,7 @@
     h += tile(host, rows.length, "For approval", "Evaluated, not yet signed by the approver", rows.length ? "warn" : "ok");
     h += tile(host, counts.leave, "Leave", "after the evaluator", counts.leave ? "warn" : "ok");
     h += tile(host, counts.contract, "Contracts", "issued, waiting for the president", counts.contract ? "warn" : "ok");
+    h += tile(host, counts.doc, "COE & notices", "COE, notices and memos, waiting for you", counts.doc ? "warn" : "ok");
     h += tile(host, counts.ca, "Cash advances", "after the evaluator", counts.ca ? "warn" : "ok");
     h += tile(host, counts.rfd, "Disbursement", "one request per payrun", counts.rfd ? "warn" : "ok");
     h += "</div>";
@@ -1134,11 +1193,59 @@
     return { coll: coll, rec: S && S[coll] ? S[coll][id] : null };
   }
 
+  /* What the company-signature helpers in index.html read while a document is
+     drawn: null = not an approval document (unchanged behaviour);
+     {approved:false} = Marian's and Jeffrey's lines stay blank;
+     {approved:true, signatory, admin, on} = both are drawn. */
+  function docSigsFor(S, rec, opts) {
+    opts = opts || {};
+    if (opts.series && !rec) {
+      return Object.prototype.hasOwnProperty.call(APPROVAL_SERIES, opts.series) ? { approved: false, draft: true } : null;
+    }
+    if (!rec || !isApprovalDoc(rec)) return null;
+    if (rec.status === "Void") return { approved: false };
+    if (rec.approverStatus === "Approved" && rec.pdfIncludesSignature) {
+      return {
+        approved: true,
+        signatory: str(rec.signatureStamp) || signatureSrc(S, rec),
+        admin: str(rec.adminStamp) || adminSignatureSrc(S),
+        on: str(rec.approvedOn || ""),
+      };
+    }
+    if (rec.approverStatus) return { approved: false, waiting: rec.approverStatus === FOR_APPROVAL };
+    /* issued before this build: printed with whatever the form drew then */
+    return null;
+  }
+
+  /* host.__hrDocRec is the register entry being drawn (hr-doc-sign.js puts
+     the employee's signature on their line from it); __hrLastDocRec stays
+     after the draw so a wrapper can tell which document just opened. */
+  function withDocSigs(host, rec, opts, fn) {
+    var prev = host.__hrDocSigs;
+    var prevW = host.__hrForApproval;
+    var prevR = host.__hrDocRec;
+    try {
+      var sigs = docSigsFor(bindStore(host), rec, opts);
+      host.__hrDocSigs = sigs;
+      host.__hrDocRec = rec || null;
+      if (rec) host.__hrLastDocRec = rec;
+      if (sigs && sigs.waiting) host.__hrForApproval = true;
+      return fn();
+    } finally {
+      host.__hrDocSigs = prev;
+      host.__hrForApproval = prevW;
+      host.__hrDocRec = prevR;
+    }
+  }
+
   function withStamp(host, kind, rec, fn) {
     var prevS = host.__hrStamp;
     var prevW = host.__hrForApproval;
+    var prevR = host.__hrDocRec;
     var S = bindStore(host);
     try {
+      host.__hrDocRec = rec || null;
+      if (rec && kind === "contract") host.__hrLastDocRec = rec;
       if (rec && rec.pdfIncludesSignature) {
         var test = kind === "leave" ? leaveStampTest : kind === "ca" ? caStampTest : contractStampTest;
         var who = signatoryName(S);
@@ -1168,6 +1275,7 @@
     } finally {
       host.__hrStamp = prevS;
       host.__hrForApproval = prevW;
+      host.__hrDocRec = prevR;
     }
   }
 
@@ -1197,6 +1305,10 @@
       withStamp(host, "rfd", found.rec, function () {
         host.printRfd(found.rec);
       });
+      return;
+    }
+    if (kind === "doc" && host.hrDocApproval && typeof host.hrDocApproval.open === "function") {
+      host.hrDocApproval.open(found.rec);
       return;
     }
     if (typeof host.reopenDoc === "function") host.reopenDoc(id);
@@ -1238,6 +1350,8 @@
     var result = approveRecord(found.rec, {
       kind: kind,
       signature: sig,
+      adminSignature: adminSignatureSrc(S),
+      adminBy: adminName(S),
       by: signatoryName(S),
       at: isoNow(),
       on: typeof host.TODAY === "string" ? host.TODAY : isoDay(),
@@ -1247,7 +1361,8 @@
       toast(host, result.error, "err");
       return;
     }
-    var src = kind === "rfd" ? "" : employeeUploadUrl(found.rec, kind);
+    /* a COE / notice is approved on the portal form itself, never on a scan */
+    var src = kind === "rfd" || kind === "doc" ? "" : employeeUploadUrl(found.rec, kind);
     if (src) {
       toast(host, "Stamping the signed upload…", "");
       try {
@@ -1685,6 +1800,12 @@
     approveItem: approveItem,
     officialUrl: officialUrl,
     isEmploymentContract: isEmploymentContract,
+    isApprovalDoc: isApprovalDoc,
+    APPROVAL_SERIES: APPROVAL_SERIES,
+    adminSignatureSrc: adminSignatureSrc,
+    docSigsFor: docSigsFor,
+    withDocSigs: withDocSigs,
+    withStamp: withStamp,
     approverHtml: approverHtml,
     gateHtml: gateHtml,
     isApproverUnlocked: isApproverUnlocked,
