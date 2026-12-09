@@ -1072,3 +1072,26 @@ function openDailyBulkAssign(deps) {
     if (typeof deps.render === "function") deps.render();
   };
 }
+
+/* 2026-12-08o: the project a site name means, for finding its map pin.
+   Jeffrey's alias list of 4 Dec 2026 (above), read only: "ADMINS" and
+   "Admins 2" are CORCONDEV Office, "Tawason" is Tawason Yard 2, and so on.
+   The Settings tick still only groups the pay summary; nothing stored is
+   rewritten. The time clock warning, HR's off-site flag and the site report
+   crew use this, so a person filed under an old name still meets their pin. */
+function paySiteForPin(name) {
+  var text = paySiteText(name).replace(/\s+/g, " ");
+  if (!text) return "";
+  if (hrIsOffice(text)) return HR_OFFICE_SITE;
+  var key = payCanonKey(text);
+  for (var i = 0; i < PAY_PROJECT_ALIASES.length; i++) {
+    var a = PAY_PROJECT_ALIASES[i];
+    if (a && payCanonKey(a.alias) === key && paySiteText(a.to)) return paySiteText(a.to);
+  }
+  return text;
+}
+
+/* The server (time clock and site report functions) reads the same list. */
+if (typeof module === "object" && module && module.exports && typeof window === "undefined") {
+  module.exports = { PAY_PROJECT_ALIASES: PAY_PROJECT_ALIASES, HR_OFFICE_SITE: HR_OFFICE_SITE, hrIsOffice: hrIsOffice, payCanonKey: payCanonKey, paySiteForPin: paySiteForPin };
+}

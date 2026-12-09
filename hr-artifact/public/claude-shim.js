@@ -1100,8 +1100,14 @@
     loadCompanion("/hr-doc-approval.js", "data-hr-doc-approval");
     /* QR codes: the Phone Time Clock poster (and the iPad signing panel, with hr-doc-sign.js) */
     loadCompanion("/hr-qr.js", "data-hr-qr");
+    /* Daily Manpower: times from the phone clock stay locked; changing one needs a reason (2026-12-09f) */
+    loadCompanion("/hr-dm-lock.js", "data-hr-dm-lock");
     /* Phone Time Clock: HR reviews punches from /clock before they reach Daily Manpower */
     loadCompanion("/hr-timeclock.js", "data-hr-timeclock");
+    /* Site Reports: morning and afternoon reports from /report; HR accepts into Daily Manpower */
+    loadCompanion("/hr-sitereport.js", "data-hr-sitereport");
+    /* 201 Photos: find each person's face in their own 201 scans; the register shows it */
+    loadCompanion("/hr-201-faces.js", "data-hr-201-faces");
     /* after hr-doc-approval.js: send approved documents to employees to sign */
     loadCompanion("/hr-doc-sign.js", "data-hr-doc-sign");
   }

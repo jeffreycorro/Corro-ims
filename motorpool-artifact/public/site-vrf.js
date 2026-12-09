@@ -15,7 +15,10 @@
     ["Fuel reserve", "Fuel reserve — from our drums (withdrawal slip)"],
     ["GCash", "GCash desk"],
     ["Petty Cash", "Petty Cash desk"],
-    ["Cash", "Cash — either desk"]
+    ["Cash", "Cash — either desk"],
+    /* the third out (vrf-orf.js, 2026-12-09): an ORF for the office, filed when Jeffrey approves */
+    ["ORF — Cash", "ORF — Cash (the office picks Petty Cash, GCash or DV)"],
+    ["ORF — Check", "ORF — Check"]
   ];
   var SUPPLIERS = null;
   var SUPPLIERS_LOADING = false;

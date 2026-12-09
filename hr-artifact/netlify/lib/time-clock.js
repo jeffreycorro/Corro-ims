@@ -18,9 +18,20 @@
  *
  * The time of a punch is the server's clock when it arrives, never the
  * phone's. The phone's own time and the stamp time are kept as evidence only.
+ *
+ * 2026-12-08j (Jeffrey, 8 Dec 2026: "Require + fix steps", then for sites
+ * with no signal "Picture time, checked" and "Yes, works offline"):
+ * - No location, no punch. GPS works with no signal; the page shows how to
+ *   allow it on the worker's phone.
+ * - A punch that reaches the server more than 10 minutes after its picture
+ *   was made offline. It counts at the picture time: the phone's clock
+ *   corrected by the server's clock from the last time the page had signal
+ *   (takenAt). work_date follows the time that counts. punched_at stays the
+ *   arrival. clock_check says whether that picture time can be trusted.
  */
 
 const crypto = require("crypto");
+const sitePay = require("../../public/hr-project-pay"); /* 08o: Jeffrey's project alias list */
 
 const KINDS = Object.freeze(["in", "out"]);
 const STATUSES = Object.freeze(["New", "Accepted", "Rejected"]);
@@ -32,6 +43,12 @@ const JPEG_RE = /^data:image\/jpeg;base64,([A-Za-z0-9+/]+=*)$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MANILA_MS = 8 * 3600 * 1000; /* Asia/Manila is UTC+8 all year */
 const MAX_RANGE_DAYS = 62;
+const LATE_MS = 10 * 60 * 1000;          /* later than this = sent from a phone with no signal */
+const MAX_OFFLINE_MS = 7 * 86400 * 1000; /* older pictures fall back to the arrival time */
+const CLOCK_SLACK_MS = 2 * 60 * 1000;    /* how far a phone clock may wander before HR is told */
+/* Added by 20261208000003_hr_time_punches_offline.sql. A site whose table
+   does not have them yet still saves punches, without these columns. */
+const OFFLINE_COLUMNS = Object.freeze(["counted_at", "offline", "sent_phone_time", "clock_check"]);
 
 function str(v) {
   return v == null ? "" : String(v);
@@ -42,11 +59,15 @@ function normNo(v) {
   return str(v).replace(/[^0-9]/g, "").replace(/^0+(?=\d)/, "");
 }
 
+/* Jeffrey, 8 Dec 2026: "make employee number be automatic" — the page no
+   longer asks for it; the number is taken from the 201 file, and HR checks
+   the selfie against the 201 photo before Accept. A number that IS sent (a
+   phone still showing the old page, or a punch it queued) is still checked. */
 function empNoCheck(onFile, typed) {
   const want = normNo(onFile);
   const got = normNo(typed);
+  if (!got) return { ok: true, unchecked: true };
   if (!want) return { ok: true, unchecked: true };
-  if (!got) return { ok: false, code: "no_emp_no", error: "Type your employee number." };
   if (got !== want) return { ok: false, code: "wrong_emp_no", error: "That employee number does not match the name you picked." };
   return { ok: true, unchecked: false };
 }
@@ -216,6 +237,28 @@ function pinnedSites(projects) {
   return out;
 }
 
+/* 08n (Jeffrey, 8 Dec 2026: "yes you can warn them for the distance"):
+   the phone warns a worker who is far from their own site before they tap.
+   Their site is where Daily Manpower last put them, else their 201 project,
+   the same rule the site report uses. The punch is still never refused. */
+function siteKey(name) {
+  return str(name).trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function siteFor(emp, dayRow) {
+  const fromDay = dayRow && typeof dayRow === "object" ? str(dayRow.site).trim() : "";
+  /* 08o: an old name ("ADMINS", "Tawason") means the project it was renamed to */
+  return sitePay.paySiteForPin(fromDay || str(emp && emp.project)).slice(0, 160);
+}
+
+/* The pins the phone checks against, kept on the phone for no-signal sites. */
+function rosterSites(sites) {
+  const r5 = function (v) { return Math.round(v * 1e5) / 1e5; };
+  return (sites || []).map(function (s) {
+    return { name: str(s.name).slice(0, 160), lat: r5(s.lat), lng: r5(s.lng), radius: Math.round(s.radius) };
+  });
+}
+
 function nearestSite(sites, lat, lng) {
   if (!validLatLng(lat, lng)) return null;
   let best = null;
@@ -267,13 +310,16 @@ function punchRow(input, emp, meta, now, sites) {
   let lat = num(body.lat);
   let lng = num(body.lng);
   let accuracy = num(body.accuracy);
-  if (!validLatLng(lat, lng)) { lat = null; lng = null; accuracy = null; }
+  if (!validLatLng(lat, lng)) {
+    return { status: 400, error: { code: "no_location", error: "Turn on Location (GPS) and allow it for this page, then try again. I-on ang Location ug tugoti kini nga page." } };
+  }
   if (accuracy != null) accuracy = Math.max(0, Math.round(accuracy));
-  const gpsError = lat == null ? (str(body.gpsError).trim().slice(0, 160) || "No location from the phone") : "";
+  const gpsError = "";
   const near = nearestSite(sites, lat, lng);
 
   const at = now || new Date();
-  const day = manilaDate(at);
+  const counted = countedTime(at, body);
+  const day = manilaDate(counted.at);
   const row = {
     id: id,
     emp_id: str(emp.id),
@@ -284,6 +330,10 @@ function punchRow(input, emp, meta, now, sites) {
     kind: kind,
     punched_at: at.toISOString(),
     work_date: day,
+    counted_at: counted.at.toISOString(),
+    offline: counted.offline,
+    sent_phone_time: isoOrEmpty(body.sentAt) || null,
+    clock_check: counted.check,
     taken_at: isoOrEmpty(body.takenAt) || null,
     phone_time: isoOrEmpty(body.phoneTime) || null,
     lat: lat,
@@ -302,16 +352,74 @@ function punchRow(input, emp, meta, now, sites) {
   return { status: 200, row: row, photo: photo.bytes };
 }
 
-/* What the phone sees after a punch. */
+/* The time a punch counts at. Online: when it arrived. Sent late from a
+   phone with no signal: when the picture was taken (takenAt, already on the
+   server's clock), unless that time cannot be right. check:
+     ""          nothing to say
+     "no_sync"   the page never reached the server before the punch, so the
+                 picture time is the phone's own clock
+     "changed"   the phone's clock moved between the punch and sending it
+     "moved_back" the clock went back while the page was open
+     "future"    the picture time is after the arrival: arrival used
+     "too_old"   sent more than 7 days later: arrival used */
+function countedTime(arrival, body) {
+  const b = body || {};
+  const got = arrival.getTime();
+  const taken = Date.parse(str(b.takenAt));
+  if (!isFinite(taken) || got - taken <= LATE_MS) {
+    return { at: arrival, offline: false, check: isFinite(taken) && taken - got > CLOCK_SLACK_MS ? "future" : "" };
+  }
+  if (got - taken > MAX_OFFLINE_MS) return { at: arrival, offline: true, check: "too_old" };
+  return { at: new Date(taken), offline: true, check: clockCheck(arrival, b) };
+}
+
+function clockCheck(arrival, body) {
+  const c = (body && body.clock) || {};
+  if (c.synced === false) return "no_sync";
+  /* offset at the punch (picture time − phone time) vs at sending (arrival − phone time) */
+  const taken = Date.parse(str(body.takenAt));
+  const phone = Date.parse(str(body.phoneTime));
+  const sent = Date.parse(str(body.sentAt));
+  if (isFinite(taken) && isFinite(phone) && isFinite(sent)) {
+    const atPunch = taken - phone;
+    const atSend = arrival.getTime() - sent;
+    if (Math.abs(atPunch - atSend) > CLOCK_SLACK_MS) return "changed";
+  }
+  /* same page since the last server contact: the phone clock must not run
+     slower than the page's own steady timer (a sleeping phone only makes
+     the timer slower, never the clock) */
+  const pe = num(c.perfElapsed), ce = num(c.phoneElapsed);
+  if (c.sameSession && pe != null && ce != null && ce - pe < -CLOCK_SLACK_MS) return "moved_back";
+  return "";
+}
+
+/* A table without the 08j columns: PostgREST names the missing column. */
+function missingColumn(err) {
+  const d = (err && err.details) || {};
+  const text = str(d.message || (err && err.message));
+  return d.code === "PGRST204" || d.code === "42703" || /column/i.test(text) && /(could not find|does not exist)/i.test(text);
+}
+function withoutOfflineColumns(row) {
+  const out = Object.assign({}, row);
+  OFFLINE_COLUMNS.forEach(function (k) { delete out[k]; });
+  return out;
+}
+
+/* What the phone sees after a punch. clock is the time that counts. */
 function receipt(row) {
+  const counted = row.counted_at ? new Date(row.counted_at) : new Date(row.punched_at);
   return {
     ok: true,
     id: str(row.id),
     kind: str(row.kind),
-    at: str(row.punched_at),
-    clock: manilaClock(new Date(row.punched_at)),
+    at: str(row.counted_at || row.punched_at),
+    clock: manilaClock(counted),
+    arrived: str(row.punched_at),
+    arrivedClock: manilaClock(new Date(row.punched_at)),
+    offline: !!row.offline,
     date: str(row.work_date),
     name: str(row.emp_name),
+    empNo: str(row.emp_no),
   };
 }
 
@@ -352,16 +460,25 @@ function decision(body, who, now) {
 }
 
 /* Columns HR reads. Not the IP or browser: those stay in the table for a dispute. */
-const LIST_COLUMNS = [
+const BASE_LIST_COLUMNS = [
   "id", "emp_id", "emp_no", "emp_name", "emp_project", "no_check", "kind", "punched_at", "work_date",
   "taken_at", "phone_time", "lat", "lng", "accuracy_m", "gps_error", "near_site", "near_site_m",
   "near_site_radius_m", "photo_path", "status", "decided_at", "decided_by", "decision_note", "applied",
 ];
+const LIST_COLUMNS = BASE_LIST_COLUMNS.concat(OFFLINE_COLUMNS);
 
 module.exports = {
+  BASE_LIST_COLUMNS,
+  CLOCK_SLACK_MS,
   DEFAULT_RADIUS_M,
   KINDS,
+  LATE_MS,
   LIST_COLUMNS,
+  OFFLINE_COLUMNS,
+  clockCheck,
+  countedTime,
+  missingColumn,
+  withoutOfflineColumns,
   MAX_PHOTO,
   STATUSES,
   activeOn,
@@ -369,11 +486,13 @@ module.exports = {
   decision,
   decodePhoto,
   empNoCheck,
+  isoOrEmpty,
   manilaClock,
   manilaDate,
   metersBetween,
   nearestSite,
   normNo,
+  num,
   pinnedSites,
   punchId,
   publicId,
@@ -382,7 +501,12 @@ module.exports = {
   receipt,
   rosterName,
   rosterOf,
+  rosterSites,
+  siteFor,
+  siteKey,
+  sitePin: sitePay.paySiteForPin,
   sepRosterMap,
   statusIsLive,
   statusIsSeparated,
+  validLatLng,
 };

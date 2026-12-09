@@ -5,7 +5,8 @@
  *
  * Employee (no login, corcondev-hr.netlify.app/clock):
  *   roster  {}                                        → {now, people:[{id, name}]}
- *   punch   {clientId, empId, empNo, kind, photo,
+ *   punch   {clientId, empId, kind, photo, [empNo: old pages only],
+ *            sentAt, clock:{synced, sameSession, perfElapsed, phoneElapsed},
  *            lat, lng, accuracy, gpsError,
  *            takenAt, phoneTime}                      → {at, clock, date, name}
  * HR (signed in):
@@ -91,6 +92,12 @@ function defaultStore() {
       const rows = await supabase.rest({ method: "GET", path: "/rest/v1/docs", query: "collection=eq.projects&select=id,data" });
       return (Array.isArray(rows) ? rows : []).map(function (r) { return r && r.data; }).filter(Boolean);
     },
+    /* the latest Daily Manpower day on or before `date`: where HR has put people */
+    async latestDay(date) {
+      const id = "d" + String(date).replace(/-/g, "");
+      const rows = await supabase.rest({ method: "GET", path: "/rest/v1/docs", query: "collection=eq.daily&id=lte." + enc(id) + "&order=id.desc&limit=1&select=id,rows:data->rows" });
+      return Array.isArray(rows) && rows[0] ? { id: rows[0].id, rows: rows[0].rows || {} } : null;
+    },
     async putPhoto(path, bytes) {
       let res = await storageCall("POST", "/object/" + BUCKET + "/" + path, bytes, "image/jpeg");
       if (!res.ok && (res.status === 404 || /bucket not found/i.test(JSON.stringify(res.json || "")))) {
@@ -122,18 +129,42 @@ function defaultStore() {
       return Array.isArray(rows) && rows[0] ? rows[0] : null;
     },
     async insertPunch(row) {
-      const rows = await supabase.rest({ method: "POST", path: TABLE, query: "on_conflict=id", prefer: "resolution=ignore-duplicates,return=representation", body: row });
+      const post = function (body) {
+        return supabase.rest({ method: "POST", path: TABLE, query: "on_conflict=id", prefer: "resolution=ignore-duplicates,return=representation", body: body });
+      };
+      let rows;
+      try {
+        rows = await post(row);
+      } catch (err) {
+        /* the 08j columns are not on the table yet: save the punch without them */
+        if (!clock.missingColumn(err)) throw err;
+        rows = await post(clock.withoutOfflineColumns(row));
+      }
       return Array.isArray(rows) ? rows[0] || null : rows;
     },
     async listPunches(from, to) {
-      const query = "select=" + clock.LIST_COLUMNS.join(",") + "&work_date=gte." + enc(from) + "&work_date=lte." + enc(to)
-        + "&order=work_date.desc,punched_at.asc&limit=5000";
-      const rows = await supabase.rest({ method: "GET", path: TABLE, query: query });
+      const get = function (cols) {
+        const query = "select=" + cols.join(",") + "&work_date=gte." + enc(from) + "&work_date=lte." + enc(to)
+          + "&order=work_date.desc,punched_at.asc&limit=5000";
+        return supabase.rest({ method: "GET", path: TABLE, query: query });
+      };
+      let rows;
+      try { rows = await get(clock.LIST_COLUMNS); } catch (err) {
+        if (!clock.missingColumn(err)) throw err;
+        rows = await get(clock.BASE_LIST_COLUMNS);
+      }
       return Array.isArray(rows) ? rows : [];
     },
     async patchPunches(ids, fromStatus, patch) {
-      const query = "id=in.(" + ids.map(enc).join(",") + ")&status=eq." + enc(fromStatus) + "&select=" + clock.LIST_COLUMNS.join(",");
-      const rows = await supabase.rest({ method: "PATCH", path: TABLE, query: query, prefer: "return=representation", body: patch });
+      const go = function (cols) {
+        const query = "id=in.(" + ids.map(enc).join(",") + ")&status=eq." + enc(fromStatus) + "&select=" + cols.join(",");
+        return supabase.rest({ method: "PATCH", path: TABLE, query: query, prefer: "return=representation", body: patch });
+      };
+      let rows;
+      try { rows = await go(clock.LIST_COLUMNS); } catch (err) {
+        if (!clock.missingColumn(err)) throw err;
+        rows = await go(clock.BASE_LIST_COLUMNS);
+      }
       return Array.isArray(rows) ? rows : [];
     },
   };
@@ -185,9 +216,18 @@ function makeHandler(deps) {
 
   async function roster() {
     const at = now();
-    const r = await liveRoster(at);
-    const people = r.list.map(function (p) { return { id: p.id, name: p.name }; });
-    return json(200, { ok: true, now: at.toISOString(), today: clock.manilaDate(at), people: people });
+    const today = clock.manilaDate(at);
+    const [r, projects, day] = await Promise.all([
+      liveRoster(at),
+      store.projects(),
+      typeof store.latestDay === "function" ? store.latestDay(today).catch(function () { return null; }) : null,
+    ]);
+    const rows = (day && day.rows) || {};
+    /* 08n: each person's site and the pinned sites, so the phone can warn a
+       worker far from their site, with or without signal. No numbers, rates
+       or 201 ids: the site report already shows who works where. */
+    const people = r.list.map(function (p) { return { id: p.id, name: p.name, site: clock.siteFor(r.byId[p.empId], rows[p.empId]) }; });
+    return json(200, { ok: true, now: at.toISOString(), today: today, people: people, sites: clock.rosterSites(clock.pinnedSites(projects)) });
   }
 
   async function punch(body, event) {
@@ -202,7 +242,7 @@ function makeHandler(deps) {
     if (id) {
       /* the phone retrying a punch the server already has */
       const had = await store.getPunch(id);
-      if (had) return json(200, Object.assign(clock.receipt(had), { repeat: true }));
+      if (had) return json(200, Object.assign(clock.receipt(had), { repeat: true, now: at.toISOString() }));
     }
     /* the opaque id from the list → the active 201 file it stands for */
     const r = pid ? await liveRoster(at) : { list: [], byId: {} };
@@ -224,9 +264,10 @@ function makeHandler(deps) {
     const saved = await store.insertPunch(made.row);
     if (!saved) {
       const had = await store.getPunch(made.row.id);
-      return json(200, Object.assign(clock.receipt(had || made.row), { repeat: true }));
+      return json(200, Object.assign(clock.receipt(had || made.row), { repeat: true, now: at.toISOString() }));
     }
-    return json(200, clock.receipt(saved));
+    /* the row as built: a table without the 08j columns returns it without counted_at */
+    return json(200, Object.assign(clock.receipt(Object.assign({}, made.row, saved)), { now: at.toISOString() }));
   }
 
   async function list(body) {
@@ -268,3 +309,4 @@ function makeHandler(deps) {
 
 exports.handler = makeHandler();
 exports.makeHandler = makeHandler;
+exports.defaultStore = defaultStore; /* tests: the fallback for a table without the 08j columns */

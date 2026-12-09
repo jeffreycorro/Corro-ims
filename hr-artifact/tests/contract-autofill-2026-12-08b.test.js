@@ -103,8 +103,8 @@ function projectWorker(over) {
 }
 
 describe("2026-12-08b a renewal from the last contract on file", () => {
-  it("is build 2026-12-08g", () => {
-    assert.match(html, /const BUILD = "2026-12-08g"/);
+  it("is build 2026-12-09h", () => {
+    assert.match(html, /const BUILD = "2026-12-09h"/);
   });
 
   it("starts the day after 2026 - 97 ends, runs the same three months, and names it as the prior contract", () => {
@@ -255,5 +255,67 @@ describe("2026-12-08b the composer", () => {
 
   it("saves a typed project location on the project, not on one person", () => {
     assert.match(html, /put\("projects", pj\.id, Object\.assign\(clone\(pj\), \{ location:writes\.projectLocation \}\)\)/);
+  });
+});
+
+/* 2026-12-08g — a new hire whose start and end dates are typed on the 201 record
+   is getting his FIRST contract: no renewal, no previous contract no. (Pedro, a
+   sample new hire in the HR guide, opened on the Renewal form with a made-up
+   renewal after his own dates.) */
+function newHire(over) {
+  return projectWorker(Object.assign({
+    id: "e1403", name: "Reyes, Pedro", empNo: "1403", position: "Laborer",
+    contractNo: "", contractStart: "2026-12-10", contractEnd: "2027-03-09", contracts: [], docs: {},
+    rates: [{ on: "2026-12-08", from: "2026-12-10", rate: 480, rateType: "Daily", allowance: 0, source: "hiring" }],
+    dailyRate: 480,
+  }, over || {}));
+}
+
+describe("2026-12-08g a new hire's first contract", () => {
+  it("is not a contract to renew: no last contract, Generate opens on the Definite Period form", () => {
+    const e = newHire();
+    const api = load(baseState(e));
+    assert.equal(api.lastContract(e), null);
+    assert.equal(api.defaultContractTpl(e), "t_proj_ccd");
+  });
+
+  it("the first-contract form takes his own dates from the 201 record", () => {
+    const e = newHire();
+    const st = baseState(e);
+    const body = "from {{CONTRACT_START}} until {{CONTRACT_END}} at {{RATE_WORDS}} ({{DAILY_RATE}})";
+    const a = load(st).contractAuto(e, { name: "Project-Based Contract — Definite Period (company form)" }, body);
+    assert.equal(a.renewal, false);
+    const raw = Object.fromEntries(a.rows.map((r) => [r.t, r.raw]));
+    assert.equal(raw.CONTRACT_START, "2026-12-10");
+    assert.equal(raw.CONTRACT_END, "2027-03-09");
+    assert.equal(a.ctx.DAILY_RATE, "₱480.00");
+  });
+
+  it("picked by hand, the Renewal form asks for the previous contract instead of inventing one", () => {
+    const e = newHire();
+    const a = load(baseState(e)).contractAuto(e, null, RENEW_BODY);
+    assert.equal(a.rows.some((r) => r.t === "PRIOR_CONTRACT_NO" || r.t === "CONTRACT_START"), false);
+    assert.ok(a.notes.some((n) => /No earlier contract/.test(n)));
+  });
+
+  it("a contract number on the record still makes the record's term the last contract", () => {
+    const e = newHire({ contractNo: "2026 - 50" });
+    const api = load(baseState(e));
+    assert.equal(JSON.stringify(api.lastContract(e)), JSON.stringify({ no: "2026 - 50", start: "2026-12-10", end: "2027-03-09" }));
+    assert.equal(api.defaultContractTpl(e), "t_projrenew_ccd");
+  });
+
+  it("so does a signed contract on file whose number nobody recorded", () => {
+    const e = newHire({ docs: { contract: { s: "on" } } });
+    const api = load(baseState(e));
+    assert.equal(JSON.stringify(api.lastContract(e)), JSON.stringify({ no: "", start: "2026-12-10", end: "2027-03-09" }));
+    assert.equal(api.defaultContractTpl(e), "t_projrenew_ccd");
+  });
+
+  it("and so does a CON number already taken for him in the portal", () => {
+    const e = newHire();
+    const st = baseState(e, { docreg: { d1: { id: "d1", seriesKey: "CON", empId: "e1403", no: "2026 - 98", status: "Issued", date: "2026-12-08" } } });
+    const api = load(st);
+    assert.equal(api.lastContract(e).no, "2026 - 98");
   });
 });

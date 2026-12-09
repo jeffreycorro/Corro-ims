@@ -9,6 +9,7 @@
  */
 
 const { commitIssue, mergeReserveDetailed } = require("./vrf-issue");
+const VrfLiquidation = require("../../public/vrf-liquidation");
 const slipNo = require("../../public/ws-number");
 const slipSeries = require("../../public/slip-number");
 const { allocNext } = require("./ws-number");
@@ -122,7 +123,9 @@ function mergeLedgerRows(existing, vrfNo, incoming, mode) {
   });
   const kept = (existing || []).filter((row) => !row || String(row.vrf) !== no);
   const mine = (existing || []).filter((row) => row && String(row.vrf) === no);
-  const nextMine = mode === "replace" ? incoming || [] : mine.concat(incoming || []);
+  const requested = mode === "replace" ? "replace" : "append";
+  const writeMode = VrfLiquidation.ledgerLiquidationWriteMode(mine, incoming || [], requested);
+  const nextMine = writeMode === "replace" ? incoming || [] : mine.concat(incoming || []);
   return kept.concat(nextMine);
 }
 
@@ -275,7 +278,8 @@ async function mergeLedgerDoc(spec, io) {
     assertSiblingVrfsKept(before, rows, vrf);
     await casWrite(io, "ledger", month, { month, rows }, rec && rec.updated_at, attempt, limit);
     if (spec.ensureIndex) await ensureMonthIndexed(io, month);
-    return { ok: true, kind: "ledger", vrf, attempts: attempt + 1, wrote: (spec.rows || []).length };
+    const writeMode = VrfLiquidation.ledgerLiquidationWriteMode(priorMine, spec.rows || [], mode);
+    return { ok: true, kind: "ledger", vrf, mode: writeMode, attempts: attempt + 1, wrote: (spec.rows || []).length };
   });
 }
 

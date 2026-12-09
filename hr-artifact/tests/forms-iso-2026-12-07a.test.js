@@ -63,8 +63,8 @@ function load(forms) {
 }
 
 describe("2026-12-07a ISO badge and form numbers on every printed form", () => {
-  it("is build 2026-12-08g", () => {
-    assert.match(html, /const BUILD = "2026-12-08g"/);
+  it("is build 2026-12-09h", () => {
+    assert.match(html, /const BUILD = "2026-12-09h"/);
   });
 
   it("numbers every controlled form and dates every revision", () => {
@@ -73,7 +73,7 @@ describe("2026-12-07a ISO badge and form numbers on every printed form", () => {
       leave: "R41", ca: "R40", clearance: "R50", evaluation: "R43", checklist: "R39", discipline: "R38",
       interview: "R36", handbook: "R30", ncr: "R16", payweek: "R72", payadmin: "R73", payslip: "R74",
       memo: "R75", minutes: "R76", coe: "R77", alr: "R78", rffi: "R79", daily: "R80", incident: "R81",
-      nte: "R82", contract: "R83", quitclaim: "R84", exam: "R85", hirepack: "R86", training: "R87",
+      nte: "R82", contract: "R83", quitclaim: "R84", exam: "R85", hirepack: "R86", training: "R06",
       gapreport: "R88", reminder: "R89", attrec: "R90", otplan: "R91", otreport: "R92", rfd: "R93",
     };
     const list = ctx.formList();
@@ -142,7 +142,7 @@ describe("2026-12-07a ISO badge and form numbers on every printed form", () => {
     assert.equal(api.decoratePaperHtml(withBadge, {}, null), withBadge);
   });
 
-  it("prints the Role Training Record (R87) from the enrollment on the employee record", () => {
+  it("prints the Role Training Record (R06) from the enrollment on the employee record", () => {
     const ctx = load();
     ["pfTitle", "pfBand", "pfRows", "pfNote", "pfSign", "trainingRecordBody", "pfControlLine"].forEach((n) => {
       vm.runInContext(extractFunction(html, n), ctx);
@@ -167,7 +167,7 @@ describe("2026-12-07a ISO badge and form numbers on every printed form", () => {
     assert.match(out, /Overdue/);
     assert.match(out, />Trainee</);
     assert.match(out, />Trainer \/ Supervisor</);
-    assert.match(out, /R87/);
+    assert.match(out, /R06/);
     assert.match(out, /ISO 9001:2015 Cert\. PH1504/);
     assert.match(html, /"data-trprint": el=>\{ const \[id,pg\]=el\.dataset\.trprint\.split\("\|"\); printTrainingRecord\(id,pg\); \}/);
     assert.equal((html.match(/data-trprint="'\+esc\(/g) || []).length, 3, "training sheet, people list and employee file");
