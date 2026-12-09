@@ -6,18 +6,22 @@
  *
  * The person filing (no login, corcondev-hr.netlify.app/report):
  *   start   {}                     → {now, today, sites:[name], people:[{id, name}]}
- *   crew    {site}                 → {site, people:[{id, name, timedIn, fromElsewhere}],
- *                                      lastNight: null | {otDate, start, task, people:[{id, name, until, hours}]}}
+ *   crew    {site, date (09f)}     → {site, date, people:[{id, name, timedIn, fromElsewhere, dm}],
+ *                                      lastNight: null | {otDate, start, task, people:[{id, name, until, hours}]},
+ *                                      dmStarted, prevPm (09f): null | {date, filer, people:[{id, name, present}]}}
  *   report  {clientId, site, part: am|pm, filerId, people:[{id, present}],
  *            work, photos:[jpeg data URLs, 1..8], lat, lng, accuracy,
  *            files (09d): [{name, data: data URL}] 0..3, PDF/Word/Excel/CSV/text, 3 MB in all,
+ *            forDate (09f): "" | today | yesterday,
  *            takenAt, phoneTime, sentAt, clock,
  *            ot (08p): afternoon {start, task, reason, people:[{id, until}]}
  *                      morning   {description, people:[{id, did, until, noReason, noNote, notInPlanReason}]}}
  *            → receipt
  * HR (signed in):
- *   list    {from, to}             → {rows, photos:{path: url}, files:{path: url}}
+ *   list    {from, to, withPrev}   → {rows, photos:{path: url}, files:{path: url},
+ *                                      prev (09f, withPrev): the afternoon reports of the 3 days before `from`}
  *   decide  {ids, status, note, applied} → {rows}
+ *   edit    {id, people:[{empId, present}]} (09f) → {row}
  *
  * Reports live in public.hr_site_reports
  * (supabase/migrations/20261208000005_hr_site_reports.sql), photos in the
@@ -63,10 +67,11 @@ const EMP_SELECT = [
   "deleted:data->>deleted",
 ].join(",");
 
-/* Read with every column; without files before migration 20261209000001
-   (2026-12-09d), and without ot too before 20261208000006 (08p). */
+/* Read with every column; without edits before migration 20261209000002
+   (09f), without files too before 20261209000001 (09d), and without ot too
+   before 20261208000006 (08p). */
 async function withColumns(run) {
-  const sets = [sr.LIST_COLUMNS, sr.NO_FILES_LIST_COLUMNS, sr.BASE_LIST_COLUMNS];
+  const sets = [sr.LIST_COLUMNS, sr.NO_EDITS_LIST_COLUMNS, sr.NO_FILES_LIST_COLUMNS, sr.BASE_LIST_COLUMNS];
   for (let i = 0; ; i++) {
     try {
       return await run(sets[i]);
@@ -258,6 +263,30 @@ function defaultStore() {
         throw err;
       }
     },
+    /* 09f: the afternoon reports a morning report is matched with */
+    async pmReports(from, to) {
+      const query = "select=id,work_date,part,site,status,counted_at,submitted_at,filer_name,people&part=eq.pm&status=neq.Rejected"
+        + "&work_date=gte." + enc(from) + "&work_date=lte." + enc(to) + "&order=counted_at.asc&limit=500";
+      const rows = await supabase.rest({ method: "GET", path: TABLE, query: query });
+      return Array.isArray(rows) ? rows : [];
+    },
+    /* 09f: HR's edit, only while the report is still waiting */
+    async patchReport(id, patch) {
+      try {
+        const rows = await withColumns(function (cols) {
+          const query = "id=eq." + enc(id) + "&status=eq.New&select=" + cols.join(",");
+          return supabase.rest({ method: "PATCH", path: TABLE, query: query, prefer: "return=representation", body: patch });
+        });
+        return Array.isArray(rows) ? rows : [];
+      } catch (err) {
+        if (clock.missingColumn(err) && sr.missingColumnName(err) === "edits") {
+          const e = new Error("Editing site reports needs the database update first (migration 20261209000002). Ask Jeffrey.");
+          e.statusCode = 503;
+          throw e;
+        }
+        throw err;
+      }
+    },
     /* 08q: the plans that already have a Morning OT Report in the portal */
     async otConfirmed(from, to) {
       const query = "collection=eq.otreps&data->>otDate=gte." + enc(from) + "&data->>otDate=lte." + enc(to) + "&select=id,planId:data->>planId&limit=1000";
@@ -344,15 +373,36 @@ function makeHandler(deps) {
     return sr.lastNightOf({ reports: reports, plans: plans, confirmed: confirmed, site: site, date: date });
   }
 
+  /* 09f: the afternoon report this morning's is matched with */
+  async function prevPm(site, date) {
+    if (typeof store.pmReports !== "function") return null;
+    const from = new Date(Date.parse(date + "T00:00:00Z") - 3 * 86400000).toISOString().slice(0, 10);
+    const to = new Date(Date.parse(date + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
+    const reports = await store.pmReports(from, to).catch(function () { return []; });
+    return sr.prevPmOf({ reports: reports, site: site, date: date });
+  }
+
   async function crew(body) {
     const at = now();
-    const today = clock.manilaDate(at);
-    const [r, projects, day, punches] = await Promise.all([liveRoster(at), store.projects(), store.latestDay(today), store.punches(today)]);
+    /* 09f: today, or yesterday for a report filed late */
+    const when = sr.workDateOf(body.date, clock.manilaDate(at));
+    if (when.status) return json(when.status, when.error);
+    const date = when.date;
+    const [r, projects, day, punches] = await Promise.all([liveRoster(at), store.projects(), store.latestDay(date), store.punches(date)]);
     const site = sr.findSite(sr.activeSites(projects), body.site);
     if (!site) return json(400, { code: "bad_site", error: "Pick your site from the list." });
-    const people = sr.crewOf({ site: site, list: r.list, employees: r.employees, day: day, punches: punches });
-    const night = await lastNight(site, today);
-    return json(200, { ok: true, now: at.toISOString(), site: site, people: people, lastNight: sr.lastNightForPhone(night, r.list) });
+    const dm = sr.dmCheckOf(day, date);
+    const people = sr.crewOf({ site: site, list: r.list, employees: r.employees, day: day, punches: punches }).map(function (p) {
+      const hit = r.byPid[p.id];
+      return Object.assign({}, p, { dm: hit ? dm.of(hit.empId) : "" });
+    });
+    const [night, prev] = await Promise.all([when.late ? null : lastNight(site, date), prevPm(site, date)]);
+    return json(200, {
+      ok: true, now: at.toISOString(), site: site, date: date, late: when.late, people: people,
+      lastNight: sr.lastNightForPhone(night, r.list),
+      dmStarted: dm.started,
+      prevPm: sr.prevPmForPhone(prev, r.list),
+    });
   }
 
   async function report(body, event) {
@@ -370,9 +420,10 @@ function makeHandler(deps) {
     const [r, projects] = await Promise.all([liveRoster(at), store.projects()]);
     /* 08p: the morning report confirms last night's plan for its own day */
     let night = null;
-    if (String(body.part) === "am") {
+    const when = sr.workDateOf(body.forDate, clock.manilaDate(clock.countedTime(at, body).at));
+    if (String(body.part) === "am" && !when.status && !when.late) {
       const site = sr.findSite(sr.activeSites(projects), body.site);
-      if (site) night = await lastNight(site, clock.manilaDate(clock.countedTime(at, body).at));
+      if (site) night = await lastNight(site, when.date);
     }
     const made = sr.reportRow(body, {
       filer: r.byPid[String(body.filerId || "").slice(0, 40)] || null,
@@ -409,7 +460,30 @@ function makeHandler(deps) {
     if (attached.length && typeof store.signFiles === "function") {
       try { files = await store.signFiles(attached); } catch (e) { files = {}; }
     }
-    return json(200, { ok: true, from: range.from, to: range.to, rows: rows, photos: photos, files: files });
+    /* 09f: the afternoon reports the morning ones are matched with */
+    let prev = [];
+    if (body.withPrev && typeof store.pmReports === "function") {
+      const pf = new Date(Date.parse(range.from + "T00:00:00Z") - 3 * 86400000).toISOString().slice(0, 10);
+      const pt = new Date(Date.parse(range.from + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
+      try { prev = await store.pmReports(pf, pt); } catch (e) { prev = []; }
+    }
+    return json(200, { ok: true, from: range.from, to: range.to, rows: rows, photos: photos, files: files, prev: prev });
+  }
+
+  /* 09f: HR changes who is on a waiting report and who is here */
+  async function edit(body, who) {
+    const id = String(body.id || "");
+    if (!/^sr_[0-9a-f]{32}$/.test(id)) return json(400, { code: "bad_request", error: "Which report?" });
+    const [row, emps, dead] = await Promise.all([store.getReport(id), store.employees(), store.tombstones()]);
+    const byId = {};
+    (emps || []).forEach(function (e) {
+      if (e && e.id) byId[e.id] = { name: clock.rosterName(e.name), deleted: e.deleted === true || e.deleted === "true" || !!(dead || {})[e.id] };
+    });
+    const made = sr.editPeople(row, body, { employees: byId }, who, now());
+    if (made.status !== 200) return json(made.status, made.error);
+    const rows = await store.patchReport(id, made.patch);
+    if (!rows.length) return json(409, { code: "changed", error: "The report was accepted or rejected meanwhile. Refresh." });
+    return json(200, { ok: true, row: rows[0] });
   }
 
   async function decide(body, who) {
@@ -432,6 +506,7 @@ function makeHandler(deps) {
       if (!who) return json(401, { code: "needs_reauth", error: "Sign in to the HR portal first." });
       if (action === "list") return await list(body);
       if (action === "decide") return await decide(body, who);
+      if (action === "edit") return await edit(body, who);
       return json(400, { code: "bad_request", error: "Unknown action." });
     } catch (err) {
       const code = err && err.statusCode ? err.statusCode : err instanceof SyntaxError ? 400 : 500;

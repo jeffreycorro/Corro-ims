@@ -89,6 +89,12 @@
   .th{position:relative}
   .th img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;display:block}
   .th button{position:absolute;top:3px;right:3px;min-height:0;width:30px;height:30px;padding:0;border-radius:50%;background:rgba(0,0,0,.62);color:#fff;border:0;font-size:19px;line-height:30px}
+  /* 2026-12-09f: the day, the morning match, the Daily Manpower check */
+  .seg.day{margin-top:8px}
+  .seg.day button{min-height:46px;padding:6px 8px}
+  .match{font-size:14px;padding:8px 10px;border-radius:8px;background:#f3f5f8;margin-top:10px}
+  .match.warn{background:#fff6e0;color:#5a3d00}
+  .match .ceb{display:inline;margin-left:4px}
   /* files (2026-12-09d) */
   .attach{width:100%;margin-top:10px}
   .files{list-style:none;margin:6px 0 0;padding:0}
@@ -146,10 +152,16 @@
       <button type="button" data-part="am">Morning<span class="ceb">Buntag</span></button>
       <button type="button" data-part="pm">Afternoon<span class="ceb">Hapon</span></button>
     </div>
+    <div class="seg day" role="group" aria-label="Today or yesterday">
+      <button type="button" data-day="0" class="on">Today<span class="ceb" id="day-0">Karon</span></button>
+      <button type="button" data-day="-1">Yesterday<span class="ceb" id="day-1">Gahapon</span></button>
+    </div>
+    <div class="muted small" id="day-note" hidden>For a report that was not sent yesterday. HR sees it as filed late, and it has no overtime.<span class="ceb">Para sa report nga wala ma-send gahapon. Makita sa HR nga late, ug walay overtime.</span></div>
 
     <h2 style="margin-top:16px"><span class="n">4</span>Who is at the site<span class="ceb">Tsekan kung kinsa ang naa sa site</span></h2>
     <div class="muted small" id="crew-count"></div>
     <div class="crew" id="crew"><div class="none">Loading the names…</div></div>
+    <div class="match" id="match" hidden></div>
     <details class="add" id="add-box">
       <summary>Someone is missing? Add a name<span class="ceb">Naay kulang? I-add ang ngalan</span></summary>
       <input type="search" id="aq" placeholder="Type a surname" autocomplete="off" autocapitalize="words" spellcheck="false" aria-label="Add a name">
@@ -234,6 +246,10 @@
   var otPm = { on: false, start: "17:00", task: "", reason: "", pick: {} };   /* pick: {crewId: until} */
   var otAm = { ans: {}, extra: [], description: "" };                         /* ans: {crewId: {did, until, noReason, noNote}} */
   var lastNight = null;     /* {otDate, start, task, people:[{id, name, until, hours}]} from the server */
+  /* 2026-12-09f */
+  var forDate = "";         /* "" = today; yesterday's date for a report filed late */
+  var prevPm;               /* the afternoon report this morning is matched with: undefined = not known (no signal), null = none */
+  var dmStarted = null;     /* Daily Manpower for the report's day opened by HR; null = not known */
 
   function $(id) { return document.getElementById(id); }
   function esc(s) {
@@ -391,26 +407,108 @@
       ? "What the crew will work on today (optional) · Unsa ang trabahoon karon"
       : "What the crew finished today (optional) · Unsa ang nahuman karon";
     drawOt();
+    drawMatch();
     ready();
+  }
+
+  /* ---- 2026-12-09f: today or yesterday ---- */
+  function addDay(d, n) { return new Date(Date.parse(d + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10); }
+  function shortDay(d) { return manila(new Date(Date.parse(d + "T12:00:00+08:00")), { weekday: "short", day: "numeric", month: "short" }); }
+  function reportDate() { return forDate || today(); }
+  function drawDays() {
+    var t = today();
+    $("day-0").textContent = shortDay(t);
+    $("day-1").textContent = shortDay(addDay(t, -1));
+    Array.prototype.forEach.call(document.querySelectorAll("[data-day]"), function (b) {
+      b.className = (b.getAttribute("data-day") === "-1") === !!forDate ? "on" : "";
+    });
+    $("day-note").hidden = !forDate;
+  }
+  function setDay(n) {
+    var want = n === -1 ? addDay(today(), -1) : "";
+    if (want === forDate) return;
+    forDate = want;
+    drawDays();
+    if (site) loadCrew();
+    drawOt();
+    drawMatch();
+    ready();
+  }
+
+  /* ---- 2026-12-09f: the morning matched with the last afternoon report;
+     the afternoon checked with Daily Manpower ---- */
+  function namesOf(list) { return list.map(function (p) { return esc(p.name); }).join(", "); }
+  function drawMatch() {
+    var box = $("match");
+    if (!site || !part || !crew.length) { box.hidden = true; return; }
+    var day = reportDate();
+    var h = "", warn = false;
+    if (part === "am") {
+      if (prevPm === undefined) {
+        h = "No signal: this morning can't be matched with the last afternoon report now. HR will see it.";
+      } else if (!prevPm) {
+        warn = true;
+        h = "No afternoon report from " + esc(shortDay(addDay(day, -1))) + " to match this morning with. HR will see it."
+          + '<span class="ceb">Walay report sa hapon nga matandi.</span>';
+      } else {
+        var then = {};
+        prevPm.people.forEach(function (x) { if (x.present && x.id) then[x.id] = true; });
+        var nowIds = {};
+        var nowHere = crew.filter(function (p) { return p.present; });
+        nowHere.forEach(function (p) { nowIds[p.id] = true; });
+        var gone = prevPm.people.filter(function (x) { return x.present && !(x.id && nowIds[x.id]); });
+        var fresh = nowHere.filter(function (p) { return !then[p.id]; });
+        h = "Matched with the afternoon report of " + esc(shortDay(prevPm.date)) + (prevPm.filer ? " (" + esc(prevPm.filer) + ")" : "") + ".";
+        if (gone.length) { warn = true; h += "<br><b>Here that afternoon, not ticked now:</b> " + namesOf(gone) + '<span class="ceb">Naa niadtong hapon, wala ma-tsek karon.</span>'; }
+        if (fresh.length) { warn = true; h += "<br><b>Not in that afternoon's report:</b> " + namesOf(fresh) + '<span class="ceb">Wala sa report sa hapon.</span>'; }
+        if (!gone.length && !fresh.length) h += " Same people.";
+      }
+    } else {
+      var ticked = crew.filter(function (p) { return p.present; });
+      if (dmStarted === null) {
+        h = "No signal: Daily Manpower can't be checked now. HR checks it when they accept.";
+      } else if (!dmStarted) {
+        h = "Daily Manpower for " + esc(shortDay(day)) + " is not started yet. HR checks it when they accept.";
+      } else {
+        var missing = ticked.filter(function (p) { return p.dm === "missing"; });
+        var notPresent = ticked.filter(function (p) { return p.dm === "not"; });
+        var unknown = ticked.filter(function (p) { return !p.dm; });
+        if (missing.length) { warn = true; h += "<b>Not on Daily Manpower for " + esc(shortDay(day)) + ":</b> " + namesOf(missing) + ". HR will add them." + '<span class="ceb">Wala sa Daily Manpower.</span>'; }
+        if (notPresent.length) { warn = true; h += (h ? "<br>" : "") + "<b>Not marked present on Daily Manpower:</b> " + namesOf(notPresent) + ". HR will check." + '<span class="ceb">Wala ma-present sa Daily Manpower.</span>'; }
+        if (unknown.length) h += (h ? "<br>" : "") + "Added on this phone; HR checks Daily Manpower for: " + namesOf(unknown) + ".";
+        if (!h) h = "Everyone ticked is marked present on Daily Manpower for " + esc(shortDay(day)) + ".";
+      }
+    }
+    box.className = "match" + (warn ? " warn" : "");
+    box.innerHTML = h;
+    box.hidden = false;
   }
 
   /* ---- step 4: who is at the site ---- */
   function crewCache() { return store(CREW_KEY, {}); }
   function loadCrew() {
     var want = site;
+    var wantDay = forDate;
     crew = [];
+    prevPm = undefined;
+    dmStarted = null;
     $("crew").innerHTML = '<div class="none">Loading the names of ' + esc(want) + "…</div>";
     var cached = crewCache()[want];
-    lastNight = cached && cached.nightDate === today() ? cached.lastNight || null : null;
-    call({ action: "crew", site: want }).then(function (out) {
-      if (site !== want) return;
-      lastNight = out.lastNight || null;
+    lastNight = !wantDay && cached && cached.nightDate === today() ? cached.lastNight || null : null;
+    var ask = { action: "crew", site: want };
+    if (wantDay) ask.date = wantDay;
+    call(ask).then(function (out) {
+      if (site !== want || forDate !== wantDay) return;
+      lastNight = wantDay ? null : out.lastNight || null;
+      prevPm = out.prevPm || null;
+      dmStarted = !!out.dmStarted;
       setCrew(out.people || []);
+      if (wantDay) return; /* the names kept for no signal are today's */
       var all = crewCache();
       all[want] = Object.assign({}, all[want], { people: (out.people || []).map(function (p) { return { id: p.id, name: p.name }; }), date: today(), lastNight: lastNight, nightDate: today() });
       keep(CREW_KEY, all);
     }).catch(function () {
-      if (site !== want) return;
+      if (site !== want || forDate !== wantDay) return;
       if (cached && cached.people && cached.people.length) {
         setCrew(cached.people);
         $("crew-count").innerHTML = '<span class="warn-t">No signal — the names saved on this phone (' + esc(cached.date || "") + "). Tick who is here; add anyone missing.</span>";
@@ -425,7 +523,7 @@
     var was = {};
     crew.forEach(function (p) { was[p.id] = p.present; });
     crew = list.map(function (p) {
-      return { id: p.id, name: p.name, timedIn: !!p.timedIn, fromElsewhere: !!p.fromElsewhere, present: was[p.id] != null ? was[p.id] : !!p.timedIn };
+      return { id: p.id, name: p.name, timedIn: !!p.timedIn, fromElsewhere: !!p.fromElsewhere, dm: p.dm || "", present: was[p.id] != null ? was[p.id] : !!p.timedIn };
     });
     /* names added on this phone earlier today stay on the list for the afternoon */
     var have = {};
@@ -468,6 +566,7 @@
     var n = crew.filter(function (p) { return p.present; }).length;
     $("crew-count").textContent = crew.length ? n + " of " + crew.length + " ticked as here · " + (crew.length - n) + " not here" : "";
     drawOt();
+    drawMatch();
     ready();
   }
 
@@ -491,7 +590,8 @@
   function dayLabel(d) { return manila(new Date(Date.parse(d + "T12:00:00+08:00")), { weekday: "long", day: "numeric", month: "short" }); }
   function drawOt() {
     var box = $("ot-box");
-    if (!site || !me || !part) { box.hidden = true; return; }
+    /* 09f: a report for yesterday has no overtime */
+    if (!site || !me || !part || forDate) { box.hidden = true; return; }
     box.hidden = false;
     if (part === "pm") drawOtPm(); else drawOtAm();
   }
@@ -560,6 +660,7 @@
     return Object.keys(otAm.ans).some(function (id) { return otAm.ans[id] && otAm.ans[id].did === true; });
   }
   function otMissing() {
+    if (forDate) return "";
     if (part === "pm") {
       if (!otPm.on) return "";
       var ids = Object.keys(otPm.pick);
@@ -593,6 +694,7 @@
     return "";
   }
   function otPayload() {
+    if (forDate) return null;
     if (part === "pm") {
       if (!otPm.on || !Object.keys(otPm.pick).length) return null;
       return { start: otPm.start, task: otPm.task.trim(), reason: otPm.reason.trim(), people: Object.keys(otPm.pick).map(function (id) { return { id: id, until: otPm.pick[id] }; }) };
@@ -663,7 +765,7 @@
     var at = serverNow();
     var fs = Math.max(16, Math.round(W / 34));
     var lines = [
-      site + "  ·  " + (part === "am" ? "Morning" : "Afternoon") + " report",
+      site + "  ·  " + (part === "am" ? "Morning" : "Afternoon") + " report" + (forDate ? " for " + shortDay(forDate) : ""),
       manila(at, { weekday: "short", day: "numeric", month: "short", year: "numeric" }) + "  " + manila(at, { hour: "numeric", minute: "2-digit" }) + " PH"
         + (fix ? "  ·  " + fix.lat.toFixed(5) + ", " + fix.lng.toFixed(5) : ""),
       (me ? me.name + "  ·  " : "") + (from === "gallery" ? "from the gallery" : "camera") + (navigator.onLine === false ? "  ·  no signal" : ""),
@@ -814,8 +916,9 @@
       clock: clockInfo(),
       takenAt: at.toISOString(),
       phoneTime: new Date().toISOString(),
-      _label: (part === "am" ? "Morning" : "Afternoon") + " — " + site,
+      _label: (part === "am" ? "Morning" : "Afternoon") + " — " + site + (forDate ? " (for " + shortDay(forDate) + ")" : ""),
     };
+    if (forDate) payload.forDate = forDate;
     var ot = otPayload();
     if (ot) payload.ot = ot;
     if (files.length) payload.files = files.map(function (f) { return { name: f.name, data: f.data }; });
@@ -857,8 +960,10 @@
     });
   }
   function remember(out) {
-    var list = store(RECENT_KEY, []).filter(function (r) { return r && r.date === out.date; });
-    list.unshift({ label: out.partLabel + " — " + out.site, clock: out.clock, date: out.date, present: out.present, photos: out.photos, files: out.files || 0 });
+    /* 09f: kept by the day it was sent; a report for yesterday says so */
+    var d = today();
+    var list = store(RECENT_KEY, []).filter(function (r) { return r && (r.sentOn || r.date) === d; });
+    list.unshift({ label: out.partLabel + " — " + out.site + (out.late ? " (for " + shortDay(out.date) + ")" : ""), clock: out.clock, date: out.date, sentOn: d, present: out.present, photos: out.photos, files: out.files || 0 });
     keep(RECENT_KEY, list.slice(0, 12));
     drawRecent();
   }
@@ -867,7 +972,7 @@
     var d = today();
     var items = pending().map(function (p) {
       return "<li><b>" + esc(p._label || "Report") + "</b> — <i>not sent yet</i></li>";
-    }).concat(store(RECENT_KEY, []).filter(function (r) { return r && r.date === d; }).map(function (r) {
+    }).concat(store(RECENT_KEY, []).filter(function (r) { return r && (r.sentOn || r.date) === d; }).map(function (r) {
       return "<li><b>" + esc(r.label) + "</b> " + esc(r.clock) + " — " + esc(r.present) + " here, " + esc(r.photos) + " photo" + (r.photos === 1 ? "" : "s")
         + (r.files ? ", " + esc(r.files) + " file" + (r.files === 1 ? "" : "s") : "") + "</li>";
     }));
@@ -881,6 +986,7 @@
     d.hidden = false;
     d.innerHTML = '<div class="msg ok">' + (out.repeat ? "Already sent." : "Sent.") + ' HR has it.<span class="ceb">Na-send na. Naa na sa HR.</span></div>'
       + '<div class="big">' + esc((out.partLabel || "").toUpperCase()) + " REPORT</div>"
+      + (out.late ? '<div class="warn-t"><b>For ' + esc(shortDay(out.date)) + "</b>, filed late.</div>" : "")
       + "<div><b>" + esc(out.site) + "</b> · " + esc(out.clock) + (out.offline ? ' <span class="muted">(sent ' + esc(out.arrivedClock) + ")</span>" : "") + "</div>"
       + '<div class="muted">' + esc(out.present) + " here · " + esc(out.absent) + " not here · " + esc(out.photos) + " photo" + (out.photos === 1 ? "" : "s")
         + (out.files ? " · " + esc(out.files) + " file" + (out.files === 1 ? "" : "s") : "") + "</div>"
@@ -902,6 +1008,8 @@
     drawThumbs();
     crew.forEach(function (p) { p.present = p.timedIn; });
     drawCrew();
+    forDate = "";
+    drawDays();
     if (site) loadCrew();
   }
   function queue(p) {
@@ -956,6 +1064,9 @@
     if (p) pickMe(p);
   });
   $("change").onclick = unpickMe;
+  Array.prototype.forEach.call(document.querySelectorAll("[data-day]"), function (b) {
+    b.addEventListener("click", function () { setDay(Number(b.getAttribute("data-day"))); });
+  });
   Array.prototype.forEach.call(document.querySelectorAll("[data-part]"), function (b) {
     b.addEventListener("click", function () { setPart(b.getAttribute("data-part")); });
   });
@@ -1050,6 +1161,7 @@
 
   function begin() {
     tick();
+    drawDays();
     drawSites();
     var savedSite = store(SITE_KEY, null);
     if (savedSite && sites.indexOf(savedSite) >= 0) pickSite(savedSite);

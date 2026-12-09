@@ -432,7 +432,7 @@ describe("2026-12-08p the phone page", () => {
   it("the send button waits for the overtime answers, and the report carries them", () => {
     assert.match(page, /var ot = otMissing\(\);\s+if \(ot\) return ot;/);
     assert.match(page, /var ot = otPayload\(\);\s+if \(ot\) payload\.ot = ot;/);
-    assert.match(page, /lastNight = out\.lastNight \|\| null;/);
+    assert.match(page, /lastNight = wantDay \? null : out\.lastNight \|\| null;/, "09f: none on a report for yesterday");
     assert.match(page, /lastNight: lastNight, nightDate: today\(\)/, "kept on the phone for a morning with no signal");
     assert.match(page, /function clearForm\(\) \{\s+clearOt\(\);/);
   });
