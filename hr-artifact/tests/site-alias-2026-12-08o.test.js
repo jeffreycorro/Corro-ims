@@ -95,7 +95,7 @@ describe("2026-12-08o the phone's list, the site report crew, HR's flag", () => 
     assert.equal(flags.filter((f) => f.k === "no_pin").length, 0);
   });
 
-  it("this is build 2026-12-08q", () => {
-    assert.match(html, /const BUILD = "2026-12-08q"/);
+  it("this is build 2026-12-09a", () => {
+    assert.match(html, /const BUILD = "2026-12-09a"/);
   });
 });

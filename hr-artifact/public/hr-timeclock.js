@@ -196,6 +196,13 @@
     });
   }
 
+  /* How much of the phone's GPS error a punch is given before it is called
+     outside the site (2026-12-09a). */
+  function gpsSlack(acc) {
+    var a = num(acc);
+    return a != null && a > 0 ? Math.min(a, WEAK_GPS_M) : 0;
+  }
+
   /* ctx: {pin:{lat,lng,radius}|null, site, dm:{exists,onDay,in,out,s}, today, emp, photo201} */
   function flagsFor(g, ctx) {
     var c = ctx || {};
@@ -214,7 +221,11 @@
       if (acc != null && acc > WEAK_GPS_M) out.push({ k: "weak_gps", level: "warn", text: label + ": weak GPS ±" + Math.round(acc) + " m" });
       if (pin) {
         var m = metersBetween({ lat: lat, lng: lng }, { lat: num(pin.lat), lng: num(pin.lng) });
-        if (m > radius) out.push({ k: "outside", level: "bad", text: label + ": " + (m >= 1000 ? (m / 1000).toFixed(1) + " km" : m + " m") + " from " + (c.site || "the site") + " (radius " + radius + " m)" + (p.near_site && p.near_site !== c.site && num(p.near_site_m) != null && num(p.near_site_m) <= num(p.near_site_radius_m) ? " — at " + p.near_site : "") });
+        /* 2026-12-09a: Jeffrey, "distance is wrong even if they are in the
+           office" — 56 m at ±16 m against the 50 m office pin. The phone's own
+           GPS error (up to WEAK_GPS_M; past that the weak-GPS flag speaks)
+           counts in their favour, as on the phone page. */
+        if (m - gpsSlack(acc) > radius) out.push({ k: "outside", level: "bad", text: label + ": " + (m >= 1000 ? (m / 1000).toFixed(1) + " km" : m + " m") + " from " + (c.site || "the site") + " (radius " + radius + " m)" + (p.near_site && p.near_site !== c.site && num(p.near_site_m) != null && num(p.near_site_m) <= num(p.near_site_radius_m) ? " — at " + p.near_site : "") });
       }
       if (isOffline(p)) {
         out.push({ k: "offline", level: "info", text: label + ": no signal — picture " + clockOf(timeOf(p)) + ", sent " + (dayOf(p.punched_at) !== dayOf(timeOf(p)) ? dayOf(p.punched_at) + " " : "") + clockOf(p.punched_at) + "; the picture time counts" });
@@ -240,10 +251,87 @@
     return out;
   }
 
+  /* ---- the 8:00 rule (2026-12-09a) ----
+     Jeffrey, 9 Dec 2026: "usually its 8:00AM if its before 8:15 not unless
+     there a early time in approved. let HR edit the time" — "in the approve
+     or reject stage". A time in up to 8:15 AM goes to Daily Manpower as
+     8:00 AM (payroll's own grace: late counts only after 8:15, from 8:00).
+     An early time in is approved when a signed OT form (Afternoon OT Plan or
+     Morning OT Report, both ticks on) for that day has this person starting
+     before 8:00; then the real time goes in. HR may type another time, or
+     clear the box to leave that Daily Manpower cell as it is. */
+  var SHIFT_IN_MIN = 8 * 60;
+  var GRACE_IN_MIN = 8 * 60 + 15;
+
+  function clockText(min) {
+    var h = Math.floor(min / 60), m = min % 60;
+    return (h % 12 === 0 ? 12 : h % 12) + ":" + String(m).padStart(2, "0") + " " + (h < 12 ? "AM" : "PM");
+  }
+  function signedOn(block) {
+    return !!(block && typeof block === "object" && (block.signed === true || block.signed === "true" || block.signed === 1));
+  }
+  function docsOf(coll) {
+    if (!coll) return [];
+    if (Array.isArray(coll)) return coll;
+    return Object.keys(coll).map(function (k) { return coll[k]; });
+  }
+  /* The signed OT form that lets this person start before 8:00 that day. */
+  function earlyOtFor(S, empId, date) {
+    var hit = null;
+    [["plan", S && S.otplans], ["report", S && S.otreps]].forEach(function (pair) {
+      docsOf(pair[1]).forEach(function (doc) {
+        if (hit || !doc || typeof doc !== "object" || doc.deleted || doc.noOt) return;
+        if (str(doc.otDate).slice(0, 10) !== date) return;
+        if (!signedOn(doc.deptSign) || !signedOn(doc.hrSign)) return;
+        (Array.isArray(doc.rows) ? doc.rows : []).forEach(function (r) {
+          if (hit || !r || str(r.empId) !== str(empId) || r.noOt) return;
+          var from = clockMinutes(r.timeFrom || doc.timeFrom);
+          if (from != null && from < SHIFT_IN_MIN) hit = { id: str(doc.id), kind: pair[0], from: clockText(from) };
+        });
+      });
+    });
+    return hit;
+  }
+  /* The time in Daily Manpower gets from the punch. */
+  function ruleIn(clock, early) {
+    var m = clockMinutes(clock);
+    if (m == null || m > GRACE_IN_MIN) return { value: str(clock), note: "" };
+    if (early) return { value: str(clock), note: "Early time in approved (OT form from " + early.from + ") — the real time goes in" };
+    if (m === SHIFT_IN_MIN) return { value: clockText(SHIFT_IN_MIN), note: "" };
+    return { value: clockText(SHIFT_IN_MIN), note: "Punched " + clock + " — up to 8:15 counts as 8:00 AM" };
+  }
+  /* Late minutes payroll will count for this time in (hr-payroll-sheet.js
+     lateForRow): after 8:15 from 8:00, after 1:15 PM from 1:00. */
+  function lateMinutes(clock) {
+    var m = clockMinutes(clock);
+    if (m == null) return 0;
+    if (m > GRACE_IN_MIN && m < 12 * 60) return m - SHIFT_IN_MIN;
+    if (m > 13 * 60 + 15) return m - 13 * 60;
+    return 0;
+  }
+  function has(o, k) { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
+
   /* What Accept writes. Only empty cells, unless HR chose the phone time
-     for a cell that already has a different time. */
-  function planAccept(g, dm, choice) {
-    var want = { in: g.firstIn ? clockOf(timeOf(g.firstIn)) : "", out: g.lastOut ? clockOf(timeOf(g.lastOut)) : "" };
+     for a cell that already has a different time. opts (2026-12-09a):
+       early  earlyOtFor(...) for this person and day, or null
+       edit   {in, out} HR typed in the Accept boxes; "" = leave the cell */
+  function planAccept(g, dm, choice, opts) {
+    var o = opts || {};
+    var punched = { in: g.firstIn ? clockOf(timeOf(g.firstIn)) : "", out: g.lastOut ? clockOf(timeOf(g.lastOut)) : "" };
+    var rule = ruleIn(punched.in, o.early || null);
+    var proposed = { in: rule.value, out: punched.out };
+    var want = { in: proposed.in, out: proposed.out };
+    var edited = {}, errors = [];
+    ["in", "out"].forEach(function (f) {
+      if (!has(o.edit, f)) return;
+      var typed = str(o.edit[f]).trim();
+      if (sameClock(typed, proposed[f]) || typed === proposed[f]) return;
+      edited[f] = true;
+      if (!typed) { want[f] = ""; return; }
+      var m = clockMinutes(typed);
+      if (m == null) { errors.push((f === "in" ? "Time in" : "Time out") + ": type a time like 8:00 AM or 5:00 PM"); want[f] = ""; return; }
+      want[f] = clockText(m);
+    });
     var set = {}, kept = {}, conflicts = [];
     ["in", "out"].forEach(function (f) {
       if (!want[f]) return;
@@ -254,7 +342,12 @@
       if (choice && choice[f] === "phone") set[f] = want[f];
       else kept[f] = have;
     });
-    return { want: want, set: set, kept: kept, conflicts: conflicts };
+    return {
+      want: want, set: set, kept: kept, conflicts: conflicts,
+      punched: punched, proposed: proposed, edited: edited, errors: errors,
+      note: edited.in ? "" : rule.note, early: o.early || null,
+      lateMin: lateMinutes(set.in || (kept.in == null ? want.in : "")),
+    };
   }
 
   /* ---- the portal side ---- */
@@ -272,7 +365,8 @@
   }
   function state(S) {
     S.ui = S.ui || {};
-    if (!S.ui.tc) S.ui.tc = { date: "", rows: [], photos: {}, loadedFor: "", loading: false, error: "", site: "", show: "waiting", choice: {} };
+    if (!S.ui.tc) S.ui.tc = { date: "", rows: [], photos: {}, loadedFor: "", loading: false, error: "", site: "", show: "waiting", choice: {}, edit: {} };
+    if (!S.ui.tc.edit) S.ui.tc.edit = {};
     return S.ui.tc;
   }
   function toast(host, msg, kind) {
@@ -362,7 +456,33 @@
       dm: { exists: !!rec, onDay: !!raw, in: str(raw && raw.in), out: str(raw && raw.out), s: str(shown && shown.s) },
       today: today,
       photo201: emp ? !!photo201Of(host, emp) : null,
+      early: earlyOtFor(S, g.empId, g.date),
     };
+  }
+
+  /* The box HR edits before Accept (2026-12-09a). */
+  function timeBox(g, f, tc) {
+    var p = g.plan;
+    var typed = has((tc.edit || {})[g.key], f) ? str(tc.edit[g.key][f]) : p.proposed[f];
+    var notes = [];
+    if (f === "in" && p.note) notes.push('<span class="lbl">' + esc(p.note) + "</span>");
+    if (p.edited[f]) notes.push('<span class="lbl">Edited by HR' + (p.want[f] ? "" : " — this cell is left as it is") + " · phone " + esc(p.punched[f] || "none") + "</span>");
+    if (f === "in" && p.lateMin > 0) notes.push('<span class="pill warn" style="white-space:normal;display:inline-block">Late ' + p.lateMin + " min on payroll (₱" + p.lateMin + ")</span>");
+    return '<div style="margin-top:6px"><label class="lbl" style="display:block">' + (f === "in" ? "Time in" : "Time out") + " to Daily Manpower</label>"
+      + '<input data-tc-time="' + esc(g.key) + '" data-tc-field="' + f + '" value="' + esc(typed) + '" placeholder="type a time" title="Clear it to leave this Daily Manpower cell as it is" inputmode="text" autocomplete="off" style="width:104px">'
+      + (notes.length ? '<div style="margin-top:3px;max-width:220px;line-height:1.35">' + notes.join("<br>") + "</div>" : "")
+      + "</div>";
+  }
+  /* What an accepted day wrote, from the punch's applied record. */
+  function wroteLine(g, f) {
+    if (g.status !== "Accepted") return "";
+    var hit = g.punches.filter(function (p) { return p.status === "Accepted" && p.applied && p.applied.set; }).pop();
+    if (!hit) return "";
+    var v = str(hit.applied.set[f]);
+    var keptV = hit.applied.kept ? str(hit.applied.kept[f]) : "";
+    if (v) return '<div class="lbl" style="margin-top:4px">Daily Manpower got <b>' + esc(v) + "</b>" + (hit.applied.edited && hit.applied.edited[f] ? " (HR edited)" : "") + "</div>";
+    if (keptV) return '<div class="lbl" style="margin-top:4px">Daily Manpower kept <b>' + esc(keptV) + "</b></div>";
+    return "";
   }
 
   function flagHtml(f) {
@@ -487,7 +607,7 @@
       var ctx = contextFor(host, S, g, today);
       g.ctx = ctx;
       g.flags = flagsFor(g, ctx);
-      g.plan = planAccept(g, ctx.dm, tc.choice[g.key]);
+      g.plan = planAccept(g, ctx.dm, tc.choice[g.key], { early: ctx.early, edit: (tc.edit || {})[g.key] });
       return g;
     });
   }
@@ -564,11 +684,12 @@
       list.forEach(function (g) {
         var dm = g.ctx.dm;
         var choice = tc.choice[g.key] || {};
-        var conflictHtml = g.plan.conflicts.map(function (c) {
+        /* only while waiting: an accepted day's choice is made (2026-12-09a) */
+        var conflictHtml = (g.status === "New" ? g.plan.conflicts : []).map(function (c) {
           return '<div style="margin-top:4px"><label class="lbl">' + (c.f === "in" ? "Time in" : "Time out") + ' differs:</label> '
             + '<select data-tc-choice="' + esc(g.key) + '" data-tc-field="' + c.f + '">'
             + '<option value="keep"' + (choice[c.f] !== "phone" ? " selected" : "") + ">Keep " + esc(c.have) + "</option>"
-            + '<option value="phone"' + (choice[c.f] === "phone" ? " selected" : "") + ">Use phone " + esc(c.phone) + "</option></select></div>";
+            + '<option value="phone"' + (choice[c.f] === "phone" ? " selected" : "") + ">Use " + esc(c.phone) + "</option></select></div>";
         }).join("");
         var actions = "";
         if (g.status === "New") {
@@ -582,8 +703,8 @@
         }
         h += "<tr><td class=\"nm\">" + esc(g.name) + (g.empNo ? '<br><span class="lbl">' + esc(g.empNo) + "</span>" : "") + "</td>"
           + "<td>" + photo201Cell(photo201Of(host, g.ctx.emp)) + "</td>"
-          + "<td>" + punchCell(g.firstIn, tc.photos) + "</td>"
-          + "<td>" + punchCell(g.lastOut, tc.photos) + "</td>"
+          + "<td>" + punchCell(g.firstIn, tc.photos) + (g.status === "New" ? timeBox(g, "in", tc) : wroteLine(g, "in")) + "</td>"
+          + "<td>" + punchCell(g.lastOut, tc.photos) + (g.status === "New" ? timeBox(g, "out", tc) : wroteLine(g, "out")) + "</td>"
           + "<td>" + (dm.exists ? (dm.onDay ? "In <b>" + esc(dm.in || "—") + "</b> · Out <b>" + esc(dm.out || "—") + "</b><br><span class=\"lbl\">" + esc(dm.s || "") + "</span>" : '<span class="lbl">not on the day</span>') : '<span class="lbl">day not started</span>')
           + conflictHtml + "</td>"
           + "<td>" + (g.flags.length ? g.flags.map(flagHtml).join("") : '<span class="pill ok">no flags</span>') + "</td>"
@@ -634,18 +755,25 @@
     if (!f.g || f.g.status !== "New") return Promise.resolve(false);
     var g = f.g;
     var plan = g.plan;
+    if (plan.errors.length) { toast(host, g.name + ": " + plan.errors.join("; "), "err"); return Promise.resolve(false); }
     var ids = g.waiting.map(function (p) { return p.id; });
     return writeDaily(host, f.S, g, plan.set).then(function (wrote) {
       return api({
         action: "decide",
         ids: ids,
         status: "Accepted",
-        applied: { date: g.date, empId: g.empId, set: plan.set, kept: plan.kept, wroteDaily: wrote },
+        applied: {
+          date: g.date, empId: g.empId, set: plan.set, kept: plan.kept, wroteDaily: wrote,
+          punched: plan.punched, proposed: plan.proposed, edited: plan.edited,
+          rule: plan.note || "", early: plan.early ? plan.early.id : "", lateMin: plan.lateMin,
+        },
       });
     }).then(function (j) {
       mergeRows(f.tc, j.rows || []);
+      if (f.tc.edit) delete f.tc.edit[key];
       var bits = Object.keys(plan.set).map(function (k) { return (k === "in" ? "time in " : "time out ") + plan.set[k]; });
-      toast(host, g.name + ": accepted" + (bits.length ? " — Daily Manpower now has " + bits.join(" and ") : " — Daily Manpower already had these times"), "ok");
+      toast(host, g.name + ": accepted" + (bits.length ? " — Daily Manpower now has " + bits.join(" and ") : " — Daily Manpower already had these times")
+        + (plan.lateMin > 0 && plan.set.in ? " (late " + plan.lateMin + " min)" : ""), "ok");
       rerender(host);
       return true;
     }).catch(function (err) {
@@ -755,6 +883,11 @@
       } else if (t.hasAttribute("data-tc-show")) {
         tc.show = t.value;
         rerender(host);
+      } else if (t.hasAttribute("data-tc-time")) {
+        var tk = t.getAttribute("data-tc-time");
+        tc.edit[tk] = Object.assign({}, tc.edit[tk] || {});
+        tc.edit[tk][t.getAttribute("data-tc-field")] = str(t.value);
+        rerender(host);
       } else if (t.hasAttribute("data-tc-choice")) {
         var key = t.getAttribute("data-tc-choice");
         tc.choice[key] = Object.assign({}, tc.choice[key] || {});
@@ -842,6 +975,10 @@
     pinError: pinError,
     pinText: pinText,
     planAccept: planAccept,
+    earlyOtFor: earlyOtFor,
+    gpsSlack: gpsSlack,
+    ruleIn: ruleIn,
+    lateMinutes: lateMinutes,
     sameClock: sameClock,
     todayManila: todayManila,
     viewHtml: viewHtml,

@@ -269,14 +269,15 @@ describe("2026-12-08e HR review: pins, flags and Accept", () => {
 
   it("Accept fills only empty cells; a typed time stays unless HR picks the phone's", () => {
     const g = tc.groupPunches(rows())[0];
+    /* 2026-12-09a: the 7:52 AM punch goes in as 8:00 AM (up to 8:15 counts as 8:00) */
     const empty = tc.planAccept(g, { in: "", out: "" });
-    assert.deepEqual(empty.set, { in: "7:52 AM", out: "4:40 PM" }, "the out's picture time (no signal, 2026-12-08j)");
-    const typed = tc.planAccept(g, { in: "8:00 AM", out: "4:40 pm" });
-    assert.deepEqual(typed.set, {}, "4:40 pm is the same time; 8:00 AM is kept");
-    assert.deepEqual(typed.kept, { in: "8:00 AM" });
+    assert.deepEqual(empty.set, { in: "8:00 AM", out: "4:40 PM" }, "the out's picture time (no signal, 2026-12-08j)");
+    const typed = tc.planAccept(g, { in: "7:30 AM", out: "4:40 pm" });
+    assert.deepEqual(typed.set, {}, "4:40 pm is the same time; 7:30 AM is kept");
+    assert.deepEqual(typed.kept, { in: "7:30 AM" });
     assert.equal(typed.conflicts.length, 1);
-    const chosen = tc.planAccept(g, { in: "8:00 AM", out: "" }, { in: "phone" });
-    assert.deepEqual(chosen.set, { in: "7:52 AM", out: "4:40 PM" });
+    const chosen = tc.planAccept(g, { in: "7:30 AM", out: "" }, { in: "phone" });
+    assert.deepEqual(chosen.set, { in: "8:00 AM", out: "4:40 PM" });
   });
 
   it("Accept writes through dailySave only on a started day with the person on it", async () => {
@@ -322,7 +323,7 @@ describe("2026-12-08e HR review: pins, flags and Accept", () => {
       listeners.click({ target: { closest: () => btn } });
       await new Promise((r) => setTimeout(r, 20));
       assert.equal(saved.length, 1);
-      assert.equal(saved[0].rec.rows.e1253.in, "7:52 AM");
+      assert.equal(saved[0].rec.rows.e1253.in, "8:00 AM", "7:52 AM punch, 2026-12-09a rule");
       assert.equal(saved[0].rec.rows.e1253.out, "4:40 PM");
       assert.equal(saved[0].rec.rows.e1253.s, "Present", "status is left to HR");
       assert.match(saved[0].why, /phone time clock/);
@@ -391,7 +392,7 @@ describe("2026-12-08e 201 photo and the QR poster", () => {
 
 describe("2026-12-08e wiring", () => {
   it("is build 2026-12-08l and loads the time clock companion", () => {
-    assert.match(html, /const BUILD = "2026-12-08q"/);
+    assert.match(html, /const BUILD = "2026-12-09a"/);
     assert.match(shim, /loadCompanion\("\/hr-timeclock\.js", "data-hr-timeclock"\)/);
     assert.match(shim, /loadCompanion\("\/hr-qr\.js", "data-hr-qr"\)/);
   });

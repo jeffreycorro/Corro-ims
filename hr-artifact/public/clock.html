@@ -368,7 +368,9 @@
     var acc = Math.max(0, Math.round(f.accuracy || 0));
     if (!own) return inside ? { level: "ok", site: inside.name, m: inside.m } : null;
     var m = meters(f, own);
-    if (m <= own.radius) return { level: "ok", site: own.name, m: m, radius: own.radius };
+    /* 2026-12-09a: the GPS error up to 100 m counts in their favour, as on
+       HR's screen ("distance is wrong even if they are in the office") */
+    if (m - Math.min(acc, 100) <= own.radius) return { level: "ok", site: own.name, m: m, radius: own.radius };
     if (inside) return { level: "other", site: own.name, m: m, radius: own.radius, at: inside.name };
     if (m - acc <= own.radius) return { level: "weak", site: own.name, m: m, radius: own.radius, acc: acc };
     return { level: "far", site: own.name, m: m, radius: own.radius, acc: acc };
