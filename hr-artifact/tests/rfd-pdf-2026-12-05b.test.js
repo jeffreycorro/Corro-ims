@@ -4,6 +4,7 @@ const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
+const zlib = require("zlib");
 const { PDFDocument } = require("pdf-lib");
 
 const hr = require("../public/hr-disburse");
@@ -52,46 +53,74 @@ function approved(extra) {
   }, extra || {});
 }
 
-function pagesOf(html) {
-  return String(html).split('<section class="rfd-page"').slice(1);
+function inflated(buf) {
+  const data = Buffer.from(buf);
+  const chunks = [];
+  let pos = 0;
+  while (pos < data.length) {
+    const start = data.indexOf("stream", pos);
+    if (start < 0) break;
+    let bodyStart = start + 6;
+    if (data[bodyStart] === 0x0d && data[bodyStart + 1] === 0x0a) bodyStart += 2;
+    else if (data[bodyStart] === 0x0a) bodyStart += 1;
+    const end = data.indexOf("endstream", bodyStart);
+    if (end < 0) break;
+    let body = data.slice(bodyStart, end);
+    if (body.length && body[body.length - 1] === 0x0a) body = body.slice(0, -1);
+    if (body.length && body[body.length - 1] === 0x0d) body = body.slice(0, -1);
+    try { chunks.push(zlib.inflateSync(body).toString("latin1")); } catch (e) {}
+    pos = end + 9;
+  }
+  return chunks.join("\n");
 }
 
 describe("approved RFD print layout", function () {
-  it("is build 2026-12-08l and uses the portal report markers", function () {
+  it("is build 2026-12-09j and draws the portal print with Chromium", function () {
     const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
     const printPdf = fs.readFileSync(path.join(__dirname, "../netlify/lib/print-pdf.js"), "utf8");
-    assert.match(html, /const BUILD = "2026-12-09i"/);
+    assert.match(html, /const BUILD = "2026-12-09j"/);
     assert.match(printPdf, /puppeteer-core/);
     assert.match(printPdf, /@sparticuz\/chromium/);
-    assert.match(printPdf, /pdfLibPdf/);
+    assert.match(printPdf, /data-rfd-print="portal"/);
   });
 
-  it("puts the green stamp and the e-signature in the Approved-by block", function () {
+  it("is the portal sheet: letterhead, boxed totals, table, green stamp, signature under Approved by", function () {
     const html = hr.printHtml(approved(), { signature: PNG });
-    assert.match(html, /data-rfd-report="1"/);
-    assert.match(html, /REQUEST FOR DISBURSEMENT/);
-    assert.match(html, /data-pay-pill="approved"/);
+    assert.match(html, /data-rfd-print="portal"/);
+    assert.match(html, /data-rfd-letterhead="1"/);
+    assert.match(html, /CORRO CONSTRUCTION DEVELOPMENT AND TRADE CORPORATION/);
+    assert.match(html, /class="pf-title">REQUEST FOR DISBURSEMENT/);
+    assert.match(html, /class="pf-t rfd-totals"/);
+    assert.match(html, /<thead>/);
+    assert.match(html, /table-header-group/);
+    assert.match(html, /#0F6C5A/);
+    assert.match(html, /#ECFDF5/);
     assert.match(html, /APPROVED by Jeffrey James Corro, 5 Dec 2026, 8:15 AM/);
-    assert.match(html, /data-rfd-stamp="approved"/);
     assert.match(html, /APPROVED BY JEFFREY JAMES CORRO/);
-    assert.match(html, /Page 1 of 1/);
-    assert.doesNotMatch(html, /pay-rpt-watermark/);
+    assert.doesNotMatch(html, /class="rfd-page"/);
     assert.doesNotMatch(html, /This is a draft/);
     assert.doesNotMatch(html, /Figures may change/);
-    assert.doesNotMatch(html, /data-rfd-waiting/);
-    const signAt = html.indexOf('data-rfd-approved-by="1"');
-    assert.ok(signAt > html.indexOf("REQUEST FOR DISBURSEMENT"));
-    const sign = html.slice(signAt);
-    assert.match(sign, />Approved by</);
-    assert.match(sign, /class="pay-approval-sig"/);
-    assert.ok(sign.indexOf(">Approved by<") < sign.indexOf('class="pay-approval-sig"'));
-    assert.doesNotMatch(html.slice(0, signAt), /<img[^>]*class="pay-approval-sig"/);
-    assert.equal(pagesOf(html).length, 1);
+    const signoff = html.slice(html.indexOf('data-rfd-signoff="1"'));
+    assert.match(signoff, />Approved by</);
+    assert.match(signoff, /class="pay-approval-sig"/);
+    assert.ok(signoff.indexOf(">Approved by<") < signoff.indexOf('class="pay-approval-sig"'));
   });
 
-  it("repeats the header and keeps the stamp with the last payees", function () {
+  it("renders that HTML with Chromium, including the green stamp, on one page for a short list", async function () {
+    const html = hr.printHtml(approved(), { signature: PNG });
+    const bytes = await renderPrintPdf(html);
+    const doc = await PDFDocument.load(bytes);
+    assert.equal(doc.getPageCount(), 1);
+    const size = doc.getPage(0).getSize();
+    assert.ok(size.height > size.width, "portrait, the same way the portal prints a form");
+    const drawn = inflated(bytes);
+    assert.match(drawn, /\.0588 \.4235 \.3529 rg/);
+    assert.match(drawn, /\.9255 \.9922 \.9608 rg/);
+  });
+
+  it("lets Chromium paginate a long payee list instead of one page per eight names", async function () {
     const payees = [];
-    for (let i = 0; i < 20; i += 1) {
+    for (let i = 0; i < 40; i += 1) {
       payees.push({
         empId: "e" + i,
         empNo: String(100 + i),
@@ -104,34 +133,12 @@ describe("approved RFD print layout", function () {
         net: 10,
       });
     }
-    const html = hr.printHtml(approved({ payees: payees, net: 200, bdo: 200, cash: 0 }), { signature: PNG });
-    const pages = pagesOf(html);
-    assert.ok(pages.length > 1);
-    pages.forEach(function (page, i) {
-      assert.match(page, /REQUEST FOR DISBURSEMENT/);
-      assert.match(page, /<thead>/);
-      assert.match(page, /Employee/);
-      assert.match(page, new RegExp("Page " + (i + 1) + " of " + pages.length));
-      assert.match(page, /class="rfd-row"/);
-    });
-    const last = pages[pages.length - 1];
-    assert.match(last, /data-rfd-signoff="1"/);
-    assert.match(last, /class="pay-approval-sig"/);
-    assert.match(last, /Sample Person 19/);
-    pages.slice(0, -1).forEach(function (page) {
-      assert.doesNotMatch(page, /data-rfd-signoff/);
-      assert.doesNotMatch(page, /pay-approval-sig/);
-    });
-  });
-
-  it("draws the fallback signature on the Approved-by page, not over the title", async function () {
-    const html = hr.printHtml(approved(), { signature: PNG });
-    const bytes = await renderPrintPdf(html, { preferChrome: false });
+    const html = hr.printHtml(approved({ payees: payees, net: 400, bdo: 400, cash: 0 }), { signature: PNG });
+    assert.equal((html.match(/<thead>/g) || []).length, 1);
+    const bytes = await renderPrintPdf(html);
     const doc = await PDFDocument.load(bytes);
-    assert.equal(doc.getPageCount(), 1);
-    const raw = Buffer.from(bytes).toString("latin1");
-    assert.match(raw, /\/Subtype\s*\/Image/);
-    assert.match(html, /class="pay-approval-sig"/);
+    assert.ok(doc.getPageCount() >= 2);
+    assert.ok(doc.getPageCount() <= 3, "40 names stay on a few sheets, not a page per eight");
   });
 });
 
