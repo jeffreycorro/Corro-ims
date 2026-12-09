@@ -114,9 +114,13 @@ describe("2026-12-08n the phone's warning", () => {
   });
 
   it("a weak reading that may still be inside says wait, not far", () => {
-    const w = ctx.whereNow(at(10.329943 + 120 / 111195, 123.902873, 150), { site: "CORCONDEV Office" }, pins);
+    /* 2026-12-09a: up to 100 m of GPS error now counts as inside, so this is 170 m (was 120 m) */
+    const w = ctx.whereNow(at(10.329943 + 170 / 111195, 123.902873, 150), { site: "CORCONDEV Office" }, pins);
     assert.equal(w.level, "weak");
     assert.match(ctx.whereHtml(w), /not exact yet \(±150 m\), so you may be outside CORCONDEV Office/);
+    /* 2026-12-09a: Moran in the office read 56 m at ±16 m — that is at the office */
+    assert.equal(ctx.whereNow(at(10.329943 + 56 / 111195, 123.902873, 16), { site: "CORCONDEV Office" }, pins).level, "ok");
+    assert.equal(ctx.whereNow(at(10.329943 + 70 / 111195, 123.902873, 10), { site: "CORCONDEV Office" }, pins).level, "far");
   });
 
   it("inside another pinned site: names both", () => {
@@ -178,7 +182,7 @@ describe("2026-12-08n 201 Photos: a face it is not sure of", () => {
     assert.match(out, /Save 0 ticked/);
   });
 
-  it("this is build 2026-12-08q", () => {
-    assert.match(html, /const BUILD = "2026-12-08q"/);
+  it("this is build 2026-12-09a", () => {
+    assert.match(html, /const BUILD = "2026-12-09a"/);
   });
 });
