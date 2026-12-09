@@ -70,8 +70,8 @@ describe("print names and pictures are separate", () => {
     assert.match(print, /\{first:true\}/);
   });
 
-  it("is build 2026-12-09 c", () => {
-    assert.match(html, /var BUILD = "2026-12-09 c"/);
+  it("is build 2026-12-09 d", () => {
+    assert.match(html, /var BUILD = "2026-12-09 d"/);
   });
 });
 

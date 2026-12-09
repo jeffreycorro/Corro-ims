@@ -75,6 +75,16 @@ describe("fuel purchase slip — build and limit", () => {
     assert.equal(FS.limit(s, { liters: 40.5, amount: 3000 }).within, false);
     assert.match(FS.limit(s, { liters: 41, amount: 3500 }).why, /above the approved 40 L.*ceiling/);
   });
+  it("prints the driver's name and Jeffrey's signature when he approved; another approver's name only", () => {
+    const h = FS.printHtml(FS.buildSlip(reserve({ driver: "Boboy", approvedBy: "Jeffrey James M. Corro" }), VEH, { no: "FPS-0008" }));
+    assert.match(h, /<div class="nm">Boboy<\/div><div class="rl">Driver — received the fuel/);
+    assert.match(h, /<img src="\/signatures\/jeffrey-slip\.png" alt="signature">[^]*?Jeffrey James M\. Corro<\/div><div class="rl">Approved by/);
+    const short = FS.printHtml(FS.buildSlip(reserve({ approvedBy: "Jeffrey" }), VEH, { no: "FPS-0001" }));
+    assert.match(short, /jeffrey-slip\.png[^]*?Jeffrey James M\. Corro<\/div><div class="rl">Approved by/, "a short approver name prints in full");
+    const c = FS.printHtml(FS.buildSlip(reserve({ approvedBy: "Carmel" }), VEH, { no: "FPS-0009" }));
+    assert.doesNotMatch(c, /signatures\/jeffrey/);
+    assert.match(c, />Carmel<\/div><div class="rl">Approved by/);
+  });
   it("prints one page with the slip number, R97 control and the station note", () => {
     const h = FS.printHtml(FS.buildSlip(reserve(), VEH, { no: "FPS-0007", date: "2026-12-09" }));
     assert.match(h, /FUEL PURCHASE SLIP/);
