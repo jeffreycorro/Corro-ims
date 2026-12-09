@@ -264,3 +264,14 @@ describe("2026-12-09a distance: the phone's GPS error counts in their favour", (
     assert.match(page, /if \(m - Math\.min\(acc, 100\) <= own\.radius\) return \{ level: "ok"/);
   });
 });
+
+describe("2026-12-09a Daily Manpower: status, in and out stay readable", () => {
+  /* Jeffrey, 9 Dec 2026: "time in and out and present status is not clear here" —
+     at 1440 px the status was 40 px ("P"), in 14 px and out 20 px (the grey
+     "5:00 PM" hint showed as "5"). */
+  it("gives the status, in and out boxes a floor and an empty-looking hint", () => {
+    assert.match(html, /<select data-dms="'\+esc\(e\.id\)\+'" style="'\+sty\+';min-width:136px">/);
+    assert.match(html, /<input data-dmin="'\+esc\(e\.id\)\+'" value="'\+esc\(r\.in\|\|""\)\+'" placeholder="—" title="Time in, like 8:00 AM\. Required for Present\/Late" style="'\+sty\+';min-width:82px'/);
+    assert.match(html, /<input data-dmout="'\+esc\(e\.id\)\+'" value="'\+esc\(r\.out\|\|""\)\+'" placeholder="—" title="Time out, like 5:00 PM\. Required for Undertime" style="'\+sty\+';min-width:82px'/);
+  });
+});
