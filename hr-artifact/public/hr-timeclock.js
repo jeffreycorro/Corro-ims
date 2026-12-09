@@ -721,7 +721,11 @@
     if (!row) {
       return Promise.reject(new Error(g.name + " is not on Daily Manpower for " + g.date + ". Add them to that day first, then accept."));
     }
-    rec.rows[g.empId] = Object.assign({}, row, set);
+    /* 2026-12-09f: each time written is stamped with its punch, so Daily
+       Manpower keeps it locked (hr-dm-lock.js); changing it needs a reason. */
+    var lock = (typeof globalThis !== "undefined" && globalThis.hrDmLock) || host.hrDmLock || null;
+    var punchIds = { in: g.firstIn ? g.firstIn.id : "", out: g.lastOut ? g.lastOut.id : "" };
+    rec.rows[g.empId] = lock ? lock.stampRow(row, set, punchIds) : Object.assign({}, row, set);
     return Promise.resolve(host.dailySave(rec, "phone time clock — HR accepted " + g.name + " (" + names.map(function (f) { return (f === "in" ? "time in " : "time out ") + set[f]; }).join(", ") + ")"))
       .then(function () { return true; });
   }
