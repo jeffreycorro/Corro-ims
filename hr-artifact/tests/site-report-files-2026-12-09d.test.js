@@ -312,13 +312,13 @@ describe("2026-12-09d Storage and the table", () => {
     try {
       const s = fn.defaultStore();
       assert.deepEqual(await s.listReports("2026-12-09", "2026-12-09"), [{ id: "sr_1" }]);
-      assert.equal(queries.length, 2);
-      assert.match(queries[1], /,ot&/);
+      assert.equal(queries.length, 3, "09g: with edits, then without edits, then without files");
+      assert.match(queries[2], /,ot&/);
       has = { files: false, ot: false };
       queries.length = 0;
       assert.deepEqual(await s.listReports("2026-12-09", "2026-12-09"), [{ id: "sr_1" }]);
-      assert.equal(queries.length, 3);
-      assert.doesNotMatch(queries[2], /(,|=)(ot|files)(,|&)/);
+      assert.equal(queries.length, 4);
+      assert.doesNotMatch(queries[3], /(,|=)(ot|files|edits)(,|&)/);
     } finally { undo(); }
     assert.ok(lib.LIST_COLUMNS.includes("files"));
     assert.ok(!lib.NO_FILES_LIST_COLUMNS.includes("files") && lib.NO_FILES_LIST_COLUMNS.includes("ot"));
@@ -424,7 +424,7 @@ describe("2026-12-09d HR's Site Reports screen", () => {
 });
 
 describe("the current build", () => {
-  it("this is build 2026-12-09f", () => {
-    assert.match(html, /const BUILD = "2026-12-09f"/);
+  it("this is build 2026-12-09g", () => {
+    assert.match(html, /const BUILD = "2026-12-09g"/);
   });
 });

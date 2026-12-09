@@ -1,7 +1,17 @@
 "use strict";
 
 /**
- * Morning and afternoon site reports (build 2026-12-08l; files 2026-12-09d).
+ * Morning and afternoon site reports (build 2026-12-08l; files 2026-12-09d;
+ * the date, the morning/afternoon match and HR's edits 2026-12-09g).
+ *
+ * Jeffrey, 9 Dec 2026 (09g): "you cant choose a date" → today or yesterday,
+ * a report for yesterday flagged as filed late; "when making morning report
+ * you should match it. and note if theres no match or the person in the
+ * morning report is not in the afternoon report" → the morning is matched
+ * with the previous afternoon report of the site; "when someone files the
+ * afternoon report, make sure that person is present in the daily manpower
+ * for the day" → checked on the phone too; "let also HR edit the reports to
+ * match" → who is here and the names, the phone's list kept in edits.
  *
  * Jeffrey, 8 Dec 2026: "how about filing of morning and afternoon report ...
  * QR also to make it easier for them where they can attach photos ... and hr
@@ -127,6 +137,125 @@ function fail(code, error) {
   return { status: 400, error: { code: code, error: error } };
 }
 
+/* ---- 2026-12-09g: the date, the match and HR's edits ---- */
+
+/* asked = the date the phone picked ("" = today); made = the Manila date the
+   report was made (lib/time-clock countedTime). Today or yesterday only. */
+function workDateOf(asked, made) {
+  const a = str(asked).trim().slice(0, 10);
+  if (!a || a === made) return { date: made, late: false };
+  if (a === addDays(made, -1)) return { date: a, late: true };
+  return fail("bad_date", "Pick today or yesterday.");
+}
+
+function otAsked(raw) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  return Array.isArray(r.people) && r.people.length > 0;
+}
+
+/* The afternoon report a morning report is matched with: the site's latest
+   afternoon report in the 3 days before `date` (Monday → Saturday's when
+   Sunday has none). null = none to match. */
+function prevPmOf(o) {
+  const from = addDays(o.date, -OT_LOOKBACK_DAYS);
+  const to = addDays(o.date, -1);
+  let best = null;
+  (o.reports || []).forEach(function (r) {
+    if (!r || r.part !== "pm" || r.status === "Rejected" || !sameSite(r.site, o.site)) return;
+    const d = str(r.work_date).slice(0, 10);
+    if (d < from || d > to) return;
+    const at = str(r.counted_at || r.submitted_at);
+    if (best && (d < best.date || (d === best.date && at <= best.at))) return;
+    best = { id: str(r.id), date: d, at: at, filer: str(r.filer_name), people: Array.isArray(r.people) ? r.people : [] };
+  });
+  return best;
+}
+
+/* For the phone: opaque ids only. A person no longer on the list keeps the
+   name with no id. */
+function prevPmForPhone(prev, list) {
+  if (!prev) return null;
+  const byEmp = {};
+  (list || []).forEach(function (p) { byEmp[p.empId] = p; });
+  return {
+    date: prev.date,
+    filer: prev.filer,
+    people: prev.people.filter(function (x) { return x && x.empId; }).map(function (x) {
+      const hit = byEmp[x.empId];
+      return { id: hit ? hit.id : "", name: hit ? hit.name : str(x.name), present: x.present === true };
+    }),
+  };
+}
+
+/* Daily Manpower words: what counts as marked present for the phone's check
+   (the same as HR's Accept: public/hr-sitereport.js PRESENT_OK, PENDING). */
+const DM_PRESENT_RE = /^(|present|present\/late|undertime|half day|has not yet arrived)$/i;
+
+/* Each crew person on that day's Daily Manpower: "ok" (marked present, or
+   the day's default), "not" (marked otherwise: absent, leave, holiday; the
+   phone is not told which), "missing" (not on the day). started = HR has
+   opened that day. day = store.latestDay(date) */
+function dmCheckOf(day, date) {
+  const started = !!(day && day.id === "d" + str(date).replace(/-/g, ""));
+  const rows = (started && day.rows) || {};
+  return {
+    started: started,
+    of: function (empId) {
+      if (!started) return "";
+      const row = rows[empId];
+      if (!row) return "missing";
+      return DM_PRESENT_RE.test(str(row.s).trim()) ? "ok" : "not";
+    },
+  };
+}
+
+const MAX_EDITS_KEPT = 10;
+
+/* HR changes who is on a report and who is here, before Accept. body =
+   {people: [{empId, present}]}; ctx.employees = {empId: {name, deleted}}.
+   The phone's list stays in edits[0].before. */
+function editPeople(row, body, ctx, who, now) {
+  if (!row) return { status: 404, error: { code: "not_found", error: "That report is not there any more. Refresh." } };
+  if (row.status !== "New") return fail("not_waiting", "Only a waiting report can be edited. Reopen it first.");
+  const emps = (ctx && ctx.employees) || {};
+  const sent = Array.isArray(body && body.people) ? body.people.slice(0, MAX_PEOPLE) : [];
+  /* a name already on the report stays even if it has left the 201 since;
+     a name HR adds must be in the 201 */
+  const had = {};
+  (Array.isArray(row.people) ? row.people : []).forEach(function (p) { if (p && p.empId) had[p.empId] = str(p.name); });
+  const seen = {};
+  const people = [];
+  for (let i = 0; i < sent.length; i++) {
+    const empId = str(sent[i] && sent[i].empId).slice(0, 40);
+    if (!empId || seen[empId]) continue;
+    const e = emps[empId];
+    const name = e && !e.deleted ? str(e.name) : had[empId];
+    if (name == null) return fail("bad_person", "Someone added is not in the 201. Refresh and try again.");
+    seen[empId] = true;
+    people.push({ empId: empId, name: name, present: sent[i].present === true });
+  }
+  if (!people.length) return fail("no_people", "Keep at least one name on the report.");
+  const ot = row.ot || {};
+  if (ot.kind === "plan") {
+    const here = {};
+    people.forEach(function (p) { if (p.present) here[p.empId] = true; });
+    const off = (ot.rows || []).filter(function (x) { return x && x.empId && !here[x.empId]; });
+    if (off.length) return fail("bad_ot", off.map(function (x) { return x.name; }).join(", ") + (off.length === 1 ? " is" : " are") + " on tonight's overtime on this report. Keep them ticked here, or reject the report.");
+  }
+  const before = Array.isArray(row.people) ? row.people : [];
+  const key = function (list) { return list.map(function (p) { return p.empId + ":" + (p.present === true); }).sort().join("|"); };
+  if (key(before) === key(people)) return fail("no_change", "Nothing changed.");
+  let edits = (Array.isArray(row.edits) ? row.edits : []).concat([{
+    at: (now || new Date()).toISOString(),
+    by: str(who && (who.email || who.name || who.sub)).slice(0, 160) || "HR",
+    before: before,
+    after: people,
+  }]);
+  if (edits.length > MAX_EDITS_KEPT) edits = [edits[0]].concat(edits.slice(edits.length - MAX_EDITS_KEPT + 1));
+  const present = people.filter(function (p) { return p.present; }).length;
+  return { status: 200, patch: { people: people, present_count: present, absent_count: people.length - present, edits: edits } };
+}
+
 /* ---- files (2026-12-09d) ---- */
 
 /* "Delivery receipt (DR 0412).pdf": the name HR sees and downloads, with no
@@ -235,9 +364,15 @@ function reportRow(body, ctx, now) {
 
   const at = now || new Date();
   const counted = clock.countedTime(at, b);
-  const day = clock.manilaDate(counted.at);
-  /* 08p: overtime tonight (afternoon) or last night (morning) */
-  const ot = part === "pm" ? otPlanOf(b.ot, c, people) : otConfirmOf(b.ot, c, day, c.lastNight);
+  /* 09g: the report is for the day it is made, or the day before */
+  const when = workDateOf(b.forDate, clock.manilaDate(counted.at));
+  if (when.status) return when;
+  const day = when.date;
+  /* 08p: overtime tonight (afternoon) or last night (morning). 09g: not on
+     a report for yesterday: tonight has passed, and last night's plan is
+     the next morning's to answer. */
+  if (when.late && otAsked(b.ot)) return fail("bad_ot", "Overtime can't go on a report for yesterday. Untick it; HR files it on the OT forms.");
+  const ot = when.late ? { ot: {} } : part === "pm" ? otPlanOf(b.ot, c, people) : otConfirmOf(b.ot, c, day, c.lastNight);
   if (ot.status) return ot;
   const lat = clock.num(b.lat);
   const lng = clock.num(b.lng);
@@ -291,7 +426,9 @@ function reportRow(body, ctx, now) {
    Report, whose hours reach Daily Manpower through the OT sync. */
 const OT_TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const OT_REASONS = Object.freeze(["Weather", "Materials/Equipment", "Other"]);
-const OT_START = "17:00";
+/* 09g: "most of the time 5-6 is break" — overtime starts at 6 PM unless
+   the phone says otherwise (the afternoon picks 3-8 PM) */
+const OT_START = "18:00";
 const OT_PLAN_MAX_HOURS = 12;
 const OT_DONE_MAX_HOURS = 14;
 const OT_LOOKBACK_DAYS = 3;
@@ -484,7 +621,8 @@ function otConfirmOf(raw, ctx, workDate, lastNight) {
   const extra = Object.keys(sent).filter(function (id) { return !planned[id]; });
   for (let i = 0; i < extra.length; i++) {
     const got = sent[extra[i]];
-    const row = check(got.hit.empId, got.hit.name, got.p, false, start);
+    /* 09g: someone not on the plan says when they started */
+    const row = check(got.hit.empId, got.hit.name, got.p, false, otTime(got.p && got.p.start) || start);
     if (row && row.status) return row;
     if (row) rows.push(row);
   }
@@ -516,6 +654,8 @@ function receipt(row) {
     partLabel: PART_LABEL[row.part] || "",
     site: str(row.site),
     date: str(row.work_date),
+    /* 09g: a report for yesterday */
+    late: str(row.work_date) < clock.manilaDate(counted),
     clock: clock.manilaClock(counted),
     arrivedClock: clock.manilaClock(new Date(row.submitted_at)),
     offline: !!row.offline,
@@ -565,18 +705,20 @@ function decision(body, who, now) {
 const LIST_COLUMNS = [
   "id", "work_date", "part", "site", "filer_emp_id", "filer_name", "people", "present_count", "absent_count",
   "work_done", "photo_paths", "lat", "lng", "accuracy_m", "site_m", "site_radius_m", "submitted_at", "counted_at",
-  "offline", "clock_check", "status", "decided_at", "decided_by", "decision_note", "applied", "ot", "files",
+  "offline", "clock_check", "status", "decided_at", "decided_by", "decision_note", "applied", "ot", "files", "edits",
 ];
+/* 09g: before migration 20261209000002 the table has no edits column */
+const NO_EDITS_LIST_COLUMNS = LIST_COLUMNS.filter(function (c) { return c !== "edits"; });
 /* 2026-12-09d: before migration 20261209000001 the table has no files column */
-const NO_FILES_LIST_COLUMNS = LIST_COLUMNS.filter(function (c) { return c !== "files"; });
+const NO_FILES_LIST_COLUMNS = NO_EDITS_LIST_COLUMNS.filter(function (c) { return c !== "files"; });
 /* 08p: before migration 20261208000006 the table has no ot column either */
 const BASE_LIST_COLUMNS = NO_FILES_LIST_COLUMNS.filter(function (c) { return c !== "ot"; });
 
-/* Which new column a "column not found" error is about: "files", "ot" or "". */
+/* Which new column a "column not found" error is about: "files", "ot", "edits" or "". */
 function missingColumnName(err) {
   const d = (err && err.details) || {};
   const text = str(d.message || (err && err.message));
-  const m = /'(files|ot)' column|column [a-z_]*\.?(files|ot)\b/i.exec(text);
+  const m = /'(files|ot|edits)' column|column [a-z_]*\.?(files|ot|edits)\b/i.exec(text);
   return m ? (m[1] || m[2]).toLowerCase() : "";
 }
 
@@ -587,6 +729,7 @@ module.exports = {
   LIST_COLUMNS,
   MAX_FILES,
   MAX_FILES_BYTES,
+  NO_EDITS_LIST_COLUMNS,
   NO_FILES_LIST_COLUMNS,
   OT_REASONS,
   OT_START,
@@ -599,6 +742,8 @@ module.exports = {
   activeSites,
   crewOf,
   decision,
+  dmCheckOf,
+  editPeople,
   fileKindOf,
   fileName,
   filesOf,
@@ -610,8 +755,11 @@ module.exports = {
   otHours,
   otPlanOf,
   otSummary,
+  prevPmForPhone,
+  prevPmOf,
   receipt,
   reportId,
   reportRow,
   siteKey,
+  workDateOf,
 };
