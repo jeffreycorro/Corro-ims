@@ -203,6 +203,8 @@
      Other approvers print their name only, no specimen. */
   var JEFFREY_SIG = "/signatures/jeffrey-slip.png";   /* jeffrey.png cropped to the ink (2728×280 → 496×218), so it fills the line */
   function approverSig(name) { return /jeffrey/i.test(String(name || "")) ? JEFFREY_SIG : ""; }
+  /* the approval may carry a short name ("Jeffrey"): the slip prints the full one */
+  function approverName(name) { return /jeffrey/i.test(String(name || "")) ? "Jeffrey James M. Corro" : String(name || ""); }
   function signBlock(s) {
     var sig = approverSig(s.approvedBy);
     function col(ink, name, role) {
@@ -211,7 +213,7 @@
     return "<div class=\"fps-sign\">" +
       col("", s.driver, "Driver — received the fuel") +
       col("", "", "Station attendant") +
-      col(sig ? "<img src=\"" + sig + "\" alt=\"signature\">" : "", s.approvedBy, "Approved by") +
+      col(sig ? "<img src=\"" + sig + "\" alt=\"signature\">" : "", approverName(s.approvedBy), "Approved by") +
       "</div>";
   }
 
@@ -228,7 +230,7 @@
       ["Price per liter", num(s.price) > 0 ? peso(s.price) + (s.priceFrom && s.priceFrom !== "request" ? " (" + s.priceFrom + ")" : "") : "at the pump"],
       ["Ceiling amount", "Up to " + peso(s.ceiling), "big"],
       ["Project charged", s.project],
-      ["Approved by", s.approvedBy + (s.approvedAt ? " · " + String(s.approvedAt).slice(0, 16).replace("T", " ") : "")]
+      ["Approved by", approverName(s.approvedBy) + (s.approvedAt ? " · " + String(s.approvedAt).slice(0, 16).replace("T", " ") : "")]
     ];
     var body =
       "<div class=\"vrfdoc\"><div class=\"fps-top\">" + (b ? b.brandHtml() : "<b>" + esc("CORRO CONST. DEVELOPMENT AND TRADE CORPORATION") + "</b>") +
