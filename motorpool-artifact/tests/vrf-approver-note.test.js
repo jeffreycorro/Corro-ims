@@ -81,8 +81,8 @@ function sealed(vrf, reserveNo, note) {
 }
 
 describe("VRF approver note", () => {
-  it("is build 2026-12-09 c", () => {
-    assert.match(html, /var BUILD = "2026-12-09 c"/);
+  it("is build 2026-12-09 d", () => {
+    assert.match(html, /var BUILD = "2026-12-09 d"/);
   });
 
   it("shows the linked reserve decisionNote and escapes HTML", () => {
