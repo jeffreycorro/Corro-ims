@@ -97,8 +97,8 @@ describe("VRF print preview — page wiring", () => {
     assert.equal(checked.status, 0, checked.stderr || "node --check failed");
   });
 
-  it("is build 2026-12-09 d", () => {
-    assert.match(html, /var BUILD = "2026-12-09 d"/);
+  it("is build 2026-12-09 e", () => {
+    assert.match(html, /var BUILD = "2026-12-09 e"/);
   });
 
   it("offers Preview on the VRF form, the approval view, and the VRF log", () => {
