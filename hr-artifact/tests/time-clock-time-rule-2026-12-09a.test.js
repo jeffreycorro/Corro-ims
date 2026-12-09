@@ -164,7 +164,7 @@ describe("2026-12-09a the screen", () => {
     t.type("in", "8:00 AM");
     out = tc.viewHtml(t.host, t.S);
     assert.match(out, /value="8:00 AM"/);
-    assert.match(out, /Edited by HR · phone 11:48 AM/);
+    assert.match(out, /Edited by HR: <b>8:00 AM<\/b> · phone 11:48 AM/);
     assert.doesNotMatch(out, /Late 228 min/);
 
     const early = setup([punch("p1", "in", "7:40")]);
@@ -201,7 +201,7 @@ describe("2026-12-09a the screen", () => {
   });
 
   it("the build is 2026-12-09a", () => {
-    assert.match(html, /const BUILD = "2026-12-09b";/);
+    assert.match(html, /const BUILD = "2026-12-09c";/);
   });
 });
 
@@ -247,5 +247,36 @@ describe("2026-12-09a Daily Manpower: status, in and out stay readable", () => {
     assert.match(html, /<select data-dms="'\+esc\(e\.id\)\+'" style="'\+sty\+';min-width:136px">/);
     assert.match(html, /<input data-dmin="'\+esc\(e\.id\)\+'" value="'\+esc\(r\.in\|\|""\)\+'" placeholder="—" title="Time in, like 8:00 AM\. Required for Present\/Late" style="'\+sty\+';min-width:82px'/);
     assert.match(html, /<input data-dmout="'\+esc\(e\.id\)\+'" value="'\+esc\(r\.out\|\|""\)\+'" placeholder="—" title="Time out, like 5:00 PM\. Required for Undertime" style="'\+sty\+';min-width:82px'/);
+  });
+});
+
+describe("2026-12-09c a time typed without AM/PM", () => {
+  /* Live 8 Dec, Adiong: phone out 5:04 PM, HR typed the out box and it was
+     saved as 5:00 AM. */
+  it("a time out of 5:00 is 5:00 PM", () => {
+    const g = group([punch("p1", "in", "11:48"), punch("p2", "out", "17:04")]);
+    const plan = tc.planAccept(g, DM_EMPTY, null, { edit: { in: "8:00", out: "5:00" } });
+    assert.deepEqual(plan.set, { in: "8:00 AM", out: "5:00 PM" });
+    assert.equal(tc.planAccept(g, DM_EMPTY, null, { edit: { out: "5" } }).set.out, "5:00 PM");
+    const same = tc.planAccept(g, DM_EMPTY, null, { edit: { out: "5:04" } });
+    assert.equal(same.edited.out, undefined, "5:04 is the phone's own 5:04 PM, not an edit");
+    assert.equal(same.set.out, "5:04 PM");
+  });
+
+  it("reads the hours the way a work day runs", () => {
+    const hm = (m) => (m == null ? null : Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0"));
+    [["5:00", "out", "17:00"], ["7:30", "out", "19:30"], ["12:00", "out", "12:00"], ["17:00", "out", "17:00"],
+     ["5:00 am", "out", "5:00"], ["5 p.m.", "out", "17:00"], ["8", "in", "8:00"], ["7:45", "in", "7:45"],
+     ["1:00", "in", "13:00"], ["12:30", "in", "12:30"], ["eight", "in", null]].forEach(([v, f, want]) => {
+      assert.equal(hm(tc.typedMinutes(v, f)), want, f + " " + v);
+    });
+  });
+
+  it("the box says how the typed time was read", () => {
+    const g = group([punch("p2", "out", "17:04")]);
+    const S = { ui: { tc: { date: "2026-12-08", loadedFor: "2026-12-08", rows: [punch("p2", "out", "17:04")], photos: {}, choice: {}, show: "waiting", site: "", edit: { "2026-12-08|e1277": { out: "5:00" } } } }, employees: {}, projects: {}, daily: {} };
+    const host = { __hrS: S, document: { getElementById: () => null, addEventListener() {} }, dailyGet: () => null };
+    assert.ok(g);
+    assert.match(tc.viewHtml(host, S), /Edited by HR: <b>5:00 PM<\/b> · phone 5:04 PM/);
   });
 });

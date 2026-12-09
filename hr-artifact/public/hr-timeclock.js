@@ -278,6 +278,18 @@
     return 0;
   }
   function has(o, k) { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
+  /* A time HR types without AM/PM reads the way a work day runs
+     (2026-12-09c): on 8 Dec "5:00" in a time-out box was saved as 5:00 AM.
+     Time out 1:00–11:59 → PM; time in 1:00–5:59 → PM (an afternoon start);
+     12 is noon; 13:00–23:59 and anything with AM/PM stays as typed. */
+  function typedMinutes(typed, f) {
+    var m = clockMinutes(typed);
+    if (m == null) return null;
+    if (/[ap]\.?\s*m|nn/i.test(str(typed))) return m;
+    var h = Math.floor(m / 60);
+    if (f === "out" ? (h >= 1 && h <= 11) : (h >= 1 && h <= 5)) return m + 12 * 60;
+    return m;
+  }
 
   /* What Accept writes. Only empty cells, unless HR chose the phone time
      for a cell that already has a different time. opts (2026-12-09a):
@@ -291,10 +303,11 @@
     ["in", "out"].forEach(function (f) {
       if (!has(o.edit, f)) return;
       var typed = str(o.edit[f]).trim();
-      if (sameClock(typed, proposed[f]) || typed === proposed[f]) return;
+      if (typed === proposed[f]) return;
+      var m = typed ? typedMinutes(typed, f) : null;
+      if (m != null && m === clockMinutes(proposed[f])) return;
       edited[f] = true;
       if (!typed) { want[f] = ""; return; }
-      var m = clockMinutes(typed);
       if (m == null) { errors.push((f === "in" ? "Time in" : "Time out") + ": type a time like 8:00 AM or 5:00 PM"); want[f] = ""; return; }
       want[f] = clockText(m);
     });
@@ -429,7 +442,7 @@
     var p = g.plan;
     var typed = has((tc.edit || {})[g.key], f) ? str(tc.edit[g.key][f]) : p.proposed[f];
     var notes = [];
-    if (p.edited[f]) notes.push('<span class="lbl">Edited by HR' + (p.want[f] ? "" : " — this cell is left as it is") + " · phone " + esc(p.punched[f] || "none") + "</span>");
+    if (p.edited[f]) notes.push('<span class="lbl">Edited by HR' + (p.want[f] ? ": <b>" + esc(p.want[f]) + "</b>" : " — this cell is left as it is") + " · phone " + esc(p.punched[f] || "none") + "</span>");
     if (f === "in" && p.lateMin > 0) notes.push('<span class="pill warn" style="white-space:normal;display:inline-block">Late ' + p.lateMin + " min on payroll (₱" + p.lateMin + ")</span>");
     return '<div style="margin-top:6px"><label class="lbl" style="display:block">' + (f === "in" ? "Time in" : "Time out") + " to Daily Manpower</label>"
       + '<input data-tc-time="' + esc(g.key) + '" data-tc-field="' + f + '" value="' + esc(typed) + '" placeholder="type a time" title="Clear it to leave this Daily Manpower cell as it is" inputmode="text" autocomplete="off" style="width:104px">'
@@ -939,6 +952,7 @@
     planAccept: planAccept,
     gpsSlack: gpsSlack,
     lateMinutes: lateMinutes,
+    typedMinutes: typedMinutes,
     sameClock: sameClock,
     todayManila: todayManila,
     viewHtml: viewHtml,
