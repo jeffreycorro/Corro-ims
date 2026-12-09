@@ -1,4 +1,4 @@
-<!doctype html><html><head><script src="/claude-shim.js"></script><link rel="manifest" href="/manifest.json"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/favicon.svg"><link rel="stylesheet" href="/pwa.css"><script src="/pwa.js"></script><script src="/ws-number.js"></script><script src="/vrf-report.js"></script><script src="/fuel-audit.js"></script><script src="/stock-fifo.js"></script><script src="/voucher-no.js"></script><script src="/vrf-save-guard.js"></script><script src="/vrf-request.js"></script><script src="/vrf-cancel.js"></script><script src="/vrf-liquidation.js"></script><script src="/requesters.js"></script><script src="/photo-batch.js"></script><script src="/approvers.js"></script><script src="/slip-number.js"></script><script src="/print-brand.js"></script><script src="/withdrawal-slip.js"></script><script src="/movement-slip.js"></script><script src="/site-vrf.js"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><title>Corcondev Motorpool</title>
+<!doctype html><html><head><script src="/claude-shim.js"></script><link rel="manifest" href="/manifest.json"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/favicon.svg"><link rel="stylesheet" href="/pwa.css"><script src="/pwa.js"></script><script src="/ws-number.js"></script><script src="/vrf-report.js"></script><script src="/fuel-audit.js"></script><script src="/stock-fifo.js"></script><script src="/voucher-no.js"></script><script src="/vrf-save-guard.js"></script><script src="/vrf-request.js"></script><script src="/vrf-cancel.js"></script><script src="/vrf-liquidation.js"></script><script src="/requesters.js"></script><script src="/photo-batch.js"></script><script src="/approvers.js"></script><script src="/slip-number.js"></script><script src="/print-brand.js"></script><script src="/withdrawal-slip.js"></script><script src="/movement-slip.js"></script><script src="/site-vrf.js"></script><script src="/fuel-slip.js"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><title>Corcondev Motorpool</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600&family=Archivo+Narrow:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
@@ -485,7 +485,7 @@ var CONTAINER_L = 20, REORDER_L = 200, CRITICAL_L = 80;
    This label is inside the page function. The shim reads window.BUILD when it
    sends a save. Without that copy every save goes out with an empty build and
    the server answers "Reload the page". */
-var BUILD = "2026-12-07 c";
+var BUILD = "2026-12-09 a";
 try { window.BUILD = BUILD; } catch (e) {}
 var DAY = 86400000, MO = 30.44;
 
@@ -12576,6 +12576,7 @@ function openReserve(no,asApprover){
     ar.appendChild(f6("Approved budget",ab2,"Asked for "+peso(r.budget)+". Change it to approve a different figure."));
     ar.appendChild(f6("Note",an)); ar.appendChild(f6("Approved by",aw));
     acb.appendChild(ar);
+    var fsPrev=fuelSlipPreviewBanner(r, parseFloat(ab2.value)||0); if(fsPrev) acb.appendChild(fsPrev);
     var ready=rsvReadyToApprove(r);
     if(!ready.ok){
       var rb=el("div","banner crit"); rb.style.marginTop="var(--space-3)";
@@ -12655,7 +12656,11 @@ function openReserve(no,asApprover){
       toast(madeVrf
         ? "Approved at "+peso(amt)+". VRF "+madeVrf+" is live — do the work, then liquidate it."
         : "RSV-"+r.no+" approved at "+peso(amt)+".");
-      if(r.site && window.SiteVrf) SiteVrf.settle(r.site,"Approved",madeVrf||r.vrfNo||"");   /* the site's PSRF lines (site-vrf.js) */
+      if(window.FuelSlip && FuelSlip.paidByPo(r)){   /* fuel on the station's account: a purchase slip, no P.O. form (fuel-slip.js) */
+        makeFuelSlip(madeVrf||r.vrfNo||"").then(fuelSlipToast, function(e){
+          toast("Approved. The purchase slip was not made: "+(e&&e.message||"")+" — open VRF "+(madeVrf||r.vrfNo)+" and press Make the purchase slip.");
+        });
+      }else if(r.site && window.SiteVrf) SiteVrf.settle(r.site,"Approved",madeVrf||r.vrfNo||"");   /* the site's PSRF lines (site-vrf.js) */
       m.remove();
       /* The log refresh and the liquidate sheet are not part of the save.
          Let the Approving… row clear before the page rebuilds. */
@@ -18240,6 +18245,85 @@ function openVrfEdit(entry, after){
   document.body.appendChild(m);
 }
 function confirmSheet(entry){ openVrf(entry); }
+/* Fuel Purchase Slip (fuel-slip.js, 2026-12-09). Jeffrey: "make the P.O in the portal of motorpool after i approve",
+   "the P.O will be like a purchase slip". A site VRF paid by P.O. gets one FPS-#### slip at approval instead of a
+   P.O. form + QuickBooks P.O.; Finance books one Bill from the liquidation receipt. */
+function fuelSlipApi(method, q, body){
+  return fetch("/.netlify/functions/fuel-slip"+(q||""), {method:method, credentials:"include",
+    headers: body?{"content-type":"application/json",accept:"application/json"}:{accept:"application/json"},
+    body: body?JSON.stringify(body):undefined})
+    .then(function(r){ return r.json().then(function(b){ if(!r.ok||b.ok===false&&!b.slip) throw new Error(b.error||("answer "+r.status)); return b; }); });
+}
+async function makeFuelSlip(vrfNo){
+  var b=await fuelSlipApi("POST","",{action:"make", vrf:String(vrfNo)});
+  return b.slip;
+}
+function fuelSlipPrintUrl(slip){
+  return "/.netlify/functions/fuel-slip?no="+encodeURIComponent(slip.no)+"&vrf="+encodeURIComponent(slip.vrf)+"&print=1";
+}
+function fuelSlipToast(slip){
+  if(!slip) return;
+  var FSm=window.FuelSlip;
+  toast("Fuel Purchase Slip "+slip.no+" made — "+slip.station+", up to "+(FSm?FSm.peso(slip.ceiling):slip.ceiling)+
+    ". Print it or show it on the phone at the station."+(slip.settleError?" The site's PSRF was not closed in the web app yet: "+slip.settleError:""));
+}
+/* what the slip will read, shown on the approve card before anyone approves (Carmel, 9 Dec 2026) */
+function fuelSlipPreviewBanner(r, budget){
+  var FSm=window.FuelSlip; if(!FSm||!FSm.paidByPo(r)) return null;
+  var x=FSm.buildSlip(Object.assign({}, r, {approvedBudget: budget>0?budget:r.budget}), S.vehicles||[], {});
+  var bx=el("div","banner info"); bx.style.marginTop="var(--space-3)";
+  bx.innerHTML="<b>Paid by P.O. — approving makes Fuel Purchase Slip FPS-…</b> (no P.O. form, no QuickBooks P.O.)<br>"+
+    esc(x.station||"no station named")+" · "+esc([x.veh,x.plate].filter(Boolean).join(" "))+" · "+esc(x.fuel)+
+    " · up to "+esc(String(x.liters))+" L"+(x.price>0?" at "+esc(FSm.peso(x.price))+"/L":" (price from the station's last QuickBooks bill)")+
+    " · ceiling "+esc(FSm.peso(x.ceiling))+" · "+esc(x.project||"")+
+    "<br><span class=\"hint\">Finance books the Bill from the receipt. Within the slip (liters, amount up to +5%) it needs no new approval.</span>";
+  return bx;
+}
+function fuelSlipCard(reserve, vrfNo){
+  var FSm=window.FuelSlip; if(!FSm||!reserve||!FSm.paidByPo(reserve)) return null;
+  if(String(reserve.status||"")!=="Approved"&&!reserve.liquidatedAt) return null;
+  var c=el("div","card"); c.style.marginTop="var(--space-3)";
+  var hd=el("div","hd"); hd.appendChild(el("h3",null,"Fuel Purchase Slip")); c.appendChild(hd);
+  var bd=el("div","bd"); bd.appendChild(el("div","hint","Loading…")); c.appendChild(bd);
+  function draw(slip){
+    bd.innerHTML="";
+    if(!slip){
+      bd.appendChild(el("div","hint","No slip yet for VRF "+vrfNo+". It is made at approval; make it now if that did not happen."));
+      var mk=el("button","btn pri","Make the purchase slip");
+      mk.addEventListener("click",async function(){
+        mk.disabled=true; mk.textContent="Making…";
+        try{ var s2=await makeFuelSlip(vrfNo); fuelSlipToast(s2); draw(s2); }
+        catch(e){ mk.disabled=false; mk.textContent="Make the purchase slip"; toast("Could not make the slip: "+(e&&e.message||"")); }
+      });
+      bd.appendChild(mk); return;
+    }
+    var t=el("div");
+    t.innerHTML="<b style=\"font-size:1.15em\">"+esc(slip.no)+"</b> · "+esc(slip.station)+"<br>"+
+      esc([slip.veh, slip.vehicle, slip.plate?("Plate "+slip.plate):""].filter(Boolean).join(" · "))+(slip.driver?" · driver "+esc(slip.driver):"")+"<br>"+
+      esc(slip.fuel)+": up to <b>"+esc(String(slip.liters))+" L</b>"+(slip.price>0?" at "+esc(FSm.peso(slip.price))+"/L":"")+
+      " · ceiling <b>"+esc(FSm.peso(slip.ceiling))+"</b> · "+esc(slip.project)+"<br>"+
+      "<span class=\"hint\">Approved by "+esc(slip.approvedBy)+(slip.bill&&slip.bill.no?" · QuickBooks Bill "+esc(slip.bill.no)+" ("+esc(FSm.peso(slip.bill.amount))+")":" · Bill: Finance books it from the receipt after liquidation")+"</span>";
+    bd.appendChild(t);
+    var row=el("div","row"); row.style.marginTop="var(--space-2)";
+    var pb=el("button","btn pri","Print / show at the station");
+    pb.addEventListener("click",function(){ window.open(fuelSlipPrintUrl(slip),"_blank"); });
+    row.appendChild(pb);
+    if(slip.settleError){
+      var rb=el("button","btn","Close the site's PSRF lines");
+      rb.title="The web app did not answer when the slip was made: "+slip.settleError;
+      rb.addEventListener("click",async function(){
+        rb.disabled=true;
+        try{ var b2=await fuelSlipApi("POST","",{action:"settle", vrf:String(vrfNo)}); draw(b2.slip); toast(b2.ok?"PSRF lines closed in the web app.":"Still not closed: "+(b2.error||"")); }
+        catch(e){ rb.disabled=false; toast("Still not closed: "+(e&&e.message||"")); }
+      });
+      row.appendChild(rb);
+    }
+    bd.appendChild(row);
+  }
+  fuelSlipApi("GET","?vrf="+encodeURIComponent(vrfNo)).then(function(b){ draw(b.slip); })
+    .catch(function(e){ bd.innerHTML=""; bd.appendChild(el("div","banner warn","The slip could not be loaded: "+(e&&e.message||""))); });
+  return c;
+}
 function openVrf(entry,tab){
   maybeHealStaleHold(entry);
   var ex=document.getElementById("cfSheet"); if(ex) ex.remove();
@@ -18344,6 +18428,7 @@ function openVrf(entry,tab){
     b.appendChild(wait);
     if(tab==="liq") tab="photos";
   }
+  if(!waiting){ var fsCard=fuelSlipCard(supReserveTop, String(entry.vrf)); if(fsCard) b.appendChild(fsCard); }
 
   var tabs=el("div","row"); tabs.style.margin="var(--space-4) 0";
   var tabDefs=[["lines","Lines & jobs"],

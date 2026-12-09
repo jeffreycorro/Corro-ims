@@ -82,8 +82,8 @@ function ledgerFuel(over) {
 }
 
 describe("fuel VRF previous-fill note", () => {
-  it("is build 2026-12-07 c", () => {
-    assert.match(html, /var BUILD = "2026-12-07 c"/);
+  it("is build 2026-12-09 a", () => {
+    assert.match(html, /var BUILD = "2026-12-09 a"/);
   });
 
   it("states km per liter when both odometers increase", () => {
