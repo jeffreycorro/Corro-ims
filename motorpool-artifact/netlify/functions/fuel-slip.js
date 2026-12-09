@@ -11,7 +11,8 @@
  *   POST { action:"settle", vrf }   retry closing the PSRF lines when the web app did not answer the first time.
  * Finance (the company portal, header X-Cash-Link-Secret = CASH_LINK_SECRET, the same key as cash-link.js):
  *   GET  ?view=list&days=60         slips with their liquidation (actual liters / amount, receipts) and booked Bill
- *   GET  ?view=receipts&vrf=6501    the liquidation receipt pictures, print-fitted, for attaching to the QuickBooks Bill
+ *   GET  ?view=files&vrf=6501       every attachment for the Bill: receipts, then the VRF's photos (one listing)
+ *   GET  ?view=file&vrf=6501&id=…   one of them, print-fitted bytes (one per call keeps each answer small)
  *   POST { action:"booked", no, billId, billNo, amount, by }   the Bill was made — shown on the slip
  *   POST { action:"over-ok", no, by, note }                    Jeffrey's OK on a liquidation over the slip
  *
@@ -165,15 +166,35 @@ async function listSlips(io, days) {
   }).sort((a, b) => FS.seqOf(b.no) - FS.seqOf(a.no));
 }
 
-async function receiptFiles(io, vrf) {
-  const metas = (await io.listPhotoMeta("LIQ-" + vrf)).filter((m) => m && m.kind !== "link" && !m.url);
-  const ids = metas.map((m) => m.id).slice(0, 4);
-  if (!ids.length) return [];
-  const data = await io.listPhotoData(ids, "print");
-  return data.map((d) => {
-    const m = /^data:([^;,]+);base64,(.*)$/.exec(String(d.data || ""));
-    return m ? { id: d.id, mime: m[1], b64: m[2] } : null;
-  }).filter(Boolean);
+/* every picture / PDF that goes on the QuickBooks Bill (Jeffrey, 9 Dec 2026: "it will include all attachments in QBO, right?"):
+   the liquidation receipts (LIQ-<vrf>) first, then the VRF's own photos (gauge, odometer) under the VRF no. and RSV-<no>.
+   RSV and VRF copies are the same bytes, so a picture is listed once. Links (cash-desk Drive files) cannot be attached:
+   they come back as url for the Bill memo. */
+function ownersOf(slip) {
+  return ["LIQ-" + slip.vrf, String(slip.vrf)].concat(slip.reserve ? ["RSV-" + slip.reserve] : []);
+}
+async function fileList(io, slip) {
+  const owners = ownersOf(slip);
+  const metas = await Promise.all(owners.map((o) => io.listPhotoMeta(o).catch(() => [])));
+  const seen = new Set(), out = [];
+  metas.forEach((list, i) => (list || []).forEach((m) => {
+    if (!m || !m.id) return;
+    const fp = m.url ? "url:" + m.url : [m.bytes || "", m.w || "", m.h || "", m.caption || ""].join("|");
+    if (seen.has(m.id) || (fp !== "|||" && seen.has(fp))) return;
+    seen.add(m.id); if (fp !== "|||") seen.add(fp);
+    out.push({ id: m.id, role: i === 0 ? "receipt" : "request", kind: m.kind || "photo", mime: m.mime || "",
+      caption: cleanText(m.caption, 160), url: m.url || "", at: m.at || "" });
+  }));
+  return out;
+}
+async function oneFile(io, slip, id) {
+  const ok = ownersOf(slip).some((o) => String(id).indexOf(io.photoIdPrefix ? io.photoIdPrefix(o) : "vrf-" + o + "__") === 0);
+  if (!ok) throw err(403, "That file is not on VRF " + slip.vrf + ".");
+  const data = await io.listPhotoData([id], "print");
+  const raw = String((data[0] && data[0].data) || "");
+  const m = /^data:([^;,]+);base64,(.*)$/.exec(raw);
+  if (!m) throw err(404, "That file has no stored bytes (a link, or moved).");
+  return { id, mime: m[1], b64: m[2] };
 }
 
 /* ----------------------------------------------------------------------------- handler */
@@ -191,10 +212,12 @@ function createHandler(deps) {
         if (!expected) return json(503, { error: "The link is not configured.", code: "not_configured" });
         if (!safeEqual(linkProvided(event), expected)) return json(401, { error: "Unauthorized", code: "unauthorized" });
         if (event.httpMethod === "GET") {
-          if (q.view === "receipts") {
+          if (q.view === "files" || q.view === "file") {
             const vrf = cleanVrf(q.vrf);
-            if (!vrf) return json(400, { error: "Which VRF?" });
-            return json(200, { ok: true, vrf, files: await receiptFiles(io, vrf) });
+            const have = vrf ? await readSlip(io, vrf) : null;
+            if (!have) return json(404, { error: "No slip for that VRF." });
+            if (q.view === "file") return json(200, Object.assign({ ok: true }, await oneFile(io, have.data, String(q.id || ""))));
+            return json(200, { ok: true, vrf, files: await fileList(io, have.data) });
           }
           return json(200, { ok: true, slips: await listSlips(io, Math.max(1, Math.min(400, Number(q.days) || 60))) });
         }

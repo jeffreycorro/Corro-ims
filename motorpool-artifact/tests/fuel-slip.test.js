@@ -91,7 +91,12 @@ function fakeIo(seed) {
     async listIds(c) { return [...docs.keys()].filter((k) => k.startsWith(c + "/")).map((k) => k.slice(c.length + 1)); },
     async readApproveSlice() { return { reserves: [seed.reserve], vehicles: { rows: VEH }, ledgerRows: seed.ledger || [] }; },
     async rest() { return [{ id: "ledger:6601", data: { rows: seed.ledger || [] } }]; },
-    async listPhotoMeta(owner) { return owner === "LIQ-6601" ? [{ id: "vrf-LIQ-6601__1", kind: "photo", caption: "SI 0001697600" }] : []; },
+    async listPhotoMeta(owner) {
+      if (owner === "LIQ-6601") return [{ id: "vrf-LIQ-6601__1", kind: "photo", caption: "SI 0001697600", bytes: 900, w: 800, h: 600 }];
+      if (owner === "6601") return [{ id: "vrf-6601__1", kind: "photo", caption: "odometer", bytes: 500, w: 640, h: 480 }];
+      if (owner === "RSV-812") return [{ id: "vrf-RSV-812__1", kind: "photo", caption: "odometer", bytes: 500, w: 640, h: 480 }];
+      return [];
+    },
     async listPhotoData(ids) { return ids.map((id) => ({ id, data: "data:image/jpeg;base64,QUJD" })); },
   };
   return io;
@@ -146,8 +151,11 @@ describe("fuel-slip function", () => {
     assert.equal(list.slips[0].liq.amount, 3234);
     assert.equal(list.slips[0].check.within, true);
     assert.equal(list.slips[0].receipts.length, 1);
-    const files = parse(await h(ev("GET", { view: "receipts", vrf: "6601" }, null, { "x-cash-link-secret": "k".repeat(64) })));
-    assert.deepEqual(files.files[0], { id: "vrf-LIQ-6601__1", mime: "image/jpeg", b64: "QUJD" });
+    const files = parse(await h(ev("GET", { view: "files", vrf: "6601" }, null, { "x-cash-link-secret": "k".repeat(64) })));
+    assert.deepEqual(files.files.map((f) => [f.id, f.role]), [["vrf-LIQ-6601__1", "receipt"], ["vrf-6601__1", "request"]], "RSV copy of the same picture listed once");
+    const one = parse(await h(ev("GET", { view: "file", vrf: "6601", id: "vrf-LIQ-6601__1" }, null, { "x-cash-link-secret": "k".repeat(64) })));
+    assert.equal(one.b64, "QUJD");
+    assert.equal((await h(ev("GET", { view: "file", vrf: "6601", id: "vrf-6999__1" }, null, { "x-cash-link-secret": "k".repeat(64) }))).statusCode, 403);
     const booked = parse(await h(ev("POST", {}, { action: "booked", vrf: "6601", no: "FPS-0001", billId: "93500", billNo: "FPS-0001", amount: 3234, by: "Cristine" }, { "x-cash-link-secret": "k".repeat(64) })));
     assert.equal(booked.slip.bill.id, "93500");
     const again = await h(ev("POST", {}, { action: "booked", vrf: "6601", no: "FPS-0001", billId: "93999" }, { "x-cash-link-secret": "k".repeat(64) }));
