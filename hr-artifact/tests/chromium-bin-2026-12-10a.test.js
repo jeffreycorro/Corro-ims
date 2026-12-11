@@ -11,6 +11,7 @@ const {
   browserDidNotStart,
   serverChromiumBin,
   sparticuzLaunch,
+  loadEsm,
 } = require("../netlify/lib/print-pdf");
 const { errorBody } = require("../netlify/lib/coded-error");
 
@@ -39,7 +40,7 @@ describe("serverless Chromium bundle", function () {
     const toml = fs.readFileSync(path.join(root, "netlify.toml"), "utf8");
     const fn = fs.readFileSync(path.join(root, "netlify/functions/hr-approve.js"), "utf8");
     const src = fs.readFileSync(path.join(root, "netlify/lib/print-pdf.js"), "utf8");
-    assert.match(html, /const BUILD = "2026-12-11f"/);
+    assert.match(html, /const BUILD = "2026-12-11g"/);
     assert.equal(pkg.dependencies["@sparticuz/chromium"], CHROMIUM_VERSION);
     assert.equal(CHROMIUM_VERSION, "158.0.0");
     const bin = serverChromiumBin();
@@ -88,7 +89,7 @@ describe("serverless Chromium bundle", function () {
     assert.ok(opts && opts.executablePath, "Chromium did not extract");
     assert.equal(opts.headless, "shell");
     assert.ok(fs.existsSync(opts.executablePath));
-    const puppeteer = require("puppeteer-core");
+    const puppeteer = await loadEsm("puppeteer-core");
     const browser = await puppeteer.launch({
       args: opts.args,
       defaultViewport: opts.defaultViewport,
