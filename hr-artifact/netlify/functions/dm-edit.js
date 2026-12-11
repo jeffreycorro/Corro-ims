@@ -17,7 +17,9 @@ const { json, readSession } = require("../lib/session");
 const supabase = require("../lib/supabase");
 const dmEdit = require("../lib/dm-edit");
 const dmLock = require("../../public/hr-dm-lock");
+const printLock = require("../../public/hr-print-lock");
 const { preserveDailyOt } = require("../../public/hr-ot-sync");
+const { formatManilaIso } = require("../lib/manila");
 
 function defaultStore() {
   return {
@@ -102,10 +104,26 @@ function makeHandler(deps) {
     if (!state.ok) return json(state.status, { code: state.code, error: state.error });
     const dayId = dmEdit.dailyId(link.date);
     const stored = await store.getDay(dayId);
+    if (printLock.isLocked(stored) && !printLock.reasonOk(body && body.why)) {
+      return json(400, {
+        code: "print_lock_reason",
+        error: "This day was locked when it was first printed. Write a reason of at least 8 characters.",
+      });
+    }
     const out = dmEdit.applySave(link, stored, body, now());
     if (out.error) return json(out.error.status || 400, { code: out.error.code, error: out.error.error });
     let payload = preserveDailyOt(stored, out.rec);
     payload = dmLock.preserveDailyClock(stored, payload);
+    payload = printLock.preserve(stored, payload);
+    if (printLock.isLocked(stored)) {
+      payload = printLock.recordEdits(stored, payload, {
+        by: String(link.by || "HR") + " (phone)",
+        at: formatManilaIso(now()),
+        why: String(body.why || "").trim(),
+        byEmail: link.byEmail || "",
+        bySub: link.bySub || "",
+      });
+    }
     await store.setDay(dayId, payload);
     return json(200, { ok: true, person: out.person, changes: out.changes, editedOn: payload.editedOn });
   }

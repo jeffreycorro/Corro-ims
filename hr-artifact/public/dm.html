@@ -155,6 +155,11 @@
       app.innerHTML = h;
       return;
     }
+    if (day && day.printLock && day.printLock.printed_at) {
+      h += '<div class="msg">Locked after first print ' + esc(day.printLock.printed_at)
+        + (day.printLock.printed_by ? " by " + esc(day.printLock.printed_by) : "")
+        + ". A reason of at least 8 characters is required.</div>";
+    }
     var p = open ? person(open) : null;
     h += p ? editorHtml(p) : listHtml();
     app.innerHTML = h;
@@ -199,7 +204,13 @@
       var d = val("f-day"); if (d != null && d !== (p.day == null ? "" : String(p.day))) changes.day = d;
       var why = val("f-why") || "";
       if (!Object.keys(changes).length) { note = { kind: "err", text: "Nothing changed." }; keepTyping(p); render(); return; }
-      if (why.trim().length < 3) { note = { kind: "err", text: "Say why you are changing it." }; keepTyping(p); var w = why; render(); document.getElementById("f-why").value = w; return; }
+      var minWhy = day && day.printLock && day.printLock.printed_at ? 8 : 3;
+      if (why.trim().length < minWhy) {
+        note = { kind: "err", text: minWhy > 3
+          ? "This day was locked at the first print. Write a reason of at least 8 characters."
+          : "Say why you are changing it." };
+        keepTyping(p); var w = why; render(); document.getElementById("f-why").value = w; return;
+      }
       btn.disabled = true; btn.textContent = "Saving…";
       call({ action: "save", empId: p.id, changes: changes, why: why }).then(function (j) {
         var i = day.people.indexOf(p);

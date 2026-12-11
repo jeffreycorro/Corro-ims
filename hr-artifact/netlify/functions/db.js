@@ -22,6 +22,7 @@ const hrDisburse = require("../../public/hr-disburse");
 const { preserveDailyOt, preserveSignedReport } = require("../../public/hr-ot-sync");
 const dmLock = require("../../public/hr-dm-lock");
 const dailyMerge = require("../../public/hr-daily-merge");
+const printLock = require("../../public/hr-print-lock");
 
 /* Who a reasoned phone-time edit is filed under (2026-12-09f). */
 function sessionName(session) {
@@ -29,6 +30,11 @@ function sessionName(session) {
   /* The shared password gate has no person: keep the name the screen typed. */
   if (session.method === "password" || session.sub === "gate") return "";
   return String(session.name || session.fullName || session.email || "").trim();
+}
+
+function presentDaily(doc, session) {
+  if (!doc || typeof doc !== "object") return doc;
+  return printLock.redact(doc, session);
 }
 
 function hrDisburseRows(rows) {
@@ -249,7 +255,9 @@ exports.handler = async (event) => {
           return json(200, { ...snapshotFromRow(id, null), collection, ...tz });
         }
       }
-      return json(200, { ...snapshotFromRow(id, row), collection, ...tz });
+      const snap = snapshotFromRow(id, row);
+      if (collection === "daily" && snap.data) snap.data = presentDaily(snap.data, session);
+      return json(200, { ...snap, collection, ...tz });
     }
 
     if (op === "assignCa") {
@@ -358,16 +366,61 @@ exports.handler = async (event) => {
       if (collection === "daily") {
         const existing = await getDoc(collection, id);
         const stored = existing && existing.data;
+        if (payload && payload._printLock) {
+          /* First print of this day. The baseline is the sheet as stored,
+             not a copy the browser sent, and a second print does not move it. */
+          if (!stored || !stored.rows || typeof stored.rows !== "object") {
+            return json(409, {
+              error: "Save this day before printing it.",
+              code: "print_lock_unsaved",
+            });
+          }
+          const who = printLock.actorIds(session, payload.by);
+          const locked = printLock.lockDay(stored, {
+            by: who.by,
+            at: formatManilaIso(),
+            byEmail: who.byEmail,
+            bySub: who.bySub,
+          });
+          payload = locked.doc;
+          delete payload._printLock;
+          const row = await setDoc(collection, id, payload, { merge: false });
+          const saved = { ...snapshotFromRow(id, row), collection, ...tz, printLockCreated: locked.created };
+          if (saved.data) saved.data = presentDaily(saved.data, session);
+          return json(200, saved);
+        }
         if (payload && payload._dailyPatch) {
           /* Merge only the fields this save changed onto the sheet as it
              stands now. A stale screen cannot put its other rows back. */
+          if (
+            printLock.isLocked(stored) &&
+            printLock.patchTouchesRows(payload) &&
+            !printLock.reasonOk(printLock.reasonOf(payload))
+          ) {
+            return json(400, {
+              error: "This day was locked when it was first printed. Write a reason of at least 8 characters.",
+              code: "print_lock_reason",
+            });
+          }
           const merged = dailyMerge.mergeDailyPatch(stored, payload);
           dailyConflicts = merged.conflicts || [];
           payload = merged.doc;
           payload = preserveDailySignatures(stored, payload);
           payload = preserveDailyOt(stored, payload);
           payload = dmLock.preserveDailyClock(stored, payload, { by: sessionName(session) });
+          payload = printLock.preserve(stored, payload);
           payload = dailyMerge.finalizeDailyLog(stored, payload, merged.logEntry);
+          payload = printLock.keepOtSyncLog(stored, payload);
+          if (printLock.isLocked(stored)) {
+            const who = printLock.actorIds(session, merged.logEntry && merged.logEntry.by);
+            payload = printLock.recordEdits(stored, payload, {
+              by: who.by,
+              at: formatManilaIso(),
+              why: printLock.reasonOf({ logEntry: merged.logEntry }),
+              byEmail: who.byEmail,
+              bySub: who.bySub,
+            });
+          }
           delete payload._dailyPatch;
           delete payload._logEntry;
         } else {
@@ -376,6 +429,12 @@ exports.handler = async (event) => {
           /* 2026-12-09f: a time from the phone clock changes only with a reason. */
           payload = dmLock.preserveDailyPhoneEdits(stored, payload);
           payload = dmLock.preserveDailyClock(stored, payload, { by: sessionName(session) });
+          /* A locked day changes attendance only through a patch that carries
+             a reason. Filing the scan and other whole-document saves keep
+             the printed rows. */
+          payload = printLock.holdAttendance(stored, payload);
+          payload = printLock.keepOtSyncLog(stored, payload);
+          payload = printLock.preserve(stored, payload);
         }
       }
       if (collection === "otreps") {
@@ -404,6 +463,7 @@ exports.handler = async (event) => {
         merge: Boolean(body.merge),
       });
       const saved = { ...snapshotFromRow(id, row), collection, ...tz };
+      if (collection === "daily" && saved.data) saved.data = presentDaily(saved.data, session);
       if (dailyConflicts.length) saved.conflicts = dailyConflicts;
       return json(200, saved);
     }
@@ -485,7 +545,7 @@ exports.handler = async (event) => {
         docs: rows.map((row) => {
           const snap = snapshotFromRow(row.id, row);
           if (collection !== "daily" || !snap.data) return snap;
-          return Object.assign({}, snap, { data: shedDailySignatureBytes(snap.data) });
+          return Object.assign({}, snap, { data: presentDaily(shedDailySignatureBytes(snap.data), session) });
         }),
         ...tz,
       });

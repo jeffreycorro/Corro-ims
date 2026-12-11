@@ -96,6 +96,6 @@ describe("2026-12-08o the phone's list, the site report crew, HR's flag", () => 
   });
 
   it("this is build 2026-12-09h", () => {
-    assert.match(html, /const BUILD = "2026-12-11c"/);
+    assert.match(html, /const BUILD = "2026-12-11d"/);
   });
 });

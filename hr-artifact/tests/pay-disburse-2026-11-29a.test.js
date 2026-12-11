@@ -151,7 +151,7 @@ describe("disbursement wiring", function () {
     const shim = fs.readFileSync(path.join(__dirname, "../public/claude-shim.js"), "utf8");
     const approver = fs.readFileSync(path.join(__dirname, "../public/hr-approver.js"), "utf8");
     const migration = fs.readFileSync(path.join(__dirname, "../supabase/migrations/20261129000001_hr_rfds.sql"), "utf8");
-    assert.match(html, /const BUILD = "2026-12-11c"/);
+    assert.match(html, /const BUILD = "2026-12-11d"/);
     assert.match(html, /payPersistRfd/);
     assert.match(html, /function printRfd/);
     assert.match(shim, /hr-disburse\.js/);
