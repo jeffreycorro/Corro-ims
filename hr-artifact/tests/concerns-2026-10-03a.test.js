@@ -84,7 +84,7 @@ function loadPay() {
 
 describe("2026-10-03a pending OT and late", () => {
   it("is build 2026-10-05a and keeps the OT box read-only", () => {
-    assert.match(html, /const BUILD = "2026-12-11d"/);
+    assert.match(html, /const BUILD = "2026-12-11e"/);
     assert.match(html, /Pending Morning Report/);
     assert.match(html, /OT pending: /);
     assert.match(html, /data-otfile=/);

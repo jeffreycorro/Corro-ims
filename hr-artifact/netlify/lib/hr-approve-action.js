@@ -50,6 +50,71 @@ function fail(statusCode, message, code) {
   return err;
 }
 
+/* The Chromium path itself stops at 20s. This outer race is the backstop
+   so hr-approve still answers well under Netlify's ~30s edge cutoff.
+   The function timeout of 60 does not move that edge. */
+const PDF_RENDER_DEADLINE_MS = 22000;
+
+function pdfTimeout(diagnostic) {
+  const err = fail(504, "PDF render timed out", "pdf_timeout");
+  if (diagnostic && typeof diagnostic === "object" && !Array.isArray(diagnostic)) err.diagnostic = diagnostic;
+  else err.diagnostic = { stage: "render", elapsedMs: { render: PDF_RENDER_DEADLINE_MS }, totalMs: PDF_RENDER_DEADLINE_MS };
+  return err;
+}
+
+function renderTimedOut(err) {
+  if (!err) return false;
+  if (err.code === "pdf_timeout") return true;
+  return /PDF render timed out/i.test(String(err.message || ""));
+}
+
+async function renderWithinDeadline(render, html, deadlineMs) {
+  const ms = deadlineMs > 0 ? deadlineMs : PDF_RENDER_DEADLINE_MS;
+  let timer = null;
+  const pending = Promise.resolve().then(function () { return render(html); });
+  pending.catch(function () {});
+  try {
+    return await Promise.race([
+      pending,
+      new Promise(function (_, reject) {
+        timer = setTimeout(function () {
+          reject(pdfTimeout({ stage: "render", elapsedMs: { render: ms }, totalMs: ms }));
+        }, ms);
+      }),
+    ]);
+  } catch (err) {
+    if (renderTimedOut(err)) throw pdfTimeout(err && err.diagnostic);
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/* Dry runs keep the totals when the PDF cannot be drawn. A real approval
+   throws, and the caller has not written the row yet (or rolls it back). */
+async function renderForApproval(deps, html, dryRun, failStatus, failMessage, failCode) {
+  const render = deps.renderPrintPdf || require("./print-pdf").renderPrintPdf;
+  try {
+    const bytes = await renderWithinDeadline(render, html, deps.pdfDeadlineMs);
+    if (!bytes || !Buffer.from(bytes).length) {
+      throw fail(failStatus || 500, failMessage || "The PDF could not be rendered.", failCode || "pdf_failed");
+    }
+    return { ok: true, bytes: Buffer.from(bytes) };
+  } catch (err) {
+    if (!dryRun) {
+      if (renderTimedOut(err)) throw pdfTimeout(err && err.diagnostic);
+      throw err;
+    }
+    const timeout = renderTimedOut(err);
+    const wrapped = timeout ? pdfTimeout(err && err.diagnostic) : err;
+    return {
+      ok: false,
+      renderError: String((wrapped && wrapped.message) || "PDF render failed"),
+      diagnostic: (wrapped && wrapped.diagnostic) || null,
+    };
+  }
+}
+
 function rowsToMap(rows) {
   const map = {};
   (rows || []).forEach(function (row) {
@@ -174,7 +239,11 @@ function responseBody(extra) {
     steps: extra.steps || [],
     already: !!extra.already,
   };
-  if (extra.rendered) body.rendered = true;
+  if (extra.rendered === true || extra.rendered === false) body.rendered = extra.rendered;
+  if (extra.renderError) body.renderError = String(extra.renderError);
+  if (extra.diagnostic && typeof extra.diagnostic === "object" && !Array.isArray(extra.diagnostic)) {
+    body.diagnostic = extra.diagnostic;
+  }
   ["people", "acknowledged", "openExceptionCount", "openExceptions"].forEach(function (key) {
     if (extra[key] != null) body[key] = extra[key];
   });
@@ -445,11 +514,29 @@ async function approvePayrun(body, deps, dryRun) {
   const html = deps.printHtml
     ? deps.printHtml(store, period, lines, next, today)
     : payroll.printHtmlFor(store, period.kind, { from: period.from, to: period.to }, lines, next, today);
-  const bytes = await deps.renderPrintPdf(html);
-  if (!bytes || !Buffer.from(bytes).length) {
-    throw fail(500, "The payroll PDF could not be rendered.", "pdf_failed");
-  }
   const sums = moneyTotals(lines);
+  const rendered = await renderForApproval(deps, html, dryRun, 500, "The payroll PDF could not be rendered.", "pdf_failed");
+  if (!rendered.ok) {
+    return responseBody(Object.assign({
+      item: id,
+      kind: "payrun",
+      newStatus: "approved",
+      approvedAt: next.approvedAt || now,
+      approvedPdfUrl: null,
+      dryRun: true,
+      steps: result.steps,
+      already: false,
+      rendered: false,
+      renderError: rendered.renderError,
+      diagnostic: rendered.diagnostic,
+      acknowledged: result.acknowledged || 0,
+      net: sums.net,
+      cash: sums.cash,
+      bdo: sums.bdo,
+      other: sums.other,
+    }, exceptionInfo));
+  }
+  const bytes = rendered.bytes;
   if (!dryRun) {
     const objectPath = "bot-approve/payruns/" + safeSegment(id) + ".pdf";
     pdfUrl = await storePdf(deps, objectPath, bytes);
@@ -823,10 +910,27 @@ async function approveRfd(body, deps, dryRun) {
     });
     if (!preview.ok) throw fail(409, preview.error || "The request was not approved.", "not_approved");
     const html = hrDisburse.printHtml(preview.record, { signature: sig });
-    const render = deps.renderPrintPdf || require("./print-pdf").renderPrintPdf;
-    const bytes = await render(html);
-    if (!bytes || !Buffer.from(bytes).length) throw fail(409, "The disbursement form could not be built.", "not_approved");
     const sums = moneyTotals(preview.record);
+    const rendered = await renderForApproval(deps, html, true, 409, "The disbursement form could not be built.", "not_approved");
+    if (!rendered.ok) {
+      return responseBody({
+        item: rec.no || found.id,
+        kind: "rfd",
+        newStatus: "Approved",
+        approvedAt: preview.record.approvedAt,
+        approvedPdfUrl: null,
+        dryRun: true,
+        steps: ["approve"],
+        already: false,
+        rendered: false,
+        renderError: rendered.renderError,
+        diagnostic: rendered.diagnostic,
+        net: sums.net,
+        cash: sums.cash,
+        bdo: sums.bdo,
+        other: sums.other,
+      });
+    }
     return responseBody({
       item: rec.no || found.id,
       kind: "rfd",
@@ -867,9 +971,14 @@ async function approveRfd(body, deps, dryRun) {
   let pdfUrl = saved.approvedPdfLink || saved.signedLink || null;
   let unicodeBytes = null;
   try {
-    unicodeBytes = await render(hrDisburse.printHtml(saved, { signature: saved.signatureStamp || sig }));
+    unicodeBytes = await renderWithinDeadline(
+      render,
+      hrDisburse.printHtml(saved, { signature: saved.signatureStamp || sig }),
+      deps.pdfDeadlineMs
+    );
   } catch (err) {
     await deps.setDoc("rfds", found.id, previous);
+    if (renderTimedOut(err)) throw pdfTimeout(err && err.diagnostic);
     const wrapped = fail(500, "The disbursement PDF could not be rendered.", "pdf_failed");
     if (err && err.diagnostic) wrapped.diagnostic = err.diagnostic;
     throw wrapped;
@@ -944,10 +1053,28 @@ async function regenerateRfd(body, deps, dryRun) {
     throw fail(409, (err && err.message) || "Jeffrey's e-signature could not be read.", "missing_signature");
   }
   const html = hrDisburse.printHtml(rec, { signature: sig });
-  const render = deps.renderPrintPdf || require("./print-pdf").renderPrintPdf;
-  const bytes = await render(html);
-  if (!bytes || !Buffer.from(bytes).length) throw fail(409, "The disbursement form could not be built.", "not_approved");
   const sums = moneyTotals(rec);
+  const renderedPdf = await renderForApproval(deps, html, dryRun, 409, "The disbursement form could not be built.", "not_approved");
+  if (!renderedPdf.ok) {
+    return responseBody({
+      item: rec.no || found.id,
+      kind: "rfd-regenerate",
+      newStatus: "Approved",
+      approvedAt: rec.approvedAt || "",
+      approvedPdfUrl: null,
+      dryRun: true,
+      steps: ["render"],
+      already: false,
+      rendered: false,
+      renderError: renderedPdf.renderError,
+      diagnostic: renderedPdf.diagnostic,
+      net: sums.net,
+      cash: sums.cash,
+      bdo: sums.bdo,
+      other: sums.other,
+    });
+  }
+  const bytes = renderedPdf.bytes;
   if (dryRun) {
     return responseBody({
       item: rec.no || found.id,
@@ -1254,6 +1381,12 @@ async function perform(event, deps) {
             ? await approveDoc(body, deps, dryRun)
             : await approveLeave(body, deps, dryRun);
     if (dryRun) {
+      const detail = { steps: result.steps, already: result.already };
+      if (result.rendered === false) {
+        detail.rendered = false;
+        if (result.renderError) detail.renderError = result.renderError;
+        if (result.diagnostic) detail.diagnostic = result.diagnostic;
+      }
       await writeAudit(deps, {
         itemId: result.item,
         kind: kind,
@@ -1261,7 +1394,7 @@ async function perform(event, deps) {
         ok: true,
         newStatus: result.newStatus,
         action: "dry-run",
-        detail: { steps: result.steps, already: result.already },
+        detail: detail,
       });
     }
     return json(200, result);
@@ -1269,6 +1402,11 @@ async function perform(event, deps) {
     const item = String((body && body.id) || "");
     if (item && err && err.code !== "not_provisioned") {
       try {
+        const detail = { error: String(err.message || "failed").slice(0, 300) };
+        if (err && err.code) detail.code = err.code;
+        if (err && err.diagnostic && typeof err.diagnostic === "object" && !Array.isArray(err.diagnostic)) {
+          detail.diagnostic = err.diagnostic;
+        }
         await writeAudit(deps, {
           itemId: item,
           kind: kind || "",
@@ -1276,7 +1414,7 @@ async function perform(event, deps) {
           ok: false,
           newStatus: "",
           action: "error",
-          detail: { error: String(err.message || "failed").slice(0, 300) },
+          detail: detail,
         });
       } catch (auditErr) {
         if (auditErr && auditErr.code === "not_provisioned") throw auditErr;
