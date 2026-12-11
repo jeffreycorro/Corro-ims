@@ -64,7 +64,7 @@ function load(forms) {
 
 describe("2026-12-07a ISO badge and form numbers on every printed form", () => {
   it("is build 2026-12-09j", () => {
-    assert.match(html, /const BUILD = "2026-12-11e"/);
+    assert.match(html, /const BUILD = "2026-12-11f"/);
   });
 
   it("numbers every controlled form and dates every revision", () => {
@@ -195,7 +195,8 @@ describe("2026-12-07a ISO badge and form numbers on every printed form", () => {
     assert.doesNotMatch(plain, /pay-rpt-iso"/);
     const semi = P.printHTML(Object.assign({}, base, { kind: "semi", isoBadge: "data:badge",
       control: { no: "R73", rev: "1.0", eff: "December 7, 2026", line: "Controlled form" } }));
-    assert.match(semi, /class="pay-rpt-iso" src="data:badge"/);
+    assert.match(semi, /class="pay-rpt-iso"/);
+    assert.equal((semi.match(/data:badge/g) || []).length, 1);
     assert.match(semi, /Form No\. R73 · Rev\. 1\.0 · Effective December 7, 2026/);
     assert.match(extractFunction(html, "payPrintOptions"), /isoBadge:typeof ISO_BADGE==="string" \? ISO_BADGE : ""/);
   });

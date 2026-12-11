@@ -37,7 +37,36 @@ function requireServiceConfig() {
   return { url, key };
 }
 
-async function rest({ method, path, query, body, prefer, range }) {
+/* hr-approve binds this for one request so every Supabase fetch aborts
+   instead of hanging until the edge cuts the function. Other callers leave
+   it unset and keep the previous fetch behavior. */
+let outbound = null;
+
+function bindOutbound(next) {
+  outbound = next || null;
+}
+
+function outboundSignal(extra) {
+  const bits = [];
+  if (outbound && outbound.signal) bits.push(outbound.signal);
+  if (extra) bits.push(extra);
+  const timeoutMs = outbound && outbound.timeoutMs > 0 ? outbound.timeoutMs : 0;
+  if (timeoutMs > 0) bits.push(AbortSignal.timeout(timeoutMs));
+  if (!bits.length) return undefined;
+  if (bits.length === 1) return bits[0];
+  return AbortSignal.any(bits);
+}
+
+function asTimeout(err, label) {
+  const name = err && err.name ? String(err.name) : "";
+  if (name !== "AbortError" && name !== "TimeoutError" && !(err && err.code === 23)) return null;
+  const wrapped = new Error((label || "Supabase") + " did not answer in time.");
+  wrapped.statusCode = 504;
+  wrapped.code = "upstream_timeout";
+  return wrapped;
+}
+
+async function rest({ method, path, query, body, prefer, range, signal }) {
   const { url, key } = requireServiceConfig();
   const qs = query ? `?${query}` : "";
   const headers = {
@@ -48,11 +77,19 @@ async function rest({ method, path, query, body, prefer, range }) {
   };
   if (prefer) headers.prefer = prefer;
   if (range) headers.Range = range;
-  const res = await fetch(`${url}${path}${qs}`, {
-    method,
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  let res;
+  try {
+    res = await fetch(`${url}${path}${qs}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: outboundSignal(signal),
+    });
+  } catch (err) {
+    const timed = asTimeout(err, "Supabase");
+    if (timed) throw timed;
+    throw err;
+  }
   const text = await res.text();
   let json = null;
   if (text) {
@@ -298,12 +335,15 @@ async function getProfile(userId, accessToken) {
 module.exports = {
   acquireLock,
   anonKey,
+  asTimeout,
+  bindOutbound,
   deleteDoc,
   fetchProfileWithUserJwt,
   getDoc,
   getProfile,
   listCollection,
   preserveDailySignatures,
+  outboundSignal,
   rest,
   shedDailySignatureBytes,
   serviceRole,

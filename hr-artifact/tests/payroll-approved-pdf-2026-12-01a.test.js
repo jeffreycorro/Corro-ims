@@ -92,7 +92,7 @@ function footerPairs(printed) {
 
 describe("2026-12-01a approved payroll print", function () {
   it("is build 2026-12-02a and renders the approved HTML with Chromium", function () {
-    assert.match(html, /const BUILD = "2026-12-11e"/);
+    assert.match(html, /const BUILD = "2026-12-11f"/);
     assert.match(printPdfSrc, /@sparticuz\/chromium/);
     assert.match(printPdfSrc, /puppeteer-core/);
     assert.match(printPdfSrc, /pdfLibPdf/);
@@ -265,12 +265,13 @@ describe("2026-12-01a hr-approve dry run", function () {
     const res = await handler({
       httpMethod: "POST",
       headers: { authorization: "Bearer " + SECRET },
-      body: JSON.stringify({ kind: "payrun", id: "weekly|2026-11-19", dryRun: true }),
+      body: JSON.stringify({ kind: "payrun", id: "weekly|2026-11-19", dryRun: true, render: true }),
     });
     assert.equal(res.statusCode, 200, res.body);
     const body = JSON.parse(res.body);
     assert.equal(body.dryRun, true);
     assert.equal(body.rendered, true);
+    assert.equal(body.pdf, "ready");
     assert.equal(body.approvedPdfUrl, null);
     assert.equal(body.newStatus, "approved");
     assert.equal(writes.length, 0);

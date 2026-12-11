@@ -8,7 +8,7 @@ const path = require("path");
 const vm = require("vm");
 const { PDFDocument } = require("pdf-lib");
 
-const { createHandler, sha256 } = require("../netlify/lib/hr-approve-action");
+const { createHandler, createRenderHandler, sha256 } = require("../netlify/lib/hr-approve-action");
 const hrBotApprove = require("../public/hr-bot-approve");
 
 const SECRET = "test-bot-secret-do-not-use-in-production-0123456789";
@@ -161,7 +161,9 @@ describe("HR bot approval", function () {
     const body = JSON.parse(res.body);
     assert.equal(body.newStatus, "approved");
     assert.equal(body.approvedAt, "2026-11-28 09:15");
-    assert.match(body.approvedPdfUrl, /^https:\/\/files\.example\.test\/bot-approve\/payruns\//);
+    assert.equal(body.pdf, "pending");
+    assert.equal(body.approvedPdfUrl, null);
+    assert.equal(body.rendered, false);
     assert.equal(writes[0].collection, "payruns");
     const rfdWrite = writes.find(function (w) { return w.collection === "rfds"; });
     assert.ok(rfdWrite, "approving a payrun files one request for disbursement");
@@ -172,7 +174,7 @@ describe("HR bot approval", function () {
     assert.equal(writes[0].data.approvedBy, "Jeffrey James M. Corro");
     assert.equal(writes[0].data.submittedBy, "Jeffrey James M. Corro");
     assert.ok(Object.keys(writes[0].data.exceptionsAck || {}).length > 0);
-    assert.equal(uploads.length, 1);
+    assert.equal(uploads.length, 0);
     assert.equal(audits[0].approver, "Jeffrey James M. Corro");
     assert.equal(audits[0].via, "HR Bot");
     assert.equal(audits[0].ok, true);
@@ -677,9 +679,10 @@ describe("request for disbursement approval", function () {
     const body = JSON.parse(res.body);
     assert.equal(body.kind, "rfd");
     assert.equal(body.newStatus, "Approved");
-    assert.match(body.approvedPdfUrl, /^https:\/\/files\.example\.test\/bot-approve\/rfds\//);
+    assert.equal(body.pdf, "pending");
+    assert.equal(body.approvedPdfUrl, null);
     assert.equal(body.dryRun, false);
-    assert.ok(uploads.length >= 1);
+    assert.equal(uploads.length, 0);
     const saved = writes.filter(function (w) { return w.collection === "rfds"; }).pop();
     assert.ok(saved);
     assert.equal(saved.data.status, "Approved");
@@ -758,8 +761,34 @@ describe("request for disbursement approval", function () {
     assert.equal(body.kind, "rfd");
     assert.equal(body.item, "RFD2026-105");
     assert.equal(body.newStatus, "Approved");
+    assert.equal(body.pdf, "pending");
     assert.equal(body.dryRun, false);
     assert.ok(docs.reads.indexOf("meta/settings") >= 0);
+    assert.equal(rendered.length, 0);
+    const approved = writes.filter(function (w) { return w.collection === "rfds"; }).pop();
+    assert.ok(approved);
+    assert.equal(approved.data.status, "Approved");
+    const draw = createRenderHandler(Object.assign({}, docs, {
+      drive: false,
+      rest: async function (req) {
+        if (String(req.path).indexOf("hr_bot_secrets") >= 0) return [{ secret_sha256: HASH }];
+        return null;
+      },
+      setDoc: async function (collection, id, data) { writes.push({ collection: collection, id: id, data: data }); return { id: id, data: data }; },
+      putObject: async function (objectPath, bytes) { uploads.push({ objectPath: objectPath, bytes: bytes }); return { path: objectPath }; },
+      signDownload: async function (objectPath) { return { signedUrl: "https://files.example.test/" + objectPath, path: objectPath }; },
+      store: {
+        rfds: { "weekly|2026-12-05": approved.data },
+        settings: { hrSigs: { signatory: { data: PNG, title: "jeffrey.png", name: "Jeffrey James M. Corro" } } },
+        employees: {},
+      },
+      renderPrintPdf: async function (html) {
+        rendered.push(html);
+        return renderPrintPdf(html, { preferChrome: false });
+      },
+    }));
+    const drawn = await draw(post({ kind: "rfd", id: "weekly|2026-12-05" }, SECRET));
+    assert.equal(drawn.statusCode, 200, drawn.body);
     assert.equal(rendered.length, 1);
     assert.match(rendered[0], /class="pay-approval-sig"/);
     assert.match(rendered[0], /iVBORw0KGgo/);
@@ -912,7 +941,7 @@ describe("build stamp", function () {
   it("is build 2026-12-02a", function () {
     const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
     const approver = fs.readFileSync(path.join(__dirname, "../public/hr-approver.js"), "utf8");
-    assert.match(html, /const BUILD = "2026-12-11e"/);
+    assert.match(html, /const BUILD = "2026-12-11f"/);
     assert.match(html, /hrBotApprove\.submitStep/);
     assert.match(html, /hrBotApprove\.approveStep/);
     assert.match(html, /hrBotApprove\.acknowledgeStep/);

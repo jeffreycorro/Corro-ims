@@ -75,6 +75,31 @@
     "node_modules/puppeteer-core/**",
   ]
 
+# Draws the payroll or RFD PDF after approval. Netlify returns 202 immediately
+# and allows up to 15 minutes. Do not set timeout = 60 here; that is the sync
+# cap and would cut the draw short. Same included files as hr-approve so
+# Chromium and the print scripts are in the bundle. A production deploy must
+# be a git build of this base directory (hr-artifact). Uploading only public/
+# does not register functions or apply included_files.
+[functions.hr-approve-render-background]
+  included_files = [
+    "public/index.html",
+    "public/hr-payroll-sheet.js",
+    "public/hr-project-pay.js",
+    "public/hr-ot-forms.js",
+    "public/hr-decision-info.js",
+    "public/hr-disburse.js",
+    "public/hr-doc-approval.js",
+    "public/separated-roster.json",
+    "netlify/lib/fonts/DejaVuSans-subset.ttf",
+    "netlify/lib/fonts/DejaVuSans-Bold-subset.ttf",
+    "node_modules/@sparticuz/chromium/build/**",
+    "node_modules/@sparticuz/chromium/package.json",
+    "!node_modules/@sparticuz/chromium/bin/**",
+    "node_modules/modern-tar/**",
+    "node_modules/puppeteer-core/**",
+  ]
+
 # Skip PR / branch preview deploys from this config when Netlify honors ignore.
 # Also turn Deploy Previews off in the Netlify UI (required):
 # Project configuration → Build & deploy → Continuous Deployment →

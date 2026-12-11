@@ -1028,6 +1028,29 @@
     }
   }
 
+  function pendingPdfHtml(S) {
+    var rows = [];
+    Object.keys((S && S.payruns) || {}).forEach(function (id) {
+      var rec = S.payruns[id];
+      if (!rec || (rec.pdf !== "pending" && rec.pdf !== "error")) return;
+      rows.push({ kind: "Payrun", id: id, pdf: rec.pdf, error: rec.pdfError || "" });
+    });
+    Object.keys((S && S.rfds) || {}).forEach(function (id) {
+      var rec = S.rfds[id];
+      if (!rec || (rec.pdf !== "pending" && rec.pdf !== "error")) return;
+      rows.push({ kind: "Disbursement", id: rec.no || id, pdf: rec.pdf, error: rec.pdfError || "" });
+    });
+    if (!rows.length) return "";
+    var h = '<div class="note" data-pdf-pending="1"><b>PDF still drawing.</b> The approval is already saved. ';
+    h += "The file is drawn in the background. To draw it again, the bot calls kind <b>render</b> with the same id.";
+    rows.forEach(function (row) {
+      h += "<div>" + esc(row.kind) + " " + esc(row.id) + " — " + esc(row.pdf);
+      if (row.error) h += " (" + esc(row.error) + ")";
+      h += "</div>";
+    });
+    return h + "</div>";
+  }
+
   function approverHtml(host, S) {
     var rows = queueItems(S);
     var filter = (S.ui && S.ui.apprFilter) || "all";
@@ -1070,6 +1093,7 @@
     h += tile(host, counts.ca, "Cash advances", "after the evaluator", counts.ca ? "warn" : "ok");
     h += tile(host, counts.rfd, "Disbursement", "one request per payrun", counts.rfd ? "warn" : "ok");
     h += "</div>";
+    h += pendingPdfHtml(S);
     h +=
       '<div class="note">The evaluator signs first (Leave and Cash Advance: ' +
       esc(evaluatorName(S, "leaves")) +

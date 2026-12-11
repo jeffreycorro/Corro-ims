@@ -70,7 +70,7 @@ function amount(html, attr, key) {
 
 describe("2026-11-23a payroll report layout", () => {
   it("is build 2026-11-23a and prints landscape from the same sheet", () => {
-    assert.match(html, /const BUILD = "2026-12-11e"/);
+    assert.match(html, /const BUILD = "2026-12-11f"/);
     assert.match(extractFunction(html, "savePDF"), /pay-rpt-page/);
     assert.match(extractFunction(html, "savePDF"), /orientation:"landscape"/);
     assert.match(html, /pfWrap\(body,\{land:true\}\)/);
@@ -132,7 +132,8 @@ describe("2026-11-23a payroll report layout", () => {
     assert.match(printed, /Payrun weekly\|2026-11-05 · Status: APPROVED · Approved 20 Nov 2026, 6:15:30 AM Asia\/Manila · Printed 20 Nov 2026, 9:00 AM Asia\/Manila/);
     assert.match(printed, /data-pay-pill="approved"/);
     assert.match(printed, /APPROVED by Jeffrey James Corro, 20 Nov 2026/);
-    assert.match(printed, /src="data:image\/jpeg;base64,LOGO"/);
+    assert.match(printed, /background:url\("data:image\/jpeg;base64,LOGO"\)/);
+    assert.equal((printed.match(/data:image\/jpeg;base64,LOGO/g) || []).length, 1);
     assert.match(printed, /class="pay-rpt-logo"/);
     assert.doesNotMatch(printed, /Nada, Zero/);
     assert.doesNotMatch(printed, /Should not appear/);
