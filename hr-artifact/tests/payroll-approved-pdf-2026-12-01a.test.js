@@ -92,7 +92,7 @@ function footerPairs(printed) {
 
 describe("2026-12-01a approved payroll print", function () {
   it("is build 2026-12-02a and renders the approved HTML with Chromium", function () {
-    assert.match(html, /const BUILD = "2026-12-11d"/);
+    assert.match(html, /const BUILD = "2026-12-11e"/);
     assert.match(printPdfSrc, /@sparticuz\/chromium/);
     assert.match(printPdfSrc, /puppeteer-core/);
     assert.match(printPdfSrc, /pdfLibPdf/);

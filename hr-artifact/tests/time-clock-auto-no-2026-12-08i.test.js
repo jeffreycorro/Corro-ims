@@ -158,6 +158,6 @@ describe("2026-12-08i HR review", () => {
   });
 
   it("is build 2026-12-09j", () => {
-    assert.match(html, /const BUILD = "2026-12-11d"/);
+    assert.match(html, /const BUILD = "2026-12-11e"/);
   });
 });

@@ -137,6 +137,14 @@ function pdfBytes(value) {
    release pack is the fallback. */
 const CHROMIUM_VERSION = "158.0.0";
 const CHROMIUM_BIN_FILES = ["chromium.br", "fonts.tar.br", "swiftshader.tar.br", "al2023.tar.br"];
+/* Netlify's sync edge cuts the invocation at about 30s. The function
+   timeout of 60 does not extend that. These caps keep the Chromium path
+   inside the edge window: 15s to launch, 10s to lay out, 10s to print,
+   15s to download the runtime pack, and 20s for the whole path. */
+const LAUNCH_TIMEOUT_MS = 15000;
+const PAGE_TIMEOUT_MS = 10000;
+const PACK_DOWNLOAD_MS = 15000;
+const CHROMIUM_DEADLINE_MS = 20000;
 
 function chromiumModule(mod) {
   if (mod && typeof mod.executablePath === "function") return mod;
@@ -273,11 +281,92 @@ function markAmazonLinux() {
   process.env.AWS_LAMBDA_JS_RUNTIME = "nodejs" + major + ".x";
 }
 
-async function sparticuzLaunch() {
-  let loaded;
+function isTimeoutFailure(err) {
+  if (!err) return false;
+  if (err.code === "pdf_timeout") return true;
+  const name = String(err.name || "");
+  if (name === "TimeoutError" || name === "AbortError") return true;
+  return /timed out|timeout/i.test(String(err.message || ""));
+}
+
+/* Elapsed milliseconds for each Chromium stage, logged so a hung render
+   shows up in the Netlify function log before the edge cuts the request. */
+function stageClock() {
+  const origin = Date.now();
+  const elapsed = {};
+  let current = "";
+  let currentAt = origin;
+  function closeCurrent(now) {
+    if (!current) return;
+    elapsed[current] = now - currentAt;
+    console.log("HR PDF stage " + current + " " + elapsed[current] + "ms");
+  }
+  return {
+    begin: function (name) {
+      const now = Date.now();
+      closeCurrent(now);
+      current = name;
+      currentAt = now;
+    },
+    current: function () {
+      return current || "chromium";
+    },
+    snapshot: function (stage) {
+      const now = Date.now();
+      const copy = {};
+      Object.keys(elapsed).forEach(function (key) { copy[key] = elapsed[key]; });
+      if (current) copy[current] = now - currentAt;
+      return {
+        stage: stage || current || "chromium",
+        elapsedMs: copy,
+        totalMs: now - origin,
+      };
+    },
+    logDone: function (stage) {
+      const snap = this.snapshot(stage);
+      console.log("HR PDF stage timings " + JSON.stringify({
+        stage: snap.stage,
+        totalMs: snap.totalMs,
+        elapsedMs: snap.elapsedMs,
+      }));
+      return snap;
+    },
+  };
+}
+
+function stageFailure(clock, stage, cause) {
+  const timing = clock.snapshot(stage);
+  const diag = Object.assign(chromiumDiagnostic(), timing);
+  const timeout = isTimeoutFailure(cause);
+  const err = new Error(timeout ? "PDF render timed out" : (safeMessage(cause) || "The PDF renderer failed."));
+  err.code = timeout ? "pdf_timeout" : "pdf_failed";
+  err.diagnostic = diag;
+  return err;
+}
+
+/* The package downloads the v158 pack with its own 5 minute AbortSignal.
+   Replace that with a 15s signal so a stuck GitHub download cannot outlive
+   the edge cutoff. Local bin extracts do not use fetch. */
+async function executablePathWithSignal(loaded, source) {
+  const signal = AbortSignal.timeout(PACK_DOWNLOAD_MS);
+  const prev = globalThis.fetch;
+  globalThis.fetch = function (url, init) {
+    const next = Object.assign({}, init || {}, { signal: signal });
+    return prev(url, next);
+  };
+  try {
+    return await loaded.executablePath(source);
+  } finally {
+    globalThis.fetch = prev;
+  }
+}
+
+async function sparticuzLaunch(overrides) {
+  overrides = overrides || {};
+  let loaded = overrides.chromium || null;
   try {
     markAmazonLinux();
-    loaded = chromiumModule(require("@sparticuz/chromium"));
+    if (!loaded) loaded = chromiumModule(require("@sparticuz/chromium"));
   } catch (e) {
     noteLaunch(e, "");
     console.error("HR payroll PDF renderer:", lastLaunch.message);
@@ -287,18 +376,26 @@ async function sparticuzLaunch() {
     noteLaunch(new Error("@sparticuz/chromium did not export executablePath."), "");
     return null;
   }
-  const bin = serverChromiumBin();
+  const bin = overrides.bin != null ? overrides.bin : serverChromiumBin();
   const source = bin || chromiumPackUrl();
+  const remote = /^https?:/i.test(String(source || ""));
   try {
     loaded.setGraphicsMode = false;
-    if (!bin) console.error("HR payroll PDF renderer: chromium.br is not in the function. Downloading the pack.");
+    if (!bin) console.log("HR PDF stage pack download " + safeExecutable(source));
     clearBrokenExtract();
-    const executablePath = await loaded.executablePath(source);
+    const executablePath = remote
+      ? await executablePathWithSignal(loaded, source)
+      : await loaded.executablePath(source);
     if (!executablePath || !fs.existsSync(executablePath)) {
       noteLaunch(new Error("Chromium did not extract."), source);
+      if (remote) {
+        const missing = new Error("Chromium did not extract.");
+        missing.code = "pdf_failed";
+        throw missing;
+      }
       return null;
     }
-    const puppeteer = require("puppeteer-core");
+    const puppeteer = overrides.puppeteer || require("puppeteer-core");
     const args = await puppeteer.defaultArgs({ args: loaded.args, headless: "shell" });
     noteLaunch(null, executablePath);
     lastLaunch.message = "";
@@ -308,10 +405,12 @@ async function sparticuzLaunch() {
       args: args,
       headless: "shell",
       defaultViewport: loaded.defaultViewport || { width: 1400, height: 900 },
+      timeout: LAUNCH_TIMEOUT_MS,
     };
   } catch (e) {
     noteLaunch(e, source);
     console.error("HR payroll PDF renderer:", lastLaunch.message);
+    if (remote) throw e;
     return null;
   }
 }
@@ -320,71 +419,157 @@ function documentHtml(html) {
   return "<!doctype html><html><head><meta charset=\"utf-8\"></head><body>" + String(html || "") + "</body></html>";
 }
 
-/* Chromium on Netlify (the Sparticuz build) or a local Chrome, driven by
-   puppeteer-core, so the approved PDF is the same HTML as the portal print.
-   pdf-lib remains the fallback when neither browser can start. */
-async function browserPdf(html) {
-  let puppeteer;
-  try {
-    puppeteer = require("puppeteer-core");
-  } catch (e) {
-    noteLaunch(e, "");
-    console.error("HR payroll PDF renderer:", lastLaunch.message);
-    return null;
-  }
-  const attempts = [];
+async function collectAttempts(opts, clock) {
+  if (Array.isArray(opts.attempts)) return opts.attempts.slice();
   const local = findChrome();
   if (local) {
-    attempts.push({
+    return [{
       executablePath: local,
       args: ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--disable-setuid-sandbox"],
       headless: true,
       defaultViewport: { width: 1400, height: 900 },
-    });
-  } else {
-    const packed = await sparticuzLaunch();
-    if (packed) attempts.push(packed);
+      timeout: LAUNCH_TIMEOUT_MS,
+      local: true,
+    }];
   }
-  if (!attempts.length) return null;
-  const doc = documentHtml(html);
-  for (let i = 0; i < attempts.length; i++) {
-    const opt = attempts[i];
-    let browser = null;
+  clock.begin("pack");
+  const packed = await sparticuzLaunch();
+  return packed ? [packed] : [];
+}
+
+async function closeHeldBrowser(holder) {
+  const current = holder.browser;
+  holder.browser = null;
+  if (!current || current.__hrClosed) return;
+  current.__hrClosed = true;
+  /* A stuck browser.close must not use the time the deadline just saved. */
+  let timer = null;
+  try {
+    await Promise.race([
+      Promise.resolve().then(function () { return current.close(); }),
+      new Promise(function (resolve) { timer = setTimeout(resolve, 1000); }),
+    ]);
+  } catch (e) {}
+  if (timer) clearTimeout(timer);
+}
+
+/* Chromium on Netlify (the Sparticuz build) or a local Chrome, driven by
+   puppeteer-core, so the approved PDF is the same HTML as the portal print.
+   pdf-lib remains the fallback when neither browser can start. Once the
+   Chromium path has started, a failure throws with diagnostic.stage and
+   diagnostic.elapsedMs instead of hanging until the edge returns 504. */
+async function browserPdf(html, opts) {
+  opts = opts || {};
+  let puppeteer = opts.puppeteer || null;
+  if (!puppeteer) {
     try {
-      browser = await puppeteer.launch({
-        args: opt.args,
-        defaultViewport: opt.defaultViewport,
-        executablePath: opt.executablePath,
-        headless: opt.headless,
-      });
-      const page = await browser.newPage();
-      await page.setContent(doc, { waitUntil: "load", timeout: 25000 });
-      const bytes = await page.pdf({
-        printBackground: true,
-        preferCSSPageSize: true,
-        displayHeaderFooter: false,
-        width: "297mm",
-        height: "210mm",
-        margin: { top: "0", right: "0", bottom: "0", left: "0" },
-        timeout: 25000,
-      });
-      const buf = pdfBytes(bytes);
-      if (buf) return buf;
-      noteLaunch(new Error("Chromium returned no PDF."), opt.executablePath);
+      puppeteer = require("puppeteer-core");
     } catch (e) {
-      noteLaunch(e, opt.executablePath);
+      noteLaunch(e, "");
       console.error("HR payroll PDF renderer:", lastLaunch.message);
-    } finally {
-      if (browser) {
-        try { await browser.close(); } catch (e2) {}
+      return null;
+    }
+  }
+  const clock = stageClock();
+  const deadlineMs = opts.deadlineMs > 0 ? opts.deadlineMs : CHROMIUM_DEADLINE_MS;
+  const pageTimeout = opts.pageTimeoutMs > 0 ? opts.pageTimeoutMs : PAGE_TIMEOUT_MS;
+  const launchTimeout = opts.launchTimeoutMs > 0 ? opts.launchTimeoutMs : LAUNCH_TIMEOUT_MS;
+  const holder = { browser: null };
+  let stop = false;
+
+  async function run() {
+    const attempts = await collectAttempts(opts, clock);
+    if (!attempts.length) return null;
+    const doc = documentHtml(html);
+    let lastErr = null;
+    for (let i = 0; i < attempts.length; i++) {
+      if (stop) break;
+      const opt = attempts[i];
+      clock.begin("launch");
+      try {
+        holder.browser = await puppeteer.launch({
+          args: opt.args,
+          defaultViewport: opt.defaultViewport,
+          executablePath: opt.executablePath,
+          headless: opt.headless,
+          timeout: launchTimeout,
+        });
+        if (stop) break;
+        const page = await holder.browser.newPage();
+        clock.begin("setContent");
+        await page.setContent(doc, { waitUntil: "load", timeout: pageTimeout });
+        clock.begin("pdf");
+        const bytes = await page.pdf({
+          printBackground: true,
+          preferCSSPageSize: true,
+          displayHeaderFooter: false,
+          width: "297mm",
+          height: "210mm",
+          margin: { top: "0", right: "0", bottom: "0", left: "0" },
+          timeout: pageTimeout,
+        });
+        const buf = pdfBytes(bytes);
+        if (buf) return buf;
+        const empty = new Error("Chromium returned no PDF.");
+        noteLaunch(empty, opt.executablePath);
+        lastErr = stageFailure(clock, "pdf", empty);
+      } catch (e) {
+        if (e && e.code === "pdf_timeout" && e.diagnostic) throw e;
+        noteLaunch(e, opt.executablePath);
+        console.error("HR payroll PDF renderer:", lastLaunch.message);
+        lastErr = stageFailure(clock, clock.current(), e);
+        if (isTimeoutFailure(e) || stop) throw lastErr;
+      } finally {
+        await closeHeldBrowser(holder);
+      }
+      /* A local Chrome that fails quickly still gets one Sparticuz try.
+         A timeout does not: that second launch would blow the edge cutoff. */
+      if (i === 0 && opt.local && !opts.attempts && lastErr && !isTimeoutFailure(lastErr)) {
+        clock.begin("pack");
+        const packed = await sparticuzLaunch();
+        if (packed) {
+          attempts.push(packed);
+          continue;
+        }
+      }
+      if (lastErr) throw lastErr;
+    }
+    if (lastErr) throw lastErr;
+    return null;
+  }
+
+  const work = run();
+  work.catch(function () {});
+  let timer = null;
+  const deadline = new Promise(function (_, reject) {
+    timer = setTimeout(function () {
+      stop = true;
+      const err = stageFailure(clock, clock.current(), new Error("PDF render timed out"));
+      err.code = "pdf_timeout";
+      reject(err);
+    }, deadlineMs);
+  });
+  try {
+    const result = await Promise.race([work, deadline]);
+    clock.logDone(result ? "ok" : "none");
+    return result;
+  } catch (err) {
+    const timing = clock.snapshot((err && err.diagnostic && err.diagnostic.stage) || clock.current());
+    const diag = Object.assign(chromiumDiagnostic(), (err && err.diagnostic) || {}, timing);
+    if (err) {
+      err.diagnostic = diag;
+      if (isTimeoutFailure(err)) {
+        err.code = "pdf_timeout";
+        err.message = "PDF render timed out";
       }
     }
-    if (i === 0 && local) {
-      const packed = await sparticuzLaunch();
-      if (packed) attempts.push(packed);
-    }
+    clock.logDone(diag.stage);
+    throw err;
+  } finally {
+    stop = true;
+    if (timer) clearTimeout(timer);
+    await closeHeldBrowser(holder);
   }
-  return null;
 }
 
 async function embedFaces(pdf) {
@@ -522,7 +707,7 @@ async function renderPrintPdf(html, opts) {
   opts = opts || {};
   if (typeof opts.render === "function") return Buffer.from(await opts.render(html));
   if (opts.preferChrome !== false) {
-    const styled = await browserPdf(html);
+    const styled = await browserPdf(html, opts);
     if (styled) return styled;
     /* An approved RFD has to be the portal print, drawn by Chromium.
        The text fallback is a single left column and is not stored. */
