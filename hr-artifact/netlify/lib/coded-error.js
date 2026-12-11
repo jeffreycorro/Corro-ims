@@ -33,6 +33,9 @@ function errorBody(err) {
   };
   if (err && err.code) body.code = err.code;
   if (err && err.text) body.text = err.text;
+  if (err && err.diagnostic && typeof err.diagnostic === "object" && !Array.isArray(err.diagnostic)) {
+    body.diagnostic = err.diagnostic;
+  }
   return body;
 }
 

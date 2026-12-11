@@ -870,7 +870,9 @@ async function approveRfd(body, deps, dryRun) {
     unicodeBytes = await render(hrDisburse.printHtml(saved, { signature: saved.signatureStamp || sig }));
   } catch (err) {
     await deps.setDoc("rfds", found.id, previous);
-    throw fail(500, "The disbursement PDF could not be rendered.", "pdf_failed");
+    const wrapped = fail(500, "The disbursement PDF could not be rendered.", "pdf_failed");
+    if (err && err.diagnostic) wrapped.diagnostic = err.diagnostic;
+    throw wrapped;
   }
   if (unicodeBytes && Buffer.from(unicodeBytes).length) {
     const objectPath = "bot-approve/rfds/" + safeSegment(saved.no || found.id) + ".pdf";

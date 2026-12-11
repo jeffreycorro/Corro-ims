@@ -1,6 +1,7 @@
 "use strict";
 
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 
 function decodeDataUrl(url) {
@@ -167,7 +168,98 @@ function chromiumPackUrl() {
     + "/chromium-v" + CHROMIUM_VERSION + "-pack." + arch + ".tar";
 }
 
-let lastChromiumError = "";
+let lastLaunch = { name: "", message: "", executablePath: "" };
+
+function safeExecutable(value) {
+  const s = String(value || "");
+  if (!s) return "";
+  if (/^https?:/i.test(s)) {
+    try {
+      const url = new URL(s);
+      return (url.origin + url.pathname).slice(0, 200);
+    } catch (e) {
+      return "https-url";
+    }
+  }
+  return s.slice(0, 200);
+}
+
+function safeMessage(err) {
+  const raw = String(err && (err.message || err) || "");
+  const stripped = raw.replace(/https?:\/\/[^\s)]+/g, function (url) {
+    try {
+      const parsed = new URL(url);
+      return parsed.origin + parsed.pathname;
+    } catch (e) {
+      return "https-url";
+    }
+  });
+  return stripped.slice(0, 300);
+}
+
+function noteLaunch(err, executablePath) {
+  lastLaunch = {
+    name: err && err.name ? String(err.name).slice(0, 80) : "",
+    message: safeMessage(err),
+    executablePath: safeExecutable(executablePath || lastLaunch.executablePath),
+  };
+}
+
+/* A failed extract can leave /tmp/chromium behind. The package treats any
+   file at that path as the browser and never tries again. */
+function clearBrokenExtract() {
+  const extracted = path.join(os.tmpdir(), "chromium");
+  try {
+    const st = fs.statSync(extracted);
+    if (!st.isFile() || st.size < 20 * 1024 * 1024) fs.rmSync(extracted, { recursive: true, force: true });
+  } catch (e) {}
+}
+
+function chromiumDiagnostic() {
+  const bin = serverChromiumBin();
+  const brPath = bin ? path.join(bin, "chromium.br") : "";
+  let chromiumBr = false;
+  let chromiumBrBytes = 0;
+  if (brPath) {
+    try {
+      const st = fs.statSync(brPath);
+      chromiumBr = st.isFile() && st.size > 0;
+      chromiumBrBytes = st.size;
+    } catch (e) {}
+  }
+  const extractedPath = path.join(os.tmpdir(), "chromium");
+  let extracted = false;
+  let extractedBytes = 0;
+  try {
+    const st = fs.statSync(extractedPath);
+    extracted = st.isFile();
+    extractedBytes = st.size;
+  } catch (e) {}
+  let chromiumVersion = CHROMIUM_VERSION;
+  try {
+    chromiumVersion = require("@sparticuz/chromium/package.json").version;
+  } catch (e) {}
+  const runtime = process.env.AWS_LAMBDA_JS_RUNTIME || process.env.AWS_EXECUTION_ENV || "";
+  return {
+    name: lastLaunch.name,
+    message: lastLaunch.message,
+    executablePath: lastLaunch.executablePath,
+    binDir: !!bin,
+    chromiumBr: chromiumBr,
+    chromiumBrBytes: chromiumBrBytes,
+    extracted: extracted,
+    extractedBytes: extractedBytes,
+    chromiumVersion: chromiumVersion,
+    node: process.version,
+    runtime: String(runtime || "local").slice(0, 80),
+  };
+}
+
+function browserDidNotStart() {
+  const err = new Error("The disbursement PDF could not be drawn. The browser did not start.");
+  err.diagnostic = chromiumDiagnostic();
+  return err;
+}
 
 /* The package unpacks Amazon Linux libraries only when AWS_EXECUTION_ENV or
    AWS_LAMBDA_JS_RUNTIME names a Node major like "22.x". That decision runs
@@ -187,28 +279,30 @@ async function sparticuzLaunch() {
     markAmazonLinux();
     loaded = chromiumModule(require("@sparticuz/chromium"));
   } catch (e) {
-    lastChromiumError = "Could not load @sparticuz/chromium. " + String(e && e.message || e);
-    console.error("HR payroll PDF renderer:", lastChromiumError);
+    noteLaunch(e, "");
+    console.error("HR payroll PDF renderer:", lastLaunch.message);
     return null;
   }
   if (!loaded) {
-    lastChromiumError = "@sparticuz/chromium did not export executablePath.";
+    noteLaunch(new Error("@sparticuz/chromium did not export executablePath."), "");
     return null;
   }
+  const bin = serverChromiumBin();
+  const source = bin || chromiumPackUrl();
   try {
     loaded.setGraphicsMode = false;
-    const bin = serverChromiumBin();
-    const source = bin || chromiumPackUrl();
-    if (!bin) {
-      console.error("HR payroll PDF renderer: chromium.br is not in the function bundle. Downloading " + source);
-    }
+    if (!bin) console.error("HR payroll PDF renderer: chromium.br is not in the function. Downloading the pack.");
+    clearBrokenExtract();
     const executablePath = await loaded.executablePath(source);
     if (!executablePath || !fs.existsSync(executablePath)) {
-      lastChromiumError = "Chromium did not extract from " + source + ".";
+      noteLaunch(new Error("Chromium did not extract."), source);
       return null;
     }
     const puppeteer = require("puppeteer-core");
     const args = await puppeteer.defaultArgs({ args: loaded.args, headless: "shell" });
+    noteLaunch(null, executablePath);
+    lastLaunch.message = "";
+    lastLaunch.name = "";
     return {
       executablePath: executablePath,
       args: args,
@@ -216,8 +310,8 @@ async function sparticuzLaunch() {
       defaultViewport: loaded.defaultViewport || { width: 1400, height: 900 },
     };
   } catch (e) {
-    lastChromiumError = String(e && e.message || e).slice(0, 300);
-    console.error("HR payroll PDF renderer:", lastChromiumError);
+    noteLaunch(e, source);
+    console.error("HR payroll PDF renderer:", lastLaunch.message);
     return null;
   }
 }
@@ -234,6 +328,8 @@ async function browserPdf(html) {
   try {
     puppeteer = require("puppeteer-core");
   } catch (e) {
+    noteLaunch(e, "");
+    console.error("HR payroll PDF renderer:", lastLaunch.message);
     return null;
   }
   const attempts = [];
@@ -274,9 +370,10 @@ async function browserPdf(html) {
       });
       const buf = pdfBytes(bytes);
       if (buf) return buf;
+      noteLaunch(new Error("Chromium returned no PDF."), opt.executablePath);
     } catch (e) {
-      lastChromiumError = String(e && e.message || e).slice(0, 300);
-      console.error("HR payroll PDF renderer:", lastChromiumError);
+      noteLaunch(e, opt.executablePath);
+      console.error("HR payroll PDF renderer:", lastLaunch.message);
     } finally {
       if (browser) {
         try { await browser.close(); } catch (e2) {}
@@ -429,10 +526,7 @@ async function renderPrintPdf(html, opts) {
     if (styled) return styled;
     /* An approved RFD has to be the portal print, drawn by Chromium.
        The text fallback is a single left column and is not stored. */
-    if (/data-rfd-print="portal"/.test(String(html || ""))) {
-      const why = lastChromiumError ? " " + lastChromiumError : "";
-      throw new Error("The disbursement PDF could not be drawn. The browser did not start." + why);
-    }
+    if (/data-rfd-print="portal"/.test(String(html || ""))) throw browserDidNotStart();
   }
   return pdfLibPdf(html);
 }
@@ -443,6 +537,8 @@ module.exports = {
   decodeDataUrl,
   htmlText,
   sanitizeForFont,
+  browserDidNotStart,
+  chromiumDiagnostic,
   serverChromiumBin,
   sparticuzLaunch,
   renderPrintPdf,
