@@ -13,6 +13,7 @@
  */
 
 const C = require("../../public/vrf-cancel");
+const { formatManilaIso } = require("./manila");
 const { runWithContext } = require("./cancel-guard");
 
 function err(message, code, statusCode) {
@@ -65,6 +66,7 @@ async function applyCancelInner(store, body, opts) {
   if (!/^\d+$/.test(vrf)) throw err("vrf is required (digits)", "bad_request", 400);
   const by = String(b.by || "Jeffrey").trim();
   const at = manilaDate(opts && opts.now);
+  const atTime = formatManilaIso(new Date(opts && opts.now ? opts.now() : Date.now()));
 
   const ledger = await store.readLedger(vrf);
   let reserveRec = null;
@@ -80,7 +82,7 @@ async function applyCancelInner(store, body, opts) {
   let request = C.pendingCancel(reserve, vrf);
   if (b.reject === true) {
     if (!request) throw err("VRF " + vrf + " has no cancel request waiting.", "not_found", 404);
-    reserve = C.decideRequest(reserve, request.id, "Rejected", by, at, String(b.note || ""));
+    reserve = C.decideRequest(reserve, request.id, "Rejected", by, at, String(b.note || ""), atTime);
     await store.putReserve({ year, reserve });
     return { ok: true, vrf, decision: "Rejected", request: Object.assign({}, request, { status: "Rejected" }) };
   }
@@ -89,13 +91,13 @@ async function applyCancelInner(store, body, opts) {
   if (!request) {
     request = C.newCancelRequest({
       vrf, reserveNo: reserve.no, rows, lines, by,
-      reason: b.reason || b.note || "", at,
+      reason: b.reason || b.note || "", at, atTime,
       prevStatus: (rows[0] && rows[0].vstatus) || reserve.status || "",
     });
     reserve = C.addCancelRequest(reserve, request);
   } else if (lines) {
-    const redo = C.newCancelRequest({ vrf, reserveNo: reserve.no, rows, lines, by: request.by, reason: request.reason, at: request.at });
-    request = Object.assign({}, request, { scope: redo.scope, lines: redo.lines, lineItems: redo.lineItems, amount: redo.amount });
+    const redo = C.newCancelRequest({ vrf, reserveNo: reserve.no, rows, lines, by: request.by, reason: request.reason, at: request.at, atTime: request.atTime || atTime });
+    request = Object.assign({}, request, { scope: redo.scope, lines: redo.lines, lineItems: redo.lineItems, amount: redo.amount, atTime: request.atTime || atTime });
     reserve = Object.assign({}, reserve, {
       cancelRequests: (reserve.cancelRequests || []).map((q) => (q && q.id === request.id ? request : q)),
     });
@@ -104,11 +106,12 @@ async function applyCancelInner(store, body, opts) {
   /* 1) Record the approval first. The cancel guards (Node + DB trigger) only
         let a line or reserve become Cancelled once the stored reserve holds
         an Approved request, so the decision must land before the cancel. */
-  reserve = C.decideRequest(reserve, request.id, "Approved", by, at, String(b.note || ""));
+  if (request && !request.atTime) request.atTime = atTime;
+  reserve = C.decideRequest(reserve, request.id, "Approved", by, at, String(b.note || ""), atTime);
   await store.putReserve({ year, reserve });
 
   /* 2) Apply the cancel. */
-  const stamp = C.cancelStamp(by, request.reason, at);
+  const stamp = C.cancelStamp(by, request.reason, at, atTime);
   let nextRows;
   let amount;
   if (request.scope === "lines" && request.lines) {
@@ -130,7 +133,7 @@ async function applyCancelInner(store, body, opts) {
       const dead = oRows.length && oRows.every(C.isDeadLine);
       statuses.push(dead ? "Cancelled" : (oRows[0] && oRows[0].vstatus) || "Open");
     }
-    reserve = C.settleReserveAfterVrfCancel(reserve, statuses, by, request.reason, at);
+    reserve = C.settleReserveAfterVrfCancel(reserve, statuses, by, request.reason, at, atTime);
   }
   const saved = reserve.cancelRequests.find((q) => q && q.id === request.id);
   saved.amount = Math.round(amount * 100) / 100;

@@ -12,7 +12,7 @@ const vrfRequest = require("../public/vrf-request");
 
 const KEY = "test-vrf-api-key";
 const HASH = crypto.createHash("sha256").update(KEY, "utf8").digest("hex");
-const BUILD = "2026-12-09 e";
+const BUILD = "2026-12-11 a";
 const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
 
 function seed() {
@@ -243,9 +243,9 @@ describe("vrf-api auth", () => {
 });
 
 describe("vrf-api create", () => {
-  it("is build 2026-12-09 e and shares the form hold", () => {
+  it("is build 2026-12-11 a and shares the form hold", () => {
     assert.equal(vrfRequest.BUILD, BUILD);
-    assert.match(html, /var BUILD = "2026-12-09 e"/);
+    assert.match(html, /var BUILD = "2026-12-11 a"/);
     assert.match(html, /VrfRequest\.buildHold/);
     assert.match(html, /issueReserveConfirmed\(hold\)/);
     assert.match(html, /status:"Requested"/);
@@ -335,6 +335,13 @@ describe("vrf-api create", () => {
     assert.equal(spec.kind, "issue");
     assert.equal(spec.reserve.status, "Requested");
     assert.equal(spec.reserve.vrfNo, "");
+    assert.equal(spec.reserve.date, "2026-10-08");
+    assert.match(spec.reserve.createdAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+08:00$/);
+    assert.equal(spec.reserve.submittedAt, spec.reserve.createdAt);
+    assert.equal(spec.reserve.createdBy, "api");
+    assert.equal(json.record.createdAt, spec.reserve.createdAt);
+    assert.equal(json.record.createdBy, "api");
+    assert.equal(json.record.date, "2026-10-08");
     assert.equal(spec.build, BUILD);
 
     const again = await call(handler, { body: JSON.stringify(belt({ submissionId: json.record.submissionId })) });
@@ -345,6 +352,23 @@ describe("vrf-api create", () => {
 
     const next = await call(handler, { body: JSON.stringify(belt()) });
     assert.equal(JSON.parse(next.body).vrf, String(Number(form.vrfNo) + 1));
+  });
+
+  it("sets createdBy from the API caller name, or from source when no name is sent", async () => {
+    const store = memoryStore();
+    const handler = handlerFor(store);
+    const named = await call(handler, { body: JSON.stringify(belt({ by: "Desk Clerk" })) });
+    assert.equal(named.statusCode, 200, named.body);
+    assert.equal(store.calls[0].spec.reserve.createdBy, "Desk Clerk");
+    assert.match(store.calls[0].spec.reserve.createdAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+08:00$/);
+    assert.equal(store.calls[0].spec.reserve.date, "2026-10-08");
+    const sourced = await call(handler, {
+      body: JSON.stringify(belt({ source: "PSRF", veh: "DT-10", submissionId: "src-stamp" })),
+    });
+    assert.equal(sourced.statusCode, 200, sourced.body);
+    assert.equal(store.calls[1].spec.reserve.createdBy, "PSRF");
+    assert.equal(store.calls[1].spec.reserve.date, "2026-10-08");
+    assert.equal(JSON.parse(sourced.body).record.createdBy, "PSRF");
   });
 
   it("keeps a purchase under 1000 Requested", async () => {

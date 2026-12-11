@@ -56,7 +56,7 @@
     if (lines && rows.length && lines.length >= rows.length) lines = null;
     var picked = lines ? lines.map(function (i) { return rows[i]; }).filter(Boolean) : rows;
     var at = s.at || new Date().toISOString();
-    return {
+    var req = {
       id: "cxl-" + vrf + "-" + String(at).replace(/[^0-9]/g, "").slice(0, 14) + (s.salt ? "-" + s.salt : ""),
       vrf: vrf,
       reserveNo: s.reserveNo == null ? "" : String(s.reserveNo),
@@ -79,6 +79,8 @@
       attachments: Array.isArray(s.attachments) ? s.attachments.slice(0, 10) : [],
       warnings: Array.isArray(s.warnings) ? s.warnings.slice() : [],
     };
+    if (s.atTime) req.atTime = String(s.atTime);
+    return req;
   }
 
   /* True when an Approved request on this reserve covers VRF `vrf` line `idx`
@@ -172,8 +174,10 @@
     }
     var next = Object.assign({}, reserve);
     next.cancelRequests = (reserve.cancelRequests || []).concat([request]);
-    next.audit = (reserve.audit || []).concat([{ at: request.at, by: request.by, field: "cancel-request",
-      from: "", to: (request.scope === "vrf" ? "whole VRF " : "lines " + (request.lines || []).map(function (i) { return i + 1; }).join(", ") + " of VRF ") + request.vrf, note: request.reason }]);
+    var cancelNote = { at: request.at, by: request.by, field: "cancel-request",
+      from: "", to: (request.scope === "vrf" ? "whole VRF " : "lines " + (request.lines || []).map(function (i) { return i + 1; }).join(", ") + " of VRF ") + request.vrf, note: request.reason };
+    if (request.atTime) cancelNote.atTime = request.atTime;
+    next.audit = (reserve.audit || []).concat([cancelNote]);
     return next;
   }
 
@@ -187,8 +191,10 @@
     return next;
   }
 
-  function cancelStamp(by, note, at) {
-    return { at: at || new Date().toISOString().slice(0, 10), by: by || "", note: note || "", outcome: "cancelled" };
+  function cancelStamp(by, note, at, atTime) {
+    var stamp = { at: at || new Date().toISOString().slice(0, 10), by: by || "", note: note || "", outcome: "cancelled" };
+    if (atTime) stamp.atTime = atTime;
+    return stamp;
   }
 
   /* Zero only the chosen lines. Returns {rows, amount}. */
@@ -222,15 +228,17 @@
     if (r.actual != null && r.actual !== "" && (r.liquidatedAt || Number(r.actual) > 0)) {
       r.actual = money(Math.max(0, Number(r.actual) - amount));
     }
-    r.audit = (r.audit || []).concat([{ at: at, by: by, field: "cancel-lines",
+    var lineNote = { at: at, by: by, field: "cancel-lines",
       from: before.toFixed(2), to: after.toFixed(2),
       note: "VRF " + (request && request.vrf) + " lines " + ((request && request.lines) || []).map(function (i) { return i + 1; }).join(", ") +
-        " cancelled: " + ((request && request.reason) || "") }]);
+        " cancelled: " + ((request && request.reason) || "") };
+    if (request && request.atTime) lineNote.atTime = request.atTime;
+    r.audit = (r.audit || []).concat([lineNote]);
     return r;
   }
 
   /* Whole-VRF cancel: the reserve closes at zero when all its VRFs are dead (settleReserve). */
-  function settleReserveAfterVrfCancel(reserve, linkedStatuses, by, note, at) {
+  function settleReserveAfterVrfCancel(reserve, linkedStatuses, by, note, at, atTime) {
     var r = Object.assign({}, reserve);
     if (r.status !== "Approved") return r;
     var st = linkedStatuses || [];
@@ -242,6 +250,10 @@
     r.status = "Cancelled";
     r.cancelOutcome = "cancelled";
     r.cancelledAt = at;
+    if (atTime) {
+      r.liquidatedAtTime = atTime;
+      r.cancelledAtTime = atTime;
+    }
     r.cancelledBy = by || r.cancelledBy || "";
     r.cancelNote = note || r.cancelNote || "";
     (r.draftLines || []).forEach(function (l) {
@@ -259,7 +271,7 @@
     return "h" + h.toString(36);
   }
 
-  function decideRequest(reserve, requestId, decision, by, at, note) {
+  function decideRequest(reserve, requestId, decision, by, at, note, atTime) {
     var list = (reserve && reserve.cancelRequests) || [];
     var found = false;
     var r = Object.assign({}, reserve);
@@ -267,10 +279,14 @@
       if (!q || q.id !== requestId) return q;
       if (q.status !== "Requested") throw codeError("This cancel request was already " + String(q.status).toLowerCase() + ".", "already_decided");
       found = true;
-      return Object.assign({}, q, { status: decision, decidedBy: by || "", decidedAt: at, decisionNote: note || "" });
+      var decided = { status: decision, decidedBy: by || "", decidedAt: at, decisionNote: note || "" };
+      if (atTime) decided.decidedAtTime = atTime;
+      return Object.assign({}, q, decided);
     });
     if (!found) throw codeError("Cancel request not found. Reload the page.", "not_found", 404);
-    r.audit = (r.audit || []).concat([{ at: at, by: by, field: "cancel-" + String(decision).toLowerCase(), from: "Requested", to: decision, note: note || "" }]);
+    var decisionNote = { at: at, by: by, field: "cancel-" + String(decision).toLowerCase(), from: "Requested", to: decision, note: note || "" };
+    if (atTime) decisionNote.atTime = atTime;
+    r.audit = (r.audit || []).concat([decisionNote]);
     return r;
   }
 

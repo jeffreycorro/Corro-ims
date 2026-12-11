@@ -200,7 +200,7 @@ describe("the page asks the shared ledger before seeding a second copy", () => {
   const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
 
   it("bumps the build and replaces when the live ledger already has the VRF", () => {
-    assert.match(html, /var BUILD = "2026-12-09 e"/);
+    assert.match(html, /var BUILD = "2026-12-11 a"/);
     assert.match(html, /async function livePostedLedgerCount/);
     assert.match(html, /if\(liveHits>0\) plan="update"/);
     assert.match(html, /ack\.mode==="replace"/);

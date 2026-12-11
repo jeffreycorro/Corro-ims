@@ -136,6 +136,16 @@ function newSubmissionId() {
   return "api-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
 }
 
+/** Name on the API call, otherwise the caller's source, otherwise "api". */
+function apiCallerName(body) {
+  body = body || {};
+  const name = String(body.createdBy || body.by || body.caller || "").trim();
+  if (name) return name;
+  const source = String(body.source || "").trim();
+  if (source) return source;
+  return "api";
+}
+
 function lockRequested(hold) {
   hold.status = "Requested";
   hold.createdVia = "api";
@@ -176,6 +186,7 @@ async function createVrf(store, body) {
     }
   }
   const date = checked.date || manilaDate();
+  const now = formatManilaIso();
   const hold = lockRequested(
     vrfRequest.buildHold({
       date: date,
@@ -198,8 +209,14 @@ async function createVrf(store, body) {
       jo: body.jo,
       needBy: body.needBy,
       createdVia: "api",
+      createdAt: now,
+      createdBy: apiCallerName(body),
+      submittedAt: now,
     })
   );
+  hold.createdAt = now;
+  hold.createdBy = apiCallerName(body);
+  hold.submittedAt = now;
   const year = String(date).slice(0, 4);
   const issued = await store.issue(
     {

@@ -998,6 +998,7 @@
     reserve.varianceApprovedBy = "";
     reserve.varianceApprovedAt = "";
     reserve.varianceApprovedNote = "";
+    if (Object.prototype.hasOwnProperty.call(reserve, "varianceApprovedAtTime")) reserve.varianceApprovedAtTime = "";
   }
 
   function applyReserveReopen(reserve, by, at, oldAmount, prevLiq, reason) {
