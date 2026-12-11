@@ -74,7 +74,8 @@ async function commitPlan(io, date, reports, meta) {
   if (!first || !first.data) {
     return { date: date, missing: true, changed: false, rows: [], backup: null };
   }
-  const plan = sync.planDaySync(first.data, reports, date, meta.employees || {}, meta.settings || {});
+  const scope = meta.scope || null;
+  const plan = sync.planDaySync(first.data, reports, date, meta.employees || {}, meta.settings || {}, scope);
   if (!plan.changed) {
     return { date: date, missing: false, changed: false, rows: plan.rows, backup: null };
   }
@@ -86,7 +87,7 @@ async function commitPlan(io, date, reports, meta) {
   });
   const latest = await io.getDoc("daily", id);
   const base = (latest && latest.data) || first.data;
-  const again = sync.planDaySync(base, reports, date, meta.employees || {}, meta.settings || {});
+  const again = sync.planDaySync(base, reports, date, meta.employees || {}, meta.settings || {}, scope);
   if (again.changed) await io.setDoc("daily", id, again.next);
   return { date: date, missing: false, changed: true, rows: again.rows, backup: backup };
 }
@@ -114,7 +115,7 @@ async function runDates(opts) {
         missing.push(date);
         continue;
       }
-      const plan = sync.planDaySync(doc.data, reports, date, opts.employees || {}, settings);
+      const plan = sync.planDaySync(doc.data, reports, date, opts.employees || {}, settings, opts.scope || null);
       plan.rows.forEach(function (row) { rows.push(row); });
       continue;
     }
@@ -124,6 +125,7 @@ async function runDates(opts) {
       op: "sync",
       employees: opts.employees || {},
       settings: settings,
+      scope: opts.scope || null,
     });
     if (result.missing) missing.push(date);
     (result.rows || []).forEach(function (row) { rows.push(row); });
@@ -250,6 +252,14 @@ async function runReportEdit(opts) {
         at: at,
         io: io,
         settings: settings,
+        /* Only the people on this report. A re-sync must not rebuild
+           everyone else's overtime from whatever reports happen to count. */
+        scope: {
+          empIds: sync.reportEmpIds(again.next),
+          sourceReport: reportId,
+          at: at,
+          by: by,
+        },
       });
     } catch (err) {
       syncError = (err && err.message) || "Daily Manpower was not updated.";
