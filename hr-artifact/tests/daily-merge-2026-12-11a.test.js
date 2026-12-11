@@ -149,8 +149,8 @@ function sheetVm(values) {
 }
 
 describe("2026-12-11 daily save merges fields and does not replay a stale screen", () => {
-  it("is build 2026-12-11a", () => {
-    assert.match(html, /const BUILD = "2026-12-11a"/);
+  it("is build 2026-12-11b", () => {
+    assert.match(html, /const BUILD = "2026-12-11b"/);
     assert.match(extractFunction(html, "captureDailyForm"), /DM_SKIP_CAPTURE/);
     assert.match(extractFunction(html, "dailyCollect"), /dailyTouchSlot/);
     assert.match(extractFunction(html, "flushLiveSnapshots"), /DM_SKIP_CAPTURE/);

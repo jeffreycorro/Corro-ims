@@ -19,7 +19,7 @@ describe("placeholder and privacy", () => {
     const shimIndex = html.indexOf("/claude-shim.js");
     const pwaIndex = html.indexOf("/pwa.js");
     assert.ok(shimIndex > -1 && pwaIndex > shimIndex, "pwa.js must load after the shim");
-    assert.match(html, /const BUILD = "2026-12-11a"/);
+    assert.match(html, /const BUILD = "2026-12-11b"/);
     assert.doesNotMatch(html, /hr-dictation\.js/);
     assert.doesNotMatch(html, /hr-memo\.js/);
     assert.doesNotMatch(html, /<script[^>]+hr-attendance\.js/);
@@ -150,6 +150,9 @@ describe("placeholder and privacy", () => {
     assert.match(toml, /Referrer-Policy = "no-referrer"/);
     assert.match(toml, /\[context\.deploy-preview\]/);
     assert.match(toml, /ignore = "exit 0"/);
+    assert.match(toml, /\[context\.production\]/);
+    assert.match(toml, /git diff --quiet \$CACHED_COMMIT_REF \$COMMIT_REF \. \|\| exit 1/);
+    assert.doesNotMatch(toml, /\[context\.production\][\s\S]*ignore = "exit 0"/);
   });
 
   it("formats timestamps in Asia/Manila", () => {

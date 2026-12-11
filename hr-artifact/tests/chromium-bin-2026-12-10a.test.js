@@ -33,13 +33,13 @@ function treeBytes(dir, skip) {
 }
 
 describe("serverless Chromium bundle", function () {
-  it("is build 2026-12-11a and keeps chromium.br out of the function zip", function () {
+  it("is build 2026-12-11b and keeps chromium.br out of the function zip", function () {
     const html = fs.readFileSync(path.join(root, "public/index.html"), "utf8");
     const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
     const toml = fs.readFileSync(path.join(root, "netlify.toml"), "utf8");
     const fn = fs.readFileSync(path.join(root, "netlify/functions/hr-approve.js"), "utf8");
     const src = fs.readFileSync(path.join(root, "netlify/lib/print-pdf.js"), "utf8");
-    assert.match(html, /const BUILD = "2026-12-11a"/);
+    assert.match(html, /const BUILD = "2026-12-11b"/);
     assert.equal(pkg.dependencies["@sparticuz/chromium"], CHROMIUM_VERSION);
     assert.equal(CHROMIUM_VERSION, "158.0.0");
     const bin = serverChromiumBin();
@@ -65,7 +65,7 @@ describe("serverless Chromium bundle", function () {
     assert.match(src, /err\.diagnostic = chromiumDiagnostic\(\)/);
     assert.match(src, /chromium-v" \+ CHROMIUM_VERSION \+ "-pack\."/);
     assert.match(toml, /modern-tar/);
-    assert.match(toml, /memory = 2048/);
+    assert.doesNotMatch(toml, /memory\s*=/);
   });
 
   it("puts the launch failure on the 500, including whether the binary is in the function", function () {
