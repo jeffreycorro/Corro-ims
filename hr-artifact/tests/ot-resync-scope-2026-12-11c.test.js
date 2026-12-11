@@ -89,8 +89,8 @@ function memoryIo(store) {
 }
 
 describe("OT re-sync from one report", () => {
-  it("is build 2026-12-11b", () => {
-    assert.match(html, /const BUILD = "2026-12-11b"/);
+  it("is build 2026-12-11c", () => {
+    assert.match(html, /const BUILD = "2026-12-11c"/);
   });
 
   it("counts a received signed scan even when the portal HR tick is off", () => {
