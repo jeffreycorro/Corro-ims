@@ -64,7 +64,7 @@ function meta(extra) {
 
 describe("contract uploads 2026-12-08k", () => {
   it("is build 2026-12-08k and keeps the two lists on the profile and the Contracts page", () => {
-    assert.match(html, /const BUILD = "2026-12-11a"/);
+    assert.match(html, /const BUILD = "2026-12-11b"/);
     assert.match(html, /<script src="\/hr-contract-files\.js"><\/script>/);
     assert.match(shim, /hr-contract-files\.js/);
     assert.match(shim, /data-hr-contract-files/);
