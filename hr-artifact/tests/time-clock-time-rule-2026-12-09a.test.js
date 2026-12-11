@@ -201,7 +201,7 @@ describe("2026-12-09a the screen", () => {
   });
 
   it("the build is 2026-12-09a", () => {
-    assert.match(html, /const BUILD = "2026-12-11b";/);
+    assert.match(html, /const BUILD = "2026-12-11c";/);
   });
 });
 

@@ -122,14 +122,33 @@
     return flagOn(settings.otSignedCopyRequired);
   }
 
-  /* A Morning OT Report counts when both in-portal signatures are on:
-     deptSign.signed (department head) and hrSign.signed (HR).
-     The uploaded scan is required only when otSignedCopyRequired is on. */
-  function reportCounts(doc, settings) {
+  /* "Signed copy received / Confirmed" — the words stored when HR uploads
+     the signed scan (hr-ot-forms.js). The scan confirms the report even
+     when the portal's HR tick (hrSign) was left off. */
+  var SIGNED_COPY_STATUS = "signed copy received / confirmed";
+  function signedCopyReceived(doc) {
+    if (!doc || typeof doc !== "object") return false;
+    if (signedCopyOnFile(doc)) return true;
+    var pack = doc.signedCopy && typeof doc.signedCopy === "object" ? doc.signedCopy : null;
+    var status = String((pack && pack.status) || doc.signedStatus || "").trim().toLowerCase();
+    return status === SIGNED_COPY_STATUS;
+  }
+
+  /* Both portal ticks. The uploaded scan is required on top of them only
+     when otSignedCopyRequired is on. Editing a report still needs this. */
+  function portalSigned(doc, settings) {
     if (!doc || typeof doc !== "object") return false;
     if (!signBlockOn(doc.deptSign) || !signBlockOn(doc.hrSign)) return false;
     if (copyRequired(settings) && !signedCopyOnFile(doc)) return false;
     return true;
+  }
+
+  /* Hours count when the portal ticks are on, or when HR has received the
+     signed scan (hrSign may still be off). A re-sync must not treat that
+     scan as zero. */
+  function reportCounts(doc, settings) {
+    if (portalSigned(doc, settings)) return true;
+    return signedCopyReceived(doc);
   }
 
   function clockMinutes(v) {
@@ -351,21 +370,114 @@
     };
   }
 
-  function planDaySync(daily, reports, date, employees, settings) {
+  function reportEmpIds(report) {
+    var ids = [];
+    rowsOf(report).forEach(function (rr) {
+      var id = String((rr && rr.empId) || "").trim();
+      if (id && ids.indexOf(id) < 0) ids.push(id);
+    });
+    return ids;
+  }
+
+  /* scope.empIds, when set, is the people on the one report that triggered
+     this re-sync. Everyone else on the day is left as stored: their hours
+     from another report, a received signed scan, or a number typed on the
+     sheet are not rewritten. */
+  function rowInScope(key, row, empIds) {
+    if (!empIds) return true;
+    var i;
+    for (i = 0; i < empIds.length; i++) {
+      var id = String(empIds[i] || "");
+      if (!id) continue;
+      if (String(key) === id) return true;
+      if (row && String(row.empId || "") === id) return true;
+      if (samePerson({ empId: id }, key, row)) return true;
+    }
+    return false;
+  }
+
+  function showOt(v) {
+    if (v == null || v === "") return "";
+    return String(v);
+  }
+
+  function sourceIdsFor(reports, date, key, row, settings, scope) {
+    if (scope && scope.sourceReport) return [String(scope.sourceReport)];
+    var day = dayOf(date);
+    var ids = [];
+    (reports || []).forEach(function (rep) {
+      if (!rep || dayOf(rep.otDate) !== day || !reportCounts(rep, settings)) return;
+      var hit = false;
+      rowsOf(rep).forEach(function (rr) {
+        if (rr && samePerson(rr, key, row) && !isNoOt(rep, rr)) hit = true;
+      });
+      var id = String(rep.id || "");
+      if (hit && id && ids.indexOf(id) < 0) ids.push(id);
+    });
+    return ids;
+  }
+
+  /* Same shape as the Daily Manpower change log (index.html dailySave):
+     newest first, capped, and only fields that actually changed. */
+  function appendOtSyncLog(next, changes, scope) {
+    if (!changes.length) return;
+    var source = scope && scope.sourceReport ? String(scope.sourceReport) : "";
+    var listed = [];
+    changes.forEach(function (c) {
+      String(c.sourceReport || "").split(",").forEach(function (id) {
+        id = id.trim();
+        if (id && listed.indexOf(id) < 0) listed.push(id);
+      });
+    });
+    if (!source && listed.length === 1) source = listed[0];
+    var why = source ? "OT re-sync from " + source : "OT re-sync";
+    if (!source && listed.length > 1) why = "OT re-sync from " + listed.join(", ");
+    var entry = {
+      at: scope && scope.at ? String(scope.at) : "",
+      by: scope && scope.by ? String(scope.by) : "OT sync",
+      why: why,
+      n: changes.length,
+      ch: changes.slice(0, 40),
+      sourceReport: source || listed.join(", "),
+    };
+    var log = Array.isArray(next.log) ? next.log.slice() : [];
+    log.unshift(entry);
+    if (log.length > 60) log.length = 60;
+    next.log = log;
+  }
+
+  function planDaySync(daily, reports, date, employees, settings, scope) {
     var day = dayOf(date);
     if (!daily || typeof daily !== "object") {
       return { missing: true, changed: false, next: null, rows: [], date: day };
     }
+    scope = scope || {};
+    var limit = Array.isArray(scope.empIds) ? scope.empIds : null;
     var next = clone(daily);
     next.rows = next.rows && typeof next.rows === "object" ? next.rows : {};
     var rows = [];
     var changed = false;
+    var logChanges = [];
     Object.keys(next.rows).forEach(function (key) {
       var row = next.rows[key];
       if (!row || typeof row !== "object" || Array.isArray(row)) return;
+      if (!rowInScope(key, row, limit)) return;
+      var beforeOt = row.ot;
       var synced = syncedHoursFor(reports, day, key, row, next.rows, settings);
       var applied = applySynced(row, synced);
       if (applied.changed) changed = true;
+      var from = showOt(beforeOt);
+      var to = showOt(row.ot);
+      if (from !== to) {
+        var sources = sourceIdsFor(reports, day, key, row, settings, scope);
+        logChanges.push({
+          id: String(key),
+          f: "ot",
+          from: from,
+          to: to,
+          sourceReport: sources.join(", "),
+        });
+      }
       rows.push({
         employee: personName(key, row, reports, day, employees),
         empId: String(key),
@@ -379,6 +491,7 @@
         overridden: applied.overrideHours != null,
       });
     });
+    appendOtSyncLog(next, logChanges, scope);
     return { missing: false, changed: changed, next: next, rows: rows, date: day };
   }
 
@@ -641,7 +754,7 @@
   function applyReportOtEdit(report, spec, settings) {
     spec = spec || {};
     if (!report || typeof report !== "object") return { error: "That Morning OT Report is not on file." };
-    if (!reportCounts(report, settings)) return { error: "Edit OT is only for a signed Morning OT Report." };
+    if (!portalSigned(report, settings)) return { error: "Edit OT is only for a signed Morning OT Report." };
     var reason = String(spec.reason || "").trim();
     if (!reason) return { error: "A reason is required." };
     if (reason.length > 500) return { error: "Reason must be 500 characters or fewer." };
@@ -861,6 +974,8 @@
     listReportEdits: listReportEdits,
     overridesCsv: overridesCsv,
     planDaySync: planDaySync,
+    reportEmpIds: reportEmpIds,
+    signedCopyReceived: signedCopyReceived,
     preserveDailyOt: preserveDailyOt,
     preserveSignedReport: preserveSignedReport,
     reportCounts: reportCounts,
