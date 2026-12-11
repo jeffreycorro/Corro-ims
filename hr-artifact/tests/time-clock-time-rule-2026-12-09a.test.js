@@ -201,7 +201,7 @@ describe("2026-12-09a the screen", () => {
   });
 
   it("the build is 2026-12-09a", () => {
-    assert.match(html, /const BUILD = "2026-12-11b";/);
+    assert.match(html, /const BUILD = "2026-12-11d";/);
   });
 });
 
@@ -246,7 +246,7 @@ describe("2026-12-09a Daily Manpower: status, in and out stay readable", () => {
   it("gives the status, in and out boxes a floor and an empty-looking hint", () => {
     assert.match(html, /<select data-dms="'\+esc\(e\.id\)\+'" style="'\+sty\+';min-width:136px/);
     /* 2026-12-09f: the in/out boxes are drawn by dailyClockCell (a phone-clock time shows locked).
-       2026-12-11b: the cell can also say "edited after print". The floor widths stay. */
+       2026-12-11d: the cell can also say "edited after print". The floor widths stay. */
     assert.match(html, /dailyClockCell\(e\.id, r, "in", sty\)/);
     assert.match(html, /dailyClockCell\(e\.id, r, "out", sty\)/);
     const cell = html.slice(html.indexOf("function dailyClockCell("), html.indexOf("async function dailyClockEdit("));

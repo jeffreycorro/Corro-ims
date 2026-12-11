@@ -1,6 +1,6 @@
 "use strict";
 
-/* Daily Manpower locks at the first print (2026-12-11b).
+/* Daily Manpower locks at the first print (2026-12-11d).
  * The fixtures are synthetic. Nothing here is a real employee. */
 
 const { describe, it } = require("node:test");
@@ -64,7 +64,7 @@ function lockedDay() {
   return locked.doc;
 }
 
-describe("2026-12-11b print lock rules", () => {
+describe("2026-12-11d print lock rules", () => {
   it("the first print copies the rows and does not change them", () => {
     const src = day();
     const before = JSON.stringify(src);
@@ -195,7 +195,7 @@ describe("2026-12-11b print lock rules", () => {
   });
 });
 
-describe("2026-12-11b the database enforces the print lock", () => {
+describe("2026-12-11d the database enforces the print lock", () => {
   function withFetch(stored, session, run) {
     const prev = {
       url: process.env.SUPABASE_URL,
@@ -392,7 +392,7 @@ describe("2026-12-11b the database enforces the print lock", () => {
   });
 });
 
-describe("2026-12-11b the phone editor on a locked day", () => {
+describe("2026-12-11d the phone editor on a locked day", () => {
   function store(doc) {
     const days = { d20261211: doc };
     const links = {};
@@ -456,9 +456,9 @@ describe("2026-12-11b the phone editor on a locked day", () => {
   });
 });
 
-describe("2026-12-11b the Daily Manpower screen", () => {
-  it("is build 2026-12-11b and locks the Daily Manpower print", () => {
-    assert.match(html, /const BUILD = "2026-12-11b"/);
+describe("2026-12-11d the Daily Manpower screen", () => {
+  it("is build 2026-12-11d and locks the Daily Manpower print", () => {
+    assert.match(html, /const BUILD = "2026-12-11d"/);
     assert.match(shim, /\/hr-print-lock\.js/);
     const print = extractFunction(html, "printDaily");
     assert.match(print, /blockCompanyPrint\(\["cassie"\]\)/);

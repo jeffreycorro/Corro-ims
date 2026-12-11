@@ -1,5 +1,5 @@
 /*
- * hr-print-lock.js — Daily Manpower locks at the first print (2026-12-11b).
+ * hr-print-lock.js — Daily Manpower locks at the first print (2026-12-11d).
  *
  * Jeffrey, 11 Dec 2026: Cassie prints the day's attendance, and after that
  * first print the day is locked. She can still edit, but only with a reason,

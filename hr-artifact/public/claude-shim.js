@@ -1107,7 +1107,7 @@
     loadCompanion("/hr-qr.js", "data-hr-qr");
     /* Daily Manpower: times from the phone clock stay locked; changing one needs a reason (2026-12-09f) */
     loadCompanion("/hr-dm-lock.js", "data-hr-dm-lock");
-    /* Daily Manpower: the first print locks the day; later edits need a reason (2026-12-11b) */
+    /* Daily Manpower: the first print locks the day; later edits need a reason (2026-12-11d) */
     loadCompanion("/hr-print-lock.js", "data-hr-print-lock");
     /* Phone Time Clock: HR reviews punches from /clock before they reach Daily Manpower */
     loadCompanion("/hr-timeclock.js", "data-hr-timeclock");

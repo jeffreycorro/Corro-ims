@@ -2321,7 +2321,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-12-11b";
+const BUILD = "2026-12-11d";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -13028,7 +13028,7 @@ async function dailyApplyAssignments(){
   toast(w.done+" assignment(s) updated","ok"); render();
 }
 
-/* 2026-12-11b — the first print of a Daily Manpower day locks that attendance.
+/* 2026-12-11d — the first print of a Daily Manpower day locks that attendance.
    Later edits need a reason. The baseline rows never move. */
 function dmEditedStyle(rec,id,field){
   if(typeof hrPrintLock==="undefined"||!hrPrintLock||!hrPrintLock.cellDiff(rec,id,field)) return "";
