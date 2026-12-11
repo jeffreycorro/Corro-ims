@@ -100,10 +100,20 @@ function makeLink(body, who, now) {
   const token = newToken();
   const issuedAt = now.toISOString();
   const expiresAt = new Date(now.getTime() + LINK_MIN * 60 * 1000).toISOString();
+  const password = !who || who.method === "password" || who.sub === "gate";
   return {
     token,
     id: idForToken(token),
-    doc: { date, by: issuerName(who, body), issuedAt, expiresAt, vocab, roster },
+    doc: {
+      date,
+      by: issuerName(who, body),
+      byEmail: password ? "" : str(who && who.email).trim().slice(0, 120),
+      bySub: password ? "" : str(who && who.sub).trim().slice(0, 80),
+      issuedAt,
+      expiresAt,
+      vocab,
+      roster,
+    },
   };
 }
 
@@ -131,7 +141,10 @@ function rowView(rec, p) {
 
 function loadView(doc, rec) {
   const people = (doc.roster || []).map((p) => rowView(rec, p)).filter(Boolean);
-  return { date: doc.date, by: doc.by, expiresAt: doc.expiresAt, vocab: doc.vocab, people, editedOn: str(rec && rec.editedOn) };
+  const lock = rec && rec.printLock && rec.printLock.printed_at
+    ? { printed_at: str(rec.printLock.printed_at), printed_by: str(rec.printLock.printed_by) }
+    : null;
+  return { date: doc.date, by: doc.by, expiresAt: doc.expiresAt, vocab: doc.vocab, people, editedOn: str(rec && rec.editedOn), printLock: lock };
 }
 
 function dayCredit(v) {

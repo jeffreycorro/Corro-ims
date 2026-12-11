@@ -1370,15 +1370,16 @@ async function put(coll,id,obj,opts){
     hr201Checklist.applyEmployee(obj, DOCS, TODAY);
   /* A Daily Manpower patch is merged on the server. It must not replace the
      sheet this screen is showing, and it is not a full document to slim. */
-  if(coll==="daily" && obj && obj._dailyPatch){
+  if(coll==="daily" && obj && (obj._dailyPatch || obj._printLock)){
     if(!S.db) return {ok:false, offline:true};
     try{
       const snap=await S.db.doc(coll+"/"+id).set(obj);
       const data=snap && (typeof snap.data==="function" ? snap.data() : snap.data);
       return {ok:true, doc:data||null, conflicts:(snap && snap.conflicts)||[],
-        updated_at:(snap && (snap.updated_at||snap.updatedAt))||""};
+        updated_at:(snap && (snap.updated_at||snap.updatedAt))||"",
+        printLockCreated: !!(snap && snap.printLockCreated)};
     }catch(e){
-      return {ok:false};
+      return {ok:false, code:e&&e.code, error:e&&e.message};
     }
   }
   if(coll==="daily" && obj){
@@ -1887,6 +1888,10 @@ function mergeIncomingDoc(coll, incoming, local){
        on this browser and blank on the shared copy. */
     if(local._dmDirty) next._dmDirty=true;
     if((local.log||[]).length>(next.log||[]).length) next.log=local.log;
+    /* The first-print baseline comes from the server. A snapshot from before
+       this lock existed must not wipe a lock this screen already has. */
+    if(incoming.printLock && incoming.printLock.printed_at) next.printLock=incoming.printLock;
+    else if(local.printLock && local.printLock.printed_at) next.printLock=local.printLock;
     /* A stale snapshot must not put resigned / separated names back on
        today's open sheet. Past dates keep every saved row. */
     if(dayIsOpen(next)){
@@ -2316,7 +2321,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-12-11c";
+const BUILD = "2026-12-11b";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -12571,7 +12576,9 @@ function viewDaily(){
     savedRec._dmShed=1;
     queueDailyShrink();
   }
-  if(savedRec){
+  /* A day locked at the first print keeps the roster that was printed.
+     Taking a name off is an edit, and that edit needs a reason. */
+  if(savedRec && !(typeof hrPrintLock!=="undefined" && hrPrintLock && hrPrintLock.isLocked(savedRec))){
     const beforeStrip=clone(savedRec);
     if(stripOpenDayLeavers(savedRec)) commitLeaverStrip(beforeStrip, clone(savedRec));
   }
@@ -12614,6 +12621,7 @@ function viewDaily(){
    + '</div>';
 
   if(saved) h+=dailyLockNote(d);
+  h+=printLockNoteHtml(rec);
   h+='<div class="strip">'
    + tile(t.present,"Present","","ok")
    + tile(lateHead.total,"Late","time in after 8:15 or 1:15",lateHead.total?"warn":"ok")
@@ -12742,6 +12750,8 @@ function viewDaily(){
          + '<td><b>'+esc(longDate(r.date))+'</b>'
          + ((r.log||[]).some(L=>!L.first && L.n)
             ? ' <span class="pill acc" title="'+esc("Last edited "+(r.editedOn||"")+" by "+(r.editedBy||""))+'">edited</span>' : "")
+         + (r.printLock && r.printLock.printed_at
+            ? ' <span class="pill warn" title="'+esc(r.printLock.printed_at)+'">locked after print</span>' : "")
          + '</td>'
          + '<td class="mono">'+t2.present+'</td>'
          + '<td class="mono" title="Time in after 8:15 or after 1:15">'+(late2?'<span class="pill warn">'+late2+'</span>':'0')+'</td>'
@@ -12822,19 +12832,24 @@ function viewDaily(){
        + '<td style="font-size:11.5px">'+esc(empPosition(e)||"—")+'</td>'
        /* 2026-12-09a: Jeffrey, "time in and out and present status is not clear here" —
           the wide OT and reason columns squeezed these to one letter; a floor keeps them readable */
-       + '<td><select data-dms="'+esc(e.id)+'" style="'+sty+';min-width:136px">'
-       + DAY_STATUS.map(x=>'<option'+(dayStatusOf(r)===x?" selected":"")+'>'+x+'</option>').join("")+'</select></td>'
-       + '<td>'+dailyClockCell(e.id, r, "in", sty)+'</td>'
-       + '<td>'+dailyClockCell(e.id, r, "out", sty)+'</td>'
+       + dmCellOpen(rec, e.id, "s")+'<select data-dms="'+esc(e.id)+'" style="'+sty+';min-width:136px'+dmEditedStyle(rec,e.id,"s")+'">'
+       + DAY_STATUS.map(x=>'<option'+(dayStatusOf(r)===x?" selected":"")+'>'+x+'</option>').join("")+'</select>'
+       + dmEdited(rec,e.id,"s")+'</td>'
+       + dmCellOpen(rec, e.id, "in")+dailyClockCell(e.id, r, "in", sty)+dmEdited(rec,e.id,"in")+'</td>'
+       + dmCellOpen(rec, e.id, "out")+dailyClockCell(e.id, r, "out", sty)+dmEdited(rec,e.id,"out")+'</td>'
        + '<td>'+otEntryBox(e.id, rec.date, dailySiteOf(rec,e), r.ot, sty, 'data-dmot="'+esc(e.id)+'"', r)
        + (typeof otClockFlagHtml==="function"?otClockFlagHtml(e.id, rec.date, r):"")+'</td>'
-       + '<td><input data-dmday="'+esc(e.id)+'" type="number" step="0.5" min="0" max="1" value="'+esc(r.day!=null?r.day:"")+'" placeholder="'+dayCredit(r)+'" style="'+sty+';text-align:right"></td>'
-       + '<td'+(covered && holEligible(rec.date,r,e.id)?' style="background:var(--warn-soft)"':'')+'>'
+       + dmCellOpen(rec, e.id, "day")+'<input data-dmday="'+esc(e.id)+'" type="number" step="0.5" min="0" max="1" value="'+esc(r.day!=null?r.day:"")+'" placeholder="'+dayCredit(r)+'" style="'+sty+';text-align:right'+dmEditedStyle(rec,e.id,"day")+'">'
+       + dmEdited(rec,e.id,"day")+'</td>'
+       + (function(){
+           const holStyle=covered && holEligible(rec.date,r,e.id)?'background:var(--warn-soft)':'';
+           return dmCellOpen(rec, e.id, "hol", holStyle);
+         })()
        + ((covered && (holEligible(rec.date,r,e.id) || holCode(r)))
           ? holSelect("data-dmhol", e.id, holCode(r))
           : '<span class="lbl" title="'+(covered?"Not a holiday or Sunday worked":"This holiday does not cover this person — a normal day")+'">—</span>')
-       + '</td>'
-       + '<td><div style="display:flex;gap:4px;align-items:center">'
+       + dmEdited(rec,e.id,"hol")+'</td>'
+       + dmCellOpen(rec, e.id, "r")+'<div style="display:flex;gap:4px;align-items:center">'
        +   '<select data-dmrk="'+esc(e.id)+'" style="'+sty+';max-width:158px"'+(statusNeedsReason(r.s)?'':' disabled')+'>'
        +     reasonOptions(r.s, r.rk || (statusNeedsReason(r.s) ? matchReasonKey(r.s, r.r) : ""))+'</select>'
        +   '<input data-dmr="'+esc(e.id)+'" value="'+esc(r.r||"")+'" placeholder="'+esc(DAY_REASON[r.s]||"")+'" style="'+sty+'">'
@@ -12842,17 +12857,21 @@ function viewDaily(){
        +     '<option value="0"'+(Number(r.ex)===1?'':' selected')+'>not excused</option>'
        +     '<option value="1"'+(Number(r.ex)===1?' selected':'')+'>excused</option></select>'
        +   '<span data-dmex="'+esc(e.id)+'">'+reasonPill(r)+'</span>'
-       + '</div></td>'
-       + '<td><select data-dmsite="'+esc(e.id)+'" style="'+sty+'">'
+       + '</div>'+dmEdited(rec,e.id,"r")+'</td>'
+       + dmCellOpen(rec, e.id, "site")+'<select data-dmsite="'+esc(e.id)+'" style="'+sty+dmEditedStyle(rec,e.id,"site")+'">'
        + (typeof dailyProjectSelectHtml==="function"
           ? dailyProjectSelectHtml(dailySiteOf(rec,e))
           : dailySites().map(x=>'<option'+(dailySiteOf(rec,e)===x?" selected":"")+'>'+esc(x)+'</option>').join("")
             + '<option value="__new">+ new area…</option>')
-       + '</select></td>'
+       + '</select>'+dmEdited(rec,e.id,"site")
+       + (typeof hrPrintLock!=="undefined" && hrPrintLock && hrPrintLock.rowAdded(rec, e.id)
+          ? '<div class="lbl" style="color:#8a5a00;font-size:10px;letter-spacing:0;text-transform:none">added after print</div>' : "")
+       + '</td>'
        + '<td><button class="btn sm danger" data-dmdrop="'+esc(e.id)+'" title="Take off this report">×</button></td></tr>';
     });
     h+='</tbody></table></div></div>';
   });
+  h+=printLockLogCard(rec);
   h+=dailyLogCard(rec);
   return h;
 }
@@ -13009,6 +13028,140 @@ async function dailyApplyAssignments(){
   toast(w.done+" assignment(s) updated","ok"); render();
 }
 
+/* 2026-12-11b — the first print of a Daily Manpower day locks that attendance.
+   Later edits need a reason. The baseline rows never move. */
+function dmEditedStyle(rec,id,field){
+  if(typeof hrPrintLock==="undefined"||!hrPrintLock||!hrPrintLock.cellDiff(rec,id,field)) return "";
+  return ";background:#fff4d6;box-shadow:inset 0 0 0 1px #c48a1a";
+}
+function dmEdited(rec,id,field){
+  if(typeof hrPrintLock==="undefined"||!hrPrintLock||!hrPrintLock.cellDiff(rec,id,field)) return "";
+  return '<div class="lbl" data-dmedited="1" style="color:#8a5a00;font-size:10px;letter-spacing:0;text-transform:none">edited after print</div>';
+}
+function dmCellOpen(rec,id,field,extraStyle){
+  const d=typeof hrPrintLock!=="undefined"&&hrPrintLock?hrPrintLock.cellDiff(rec,id,field):null;
+  let style=extraStyle||"";
+  let title="";
+  if(d){
+    style=(style?style+";":"")+"background:#fff4d6";
+    const was=d.base===""?"blank":d.base;
+    title=' title="'+esc("Edited after the first print. At first print: "+was)+'"';
+  }
+  return '<td'+(style?' style="'+style+'"':"")+title+'>';
+}
+function printLockSelfName(){
+  const a=typeof hrActor==="function"?hrActor():null;
+  if(a && a.method!=="password" && String(a.sub||"")!=="gate"){
+    const n=String(a.name||a.fullName||"").trim();
+    if(n) return n;
+  }
+  return typeof whoEdits==="function"?whoEdits():"";
+}
+function printLockNoteHtml(rec){
+  if(typeof hrPrintLock==="undefined"||!hrPrintLock||!hrPrintLock.isLocked(rec)) return "";
+  const lock=rec.printLock||{};
+  const when=esc(lock.printed_at||"");
+  const who=esc(lock.printed_by||"");
+  return '<div class="note" id="dm-printlock" style="margin:0 0 12px;border-left-color:#c48a1a">'
+    + '🔒 <b>Locked after first print</b> — '+when+(who?' by '+who:'')+'. '
+    + 'The printed rows stay as they were. A change needs a reason, and it is kept so it can be checked. '
+    + '<button class="btn sm" type="button" id="dm-printlog-jump">Edits after the first print</button></div>';
+}
+function printLockLogCard(rec){
+  if(typeof hrPrintLock==="undefined"||!hrPrintLock||!hrPrintLock.isLocked(rec)) return "";
+  const actor=typeof hrActor==="function"?hrActor():null;
+  const admin=hrPrintLock.isAdmin(actor);
+  const self=printLockSelfName();
+  const all=(rec.printLock&&rec.printLock.edits)||[];
+  const rows=all.filter(e=>hrPrintLock.viewerCanSee(e, actor, self));
+  const fieldName=f=>(typeof DAILY_FIELD==="object"&&DAILY_FIELD&&DAILY_FIELD[f])||(f==="row"?"row":f);
+  const show=v=>v==null||v===""?"blank":String(v);
+  let h='<div class="card" id="dm-printlog" style="margin-top:14px"><div class="card-h"><h3>Edits after the first print</h3>'
+    + '<div class="sp"><span class="lbl">'+(admin?"Every change, for admin":"Your changes")+'</span></div></div>';
+  if(!rows.length){
+    h+='<div class="card-b"><div class="empty">'
+      + (admin?"Nothing has been changed since the first print."
+        : "You have no edits after the first print. An admin can see every change.")
+      + '</div></div></div>';
+    return h;
+  }
+  h+='<div class="tw" style="max-height:40vh;overflow:auto"><table><thead><tr>'
+    + '<th style="width:168px">When</th><th style="width:130px">Who</th><th>Employee</th>'
+    + '<th style="width:110px">Field</th><th>At first print</th><th>Before this edit</th><th>Now</th><th>Reason</th>'
+    + '</tr></thead><tbody>';
+  rows.forEach(e=>{
+    const emp=S.employees&&S.employees[e.id];
+    const name=emp&&typeof flipName==="function"?flipName(emp.name):(e.id||"");
+    h+='<tr><td class="mono" style="font-size:11.5px">'+esc(e.at||"")+'</td>'
+      + '<td>'+esc(e.by||"")+'</td>'
+      + '<td>'+esc(name)+'</td>'
+      + '<td>'+esc(fieldName(e.f))+'</td>'
+      + '<td>'+esc(show(e.base))+'</td>'
+      + '<td>'+esc(show(e.prev))+'</td>'
+      + '<td>'+esc(show(e.to))+'</td>'
+      + '<td>'+esc(e.why||"")+'</td></tr>';
+  });
+  h+='</tbody></table></div></div>';
+  return h;
+}
+function printLockReprintHtml(rec){
+  if(typeof hrPrintLock==="undefined"||!hrPrintLock) return "";
+  const s=hrPrintLock.reprintSummary(rec);
+  if(!s) return "";
+  const fieldName=f=>(typeof DAILY_FIELD==="object"&&DAILY_FIELD&&DAILY_FIELD[f])||(f==="row"?"row":f);
+  const whoOf=id=>{
+    const emp=S.employees&&S.employees[id];
+    return emp&&typeof flipName==="function"?flipName(emp.name):(id||"");
+  };
+  const show=v=>v==null||v===""?"blank":String(v);
+  let t='<div style="text-align:center;font-size:11px;font-weight:700;color:#8a5a00;padding:0 0 6px">'
+    + 'Locked after first print '+esc(s.printed_at||"")+' by '+esc(s.printed_by||"")+'. ';
+  if(!s.edits.length && !s.net.length) return t+'No edits since that print.</div>';
+  t+='Edited after first print'
+    + (s.net.length?" — "+s.net.length+" figure"+(s.net.length===1?"":"s")+" differ"+(s.net.length===1?"s":"")+" from that print.":".")
+    + '</div>';
+  const lines=(s.edits||[]).slice(0,12).map(e=>esc(whoOf(e.id)+" — "+fieldName(e.f)
+    + " at print "+show(e.base)+", before "+show(e.prev)+", now "+show(e.to)
+    + " — "+(e.why||"")));
+  if(lines.length){
+    t+='<div style="font-size:10.5px;color:#333;padding:0 0 8px">'+lines.join("<br>")
+      + (s.edits.length>12?'<br>and '+(s.edits.length-12)+' more':"")+'</div>';
+  }
+  return t;
+}
+async function lockDailyPrint(rec){
+  if(!rec||!rec.id) return {ok:false};
+  const had=typeof hrPrintLock!=="undefined"&&hrPrintLock&&hrPrintLock.isLocked(dailyGet(rec.date)||rec);
+  if(had) return {ok:true, created:false};
+  if(!S.db){
+    toast("This print did not lock the day — the shared store is not connected.","err");
+    return {ok:false};
+  }
+  let saved;
+  try{
+    saved=await put("daily", rec.id, {_printLock:1, id:rec.id, date:rec.date, by:whoEdits()});
+  }catch(e){
+    toast((e&&e.message)||"The print did not lock this day.","err");
+    return {ok:false};
+  }
+  if(!saved||saved.ok===false){
+    toast((saved&&saved.error)||"The print did not lock this day.","err");
+    return {ok:false};
+  }
+  const doc=saved.doc;
+  if(doc&&typeof doc==="object"){
+    doc.id=doc.id||rec.id;
+    if(!doc.date) doc.date=rec.date;
+    S.daily[rec.id]=doc;
+    lsSaveSoon();
+  }
+  const created=!!saved.printLockCreated||(typeof hrPrintLock!=="undefined"&&hrPrintLock&&hrPrintLock.isLocked(doc)&&!had);
+  if(created){
+    toast("Locked after first print. Later edits need a reason.","ok");
+    setTimeout(()=>{ if(S.ui&&S.ui.view==="daily") render(); }, 500);
+  }
+  return {ok:true, created:created};
+}
 function printDaily(rec){
   if(blockCompanyPrint(["cassie"])) return;
   const lateHead=typeof dailyLateHeadcount==="function" ? dailyLateHeadcount(rec) : {total:0, sites:[]};
@@ -13053,6 +13206,7 @@ function printDaily(rec){
    + '<div style="text-align:center;font-weight:700;font-size:12px;padding-bottom:8px">'
    + esc(shortDate(rec.date))+' · OT total hrs '+esc(otTotal)
    + ' · Late '+esc(String(lateHead.total))+'</div>'
+   + printLockReprintHtml(rec)
    + '<table class="pf-t" style="table-layout:auto"><tr>'
    + '<td style="width:34px;font-weight:700;text-align:center;background:var(--surface3)">&nbsp;</td>'
    + ['ID NO.','LAST NAME','FIRST NAME','POSITION','STATUS','OT HRS','REASON']
@@ -13067,8 +13221,8 @@ function printDaily(rec){
     foot:'<button class="btn" id="dp-html"><svg><use href="#i-dl"/></svg> Save as PDF</button>'
       + (S.mcpReady?'<button class="btn" id="dp-drive">File it in Drive</button>':"")
       + '<button class="btn pri" id="dp-print">Print / Save as PDF</button>'});
-  $("#dp-print").onclick=()=>printDoc(typeof no!=="undefined"?no:"FORM", typeof body!=="undefined"?body:null);
-  $("#dp-html").onclick=()=>savePDF("Daily Manpower Report", body);
+  $("#dp-print").onclick=async()=>{ await lockDailyPrint(rec); printDoc(typeof no!=="undefined"?no:"FORM", typeof body!=="undefined"?body:null); };
+  $("#dp-html").onclick=async()=>{ await lockDailyPrint(rec); savePDF("Daily Manpower Report", body); };
   const dv=$("#dp-drive"); if(dv) dv.onclick=()=>fileDailyToDrive(rec, body);
 }
 function shortDate(d){
@@ -23410,6 +23564,48 @@ function askText(title, fields, opts){
     const first=root.querySelector("#at-0"); if(first) first.focus();
   });
 }
+/* After the first print, an empty or short reason does not close this dialog
+   and does not save. Cancel leaves the day as it was. */
+function askPrintReason(rec){
+  const when=rec&&rec.printLock&&rec.printLock.printed_at?String(rec.printLock.printed_at):"";
+  const who=rec&&rec.printLock&&rec.printLock.printed_by?String(rec.printLock.printed_by):"";
+  return new Promise(resolve=>{
+    let root=document.getElementById("confirm-root");
+    if(!root){ root=document.createElement("div"); root.id="confirm-root"; document.body.appendChild(root); }
+    root.innerHTML='<div class="ov" style="z-index:200"><div class="modal" style="width:min(560px,100%)">'
+      + '<div class="modal-h"><h3>Why is this changing after the first print?</h3></div>'
+      + '<div class="modal-b"><div class="stack">'
+      + '<div class="note">Locked after first print'
+      + (when?' — '+esc(when):"")+(who?' by '+esc(who):"")
+      + '. The reason is kept with your name so the change can be checked.</div>'
+      + '<div class="f"><label>Reason</label>'
+      + '<textarea id="pr-why" rows="3" placeholder="e.g. site report arrived after the sheet was printed"></textarea>'
+      + '<span class="hint">At least 8 characters.</span></div>'
+      + '<div id="pr-err" class="lbl" style="color:var(--crit);text-transform:none;letter-spacing:0"></div>'
+      + '</div></div>'
+      + '<div class="modal-f"><button class="btn" id="pr-no" type="button">Cancel</button>'
+      + '<button class="btn pri" id="pr-yes" type="button">Save with this reason</button></div></div></div>';
+    const finish=v=>{ root.innerHTML=""; document.removeEventListener("keydown", key); resolve(v); };
+    const take=()=>{
+      const v=String((root.querySelector("#pr-why")||{}).value||"").trim();
+      if(typeof hrPrintLock==="undefined" || !hrPrintLock || !hrPrintLock.reasonOk(v)){
+        const err=root.querySelector("#pr-err");
+        if(err) err.textContent="Write a reason of at least 8 characters. It is kept with your name.";
+        const box=root.querySelector("#pr-why"); if(box) box.focus();
+        return;
+      }
+      finish(v);
+    };
+    const key=ev=>{
+      if(ev.key==="Escape") finish(null);
+      if(ev.key==="Enter" && (ev.ctrlKey || ev.metaKey)){ ev.preventDefault(); take(); }
+    };
+    document.addEventListener("keydown", key);
+    root.querySelector("#pr-no").onclick=()=>finish(null);
+    root.querySelector("#pr-yes").onclick=take;
+    const box=root.querySelector("#pr-why"); if(box) box.focus();
+  });
+}
 
 function openModal(o){
   const root=$("#modal-root");
@@ -26661,10 +26857,14 @@ async function dailyClockEdit(id, f){
       hint:"Required. It stays on this day's history with your name."}
   ], {yes:"Save the change", note:"This time came from the Phone Time Clock, so it is locked. Changing it needs a reason."});
   if(!r) return false;
+  if(typeof hrPrintLock!=="undefined" && hrPrintLock && hrPrintLock.isLocked(rec) && !hrPrintLock.reasonOk(r.why)){
+    toast("After the first print, the reason needs at least 8 characters.","err");
+    return false;
+  }
   const res=hrDmLock.applyEdit(row, f, r.t, r.why, whoEdits(), nowStamp());
   if(!res.ok){ toast(res.error,"err"); return false; }
   rec.rows[id]=res.row;
-  await dailySave(rec, label.toLowerCase()+" from the phone clock changed for "+who+": "+(res.from||"blank")+" → "+res.to+" — reason: "+String(r.why||"").trim());
+  await dailySave(rec, label.toLowerCase()+" from the phone clock changed for "+who+": "+(res.from||"blank")+" → "+res.to+" — reason: "+String(r.why||"").trim(), {reasonReady:true});
   toast(who+": "+label.toLowerCase()+" is now "+res.to+" (reason saved)","ok");
   render();
   return true;
@@ -26962,7 +27162,10 @@ async function saveDirtyDaily(why){
   noteDailySave("Saving…");
   for(let i=0;i<ids.length;i++){
     const pending=S.daily[ids[i]];
-    if(pending && pending._dmDirty) await dailySave(pending, why||"");
+    if(pending && pending._dmDirty){
+      const out=await dailySave(pending, why||"");
+      if(out && out._printLockBlocked){ noteDailySave("Not saved"); return false; }
+    }
   }
   noteDailySave("Saved");
   return true;
@@ -27011,7 +27214,10 @@ function enqueueDailySave(why){
       noteDailySave("Saving…");
       for(let i=0;i<ids.length;i++){
         const pending=S.daily[ids[i]];
-        if(pending && pending._dmDirty) await dailySave(pending, why||"");
+        if(pending && pending._dmDirty){
+        const out=await dailySave(pending, why||"");
+        if(out && out._printLockBlocked){ noteDailySave("Not saved"); return false; }
+      }
       }
       noteDailySave("Saved");
       return true;
@@ -27028,7 +27234,8 @@ function enqueueDailySave(why){
       return true;
     }
     noteDailySave("Saving…");
-    await dailySave(rec, why||"");
+    const out=await dailySave(rec, why||"");
+    if(out && out._printLockBlocked){ noteDailySave("Not saved"); return false; }
     noteDailySave("Saved");
     return true;
   }).catch(err=>{
@@ -27042,6 +27249,11 @@ function enqueueDailySave(why){
 }
 function queueDailyAutosave(){
   noteDailySave("Editing…");
+  const live=typeof dailyGet==="function" ? dailyGet(typeof dailySheetDate==="function" ? dailySheetDate() : "") : null;
+  if(live && typeof hrPrintLock!=="undefined" && hrPrintLock && hrPrintLock.isLocked(live)){
+    noteDailySave("Locked after first print — press Save and give a reason");
+    return;
+  }
   if(DM_AUTOSAVE_T) clearTimeout(DM_AUTOSAVE_T);
   DM_AUTOSAVE_T=setTimeout(()=>{ DM_AUTOSAVE_T=null; enqueueDailySave(""); }, 450);
 }
@@ -27063,7 +27275,7 @@ function queueDailyShrink(){
    changed, each with the value it started from, and the server merges those
    onto the sheet it has now. An empty diff is not a save, even if a redraw
    left the sheet marked dirty. */
-async function dailySave(rec, why){
+async function dailySave(rec, why, opts){
   if(!rec) return rec;
   FIRST_ADDED=null; LAST_SITE_IX=null; DAILY_SITES_CACHE=null;
   delete rec._dmDirty;
@@ -27077,6 +27289,26 @@ async function dailySave(rec, why){
   if(!edits.count && !why){
     if(stored && stored._dmDirty) delete stored._dmDirty;
     return stored || rec;
+  }
+  const lockOpts=opts||{};
+  if(typeof hrPrintLock!=="undefined" && hrPrintLock && hrPrintLock.isLocked(before||rec) && hrPrintLock.editsTouchRows(edits)){
+    if(!lockOpts.reasonReady){
+      const typed=typeof askPrintReason==="function" ? await askPrintReason(before||rec) : "";
+      if(!hrPrintLock.reasonOk(typed)){
+        noteDailySave("Not saved — a reason is required");
+        if(typeof toast==="function") toast("Not saved. After the first print, write a reason of at least 8 characters.","err");
+        const blocked=Object.assign({}, stored||rec);
+        blocked._printLockBlocked=true;
+        return blocked;
+      }
+      why=String(typed).trim();
+    }else if(!hrPrintLock.reasonOk(why)){
+      noteDailySave("Not saved — a reason is required");
+      if(typeof toast==="function") toast("Not saved. After the first print, the reason needs at least 8 characters.","err");
+      const blocked=Object.assign({}, stored||rec);
+      blocked._printLockBlocked=true;
+      return blocked;
+    }
   }
   const logEntry={ at:nowStamp(), by:whoEdits(), why:why||"", n:edits.ch.length,
                     ch:edits.ch.slice(0,40), first:!before };
@@ -27107,8 +27339,10 @@ async function dailySave(rec, why){
     const kept=S.daily[rec.id]||rec;
     kept._dmDirty=true;
     S.daily[rec.id]=kept;
-    const err=new Error("This day’s report did not reach shared storage. Your changes are still in the boxes — press Save again.");
-    err.code="daily_save_failed";
+    const err=new Error(saved && saved.code==="print_lock_reason"
+      ? (saved.error || "This day was locked when it was first printed. Write a reason of at least 8 characters.")
+      : "This day’s report did not reach shared storage. Your changes are still in the boxes — press Save again.");
+    err.code=(saved && saved.code) || "daily_save_failed";
     throw err;
   }
   const doc=(saved.doc && typeof saved.doc==="object" && saved.doc.rows) ? saved.doc : rec;
@@ -29293,6 +29527,7 @@ function wire(){
     const dmDay=S.ui.dailyDate||TODAY;
     dailyLockInputs(v, dmDay);
     const dph=$("#dm-phone",v); if(dph) dph.onclick=()=>dailyPhoneLink(dmDay);
+  const dpl=$("#dm-printlog-jump",v); if(dpl) dpl.onclick=()=>{ const el=document.getElementById("dm-printlog"); if(el&&el.scrollIntoView) el.scrollIntoView({behavior:"smooth",block:"start"}); };
     const dul=$("#dm-unlock",v); if(dul) dul.onclick=()=>dailyUnlock(dmDay);
     const drl=$("#dm-relock",v); if(drl) drl.onclick=()=>dailyRelock();
   }

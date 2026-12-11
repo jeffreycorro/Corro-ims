@@ -39,7 +39,7 @@ describe("serverless Chromium bundle", function () {
     const toml = fs.readFileSync(path.join(root, "netlify.toml"), "utf8");
     const fn = fs.readFileSync(path.join(root, "netlify/functions/hr-approve.js"), "utf8");
     const src = fs.readFileSync(path.join(root, "netlify/lib/print-pdf.js"), "utf8");
-    assert.match(html, /const BUILD = "2026-12-11c"/);
+    assert.match(html, /const BUILD = "2026-12-11b"/);
     assert.equal(pkg.dependencies["@sparticuz/chromium"], CHROMIUM_VERSION);
     assert.equal(CHROMIUM_VERSION, "158.0.0");
     const bin = serverChromiumBin();
