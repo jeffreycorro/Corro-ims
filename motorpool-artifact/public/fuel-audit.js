@@ -676,7 +676,9 @@ function normalizeChecklist(raw) {
     return { id: def.id, label: def.label, checked: !!got.checked, note: String(got.note || "") };
   });
   var complete = items.every(function (item) { return item.checked; });
-  return { known: true, label: complete ? "complete" : "incomplete", complete: complete, items: items, by: String(raw.by || ""), at: String(raw.at || "") };
+  var out = { known: true, label: complete ? "complete" : "incomplete", complete: complete, items: items, by: String(raw.by || ""), at: String(raw.at || "") };
+  if (raw.atTime) out.atTime = String(raw.atTime);
+  return out;
 }
 function checklistReady(raw, needsNote) {
   var norm = normalizeChecklist(raw);

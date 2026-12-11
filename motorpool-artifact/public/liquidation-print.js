@@ -428,23 +428,26 @@ function liquidationVarianceReport(spec) {
   };
 }
 
-function applyVarianceApproval(reserve, by, at, note, pctLabel) {
+function applyVarianceApproval(reserve, by, at, note, pctLabel, atTime) {
   if (!reserve) return false;
   const who = String(by || "").trim();
   if (!who) return false;
   reserve.varianceApprovedBy = who;
   reserve.varianceApprovedAt = at || "";
   reserve.varianceApprovedNote = String(note || "").trim();
-  reserve.audit = (reserve.audit || []).concat([
-    {
-      at: reserve.varianceApprovedAt,
-      by: who,
-      field: "variance-approval",
-      from: pctLabel || "",
-      to: "approved",
-      note: reserve.varianceApprovedNote,
-    },
-  ]);
+  const entry = {
+    at: reserve.varianceApprovedAt,
+    by: who,
+    field: "variance-approval",
+    from: pctLabel || "",
+    to: "approved",
+    note: reserve.varianceApprovedNote,
+  };
+  if (atTime) {
+    entry.atTime = String(atTime);
+    reserve.varianceApprovedAtTime = entry.atTime;
+  }
+  reserve.audit = (reserve.audit || []).concat([entry]);
   return true;
 }
 
@@ -453,6 +456,7 @@ function clearVarianceApproval(reserve) {
   reserve.varianceApprovedBy = "";
   reserve.varianceApprovedAt = "";
   reserve.varianceApprovedNote = "";
+  if (Object.prototype.hasOwnProperty.call(reserve, "varianceApprovedAtTime")) reserve.varianceApprovedAtTime = "";
 }
 
 var MotorpoolLiquidation = {

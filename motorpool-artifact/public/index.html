@@ -1,4 +1,4 @@
-<!doctype html><html><head><script src="/claude-shim.js"></script><link rel="manifest" href="/manifest.json"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/favicon.svg"><link rel="stylesheet" href="/pwa.css"><script src="/pwa.js"></script><script src="/ws-number.js"></script><script src="/vrf-report.js"></script><script src="/fuel-audit.js"></script><script src="/stock-fifo.js"></script><script src="/voucher-no.js"></script><script src="/vrf-save-guard.js"></script><script src="/vrf-request.js"></script><script src="/vrf-cancel.js"></script><script src="/vrf-liquidation.js"></script><script src="/requesters.js"></script><script src="/photo-batch.js"></script><script src="/approvers.js"></script><script src="/slip-number.js"></script><script src="/print-brand.js"></script><script src="/withdrawal-slip.js"></script><script src="/movement-slip.js"></script><script src="/site-vrf.js"></script><script src="/fuel-slip.js"></script><script src="/vrf-orf.js"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><title>Corcondev Motorpool</title>
+<!doctype html><html><head><script src="/claude-shim.js"></script><link rel="manifest" href="/manifest.json"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/favicon.svg"><link rel="stylesheet" href="/pwa.css"><script src="/pwa.js"></script><script src="/ws-number.js"></script><script src="/vrf-report.js"></script><script src="/fuel-audit.js"></script><script src="/stock-fifo.js"></script><script src="/voucher-no.js"></script><script src="/vrf-save-guard.js"></script><script src="/vrf-request.js"></script><script src="/manila-stamp.js"></script><script src="/vrf-cancel.js"></script><script src="/vrf-liquidation.js"></script><script src="/requesters.js"></script><script src="/photo-batch.js"></script><script src="/approvers.js"></script><script src="/slip-number.js"></script><script src="/print-brand.js"></script><script src="/withdrawal-slip.js"></script><script src="/movement-slip.js"></script><script src="/site-vrf.js"></script><script src="/fuel-slip.js"></script><script src="/vrf-orf.js"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><title>Corcondev Motorpool</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600&family=Archivo+Narrow:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
@@ -485,7 +485,7 @@ var CONTAINER_L = 20, REORDER_L = 200, CRITICAL_L = 80;
    This label is inside the page function. The shim reads window.BUILD when it
    sends a save. Without that copy every save goes out with an empty build and
    the server answers "Reload the page". */
-var BUILD = "2026-12-09 e";
+var BUILD = "2026-12-11 a";
 try { window.BUILD = BUILD; } catch (e) {}
 var DAY = 86400000, MO = 30.44;
 
@@ -691,6 +691,7 @@ function clearVarianceApproval(reserve){
   reserve.varianceApprovedBy="";
   reserve.varianceApprovedAt="";
   reserve.varianceApprovedNote="";
+  if(Object.prototype.hasOwnProperty.call(reserve,"varianceApprovedAtTime")) reserve.varianceApprovedAtTime="";
 }
 function applyReserveReopen(reserve, by, at, oldAmount, prevLiq, reason){
   if(!reserveNeedsReopen(reserve)) return false;
@@ -773,6 +774,38 @@ function iso(d){ d=d||new Date();
 function isoAt(d){
   d=d||new Date();
   return iso(d)+"T"+String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")+":"+String(d.getSeconds()).padStart(2,"0");
+}
+/* Full Asia/Manila stamp. Date fields such as iso() stay date-only. */
+function manilaNow(d){
+  try{
+    if(typeof ManilaStamp!=="undefined" && ManilaStamp && ManilaStamp.stamp) return ManilaStamp.stamp(d||new Date());
+  }catch(e){}
+  try{
+    var fmt=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Manila",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
+    var o={};
+    fmt.formatToParts(d||new Date()).forEach(function(x){ if(x.type!=="literal") o[x.type]=x.value; });
+    if(o.hour==="24") o.hour="00";
+    return o.year+"-"+o.month+"-"+o.day+"T"+o.hour+":"+o.minute+":"+o.second+"+08:00";
+  }catch(e2){}
+  return isoAt(d)+"+08:00";
+}
+function shownWhen(v){
+  var s=String(v==null?"":v).trim();
+  if(!s || /^invalid date$/i.test(s)) return "";
+  try{
+    if(typeof ManilaStamp!=="undefined" && ManilaStamp && ManilaStamp.formatWhen){
+      var out=ManilaStamp.formatWhen(s);
+      if(out && !/^invalid date$/i.test(out)) return out;
+    }
+  }catch(e){}
+  return s;
+}
+function auditWhen(n){
+  if(!n) return "";
+  var at=String(n.at||"");
+  if(/T\d{2}:\d{2}/.test(at)) return shownWhen(at);
+  if(n.atTime) return shownWhen(n.atTime);
+  return shownWhen(at);
 }
 function parseDate(s){
   if(!s) return null;
@@ -2671,7 +2704,7 @@ async function liquidateVrf(entry,edits,added,by,note,outcome,voucherRaw,proof){
   var ownerNo=entry.reserve||"";
   assertSingleVrfOwner(no, ownerNo||null);
   outcome=outcome||liquidationOutcome(entry.rows, edits, added);
-  var stamp={at:iso(),by:by||"",note:note||"",outcome:outcome};
+  var stamp={at:iso(),atTime:manilaNow(),by:by||"",note:note||"",outcome:outcome};
   var setVoucher=voucherRaw!==undefined;
   if(setVoucher) applyVoucherToStamp(stamp, voucherRaw);
   /* Liquidation proof (2026-11-02): the server refuses a bought close without it. */
@@ -2694,7 +2727,7 @@ async function liquidateVrf(entry,edits,added,by,note,outcome,voucherRaw,proof){
       var seeded=rowsConfinedToVrf(seedZeroLines(entry, stamp, outcome), no);
       if(outcome==="duplicate"){
         seeded.forEach(function(row){
-          row.audit=(row.audit||[]).concat([{at:stamp.at, by:stamp.by||"", field:"duplicate",
+          row.audit=(row.audit||[]).concat([{at:stamp.at, atTime:stamp.atTime, by:stamp.by||"", field:"duplicate",
             from:String(no), to:stamp.note||"Duplicate"}]);
         });
       }
@@ -2706,7 +2739,7 @@ async function liquidateVrf(entry,edits,added,by,note,outcome,voucherRaw,proof){
         delete next.src;
         next.vrf=no;
         if(outcome==="duplicate"){
-          next.audit=(hit.row.audit||[]).concat([{at:stamp.at, by:stamp.by||"", field:"duplicate",
+          next.audit=(hit.row.audit||[]).concat([{at:stamp.at, atTime:stamp.atTime, by:stamp.by||"", field:"duplicate",
             from:String(no), to:stamp.note||"Duplicate"}]);
         }
         (byDead[hit.mk]=byDead[hit.mk]||[]).push(next);
@@ -2741,8 +2774,9 @@ async function liquidateVrf(entry,edits,added,by,note,outcome,voucherRaw,proof){
         row.vrf=no;
         (byMk[mk]=byMk[mk]||[]).push(row);
       });
-      stampRecloseAudit(byMk, entry.rows, reserveForReclose(entry),
+      var recloseSeed=stampRecloseAudit(byMk, entry.rows, reserveForReclose(entry),
         liquidationNewTotal(entry, edits, added, outcome), by, stamp.at);
+      if(recloseSeed&&stamp.atTime) recloseSeed.atTime=stamp.atTime;
       var seedMonths=Object.keys(byMk);
       for(var si=0;si<seedMonths.length;si++){
         await appendLedger(seedMonths[si], byMk[seedMonths[si]]);
@@ -2763,8 +2797,9 @@ async function liquidateVrf(entry,edits,added,by,note,outcome,voucherRaw,proof){
         row.vrf=no;
         (byUp[mk]=byUp[mk]||[]).push(row);
       });
-      stampRecloseAudit(byUp, entry.rows, reserveForReclose(entry),
+      var recloseUp=stampRecloseAudit(byUp, entry.rows, reserveForReclose(entry),
         liquidationNewTotal(entry, edits, added, outcome), by, stamp.at);
+      if(recloseUp&&stamp.atTime) recloseUp.atTime=stamp.atTime;
       var upMonths=Object.keys(byUp);
       for(var ui=0;ui<upMonths.length;ui++){
         await replaceLedgerVrf(upMonths[ui], no, rowsConfinedToVrf(byUp[upMonths[ui]], no));
@@ -3200,12 +3235,14 @@ async function reopenLiquidatedVrf(entry, by, reason){
   assertSingleVrfOwner(no, entry.reserve||null);
   var hits=ledgerRowsForVrf(no);
   var at=iso();
+  var atTime=manilaNow();
   var oldAmount=entry.total;
   var prevLiq=entry.liq||(hits[0]&&hits[0].row&&hits[0].row.liq)||null;
   if(hits.length){
     var byMk={};
     hits.forEach(function(hit){
       var next=reopenClosedLedgerRow(hit.row, by, at, oldAmount, prevLiq, reason);
+      if(next.audit&&next.audit.length) next.audit[next.audit.length-1].atTime=atTime;
       next.vrf=no;
       (byMk[hit.mk]=byMk[hit.mk]||[]).push(next);
     });
@@ -3218,6 +3255,9 @@ async function reopenLiquidatedVrf(entry, by, reason){
   var reserveOpened=false;
   if(rsv&&reserveNeedsReopen(rsv)){
     applyReserveReopen(rsv, by, at, oldAmount, prevLiq, reason);
+    if(rsv.audit&&rsv.audit.length) rsv.audit[rsv.audit.length-1].atTime=atTime;
+    rsv.reopenedAt=atTime;
+    rsv.reopenedBy=by;
     if(!String(rsv.vrfNo||"").trim()) rsv.vrfNo=no;
     var owned=(rsv.vrfs||[]).map(function(x){ return String(x); });
     if(owned.indexOf(no)<0) rsv.vrfs=owned.concat([no]);
@@ -3264,6 +3304,7 @@ async function settleReserve(no, outcome, by, note, voucherOpt){
   if(!linked.length && stopping) allDead=true;
   var actual=linked.reduce(function(a,v){ return a+reserveShareOfVrf(r,v); },0);
   r.liquidatedAt=iso();
+  r.liquidatedAtTime=manilaNow();
   if(allDead){
     r.actual=0;
     r.status="Cancelled";
@@ -3271,10 +3312,11 @@ async function settleReserve(no, outcome, by, note, voucherOpt){
     if(outcome==="duplicate"||r.duplicateOf) r.cancelOutcome="duplicate";
     else r.cancelOutcome=(outcome==="not-bought"||(outcome!=="cancelled"&&everyNotBought))?"not-bought":"cancelled";
     r.cancelledAt=r.liquidatedAt;
+    r.cancelledAtTime=r.liquidatedAtTime;
     r.cancelledBy=by||r.cancelledBy||"";
     r.cancelNote=note||r.cancelNote||"";
     if(r.cancelOutcome==="duplicate"){
-      r.audit=(r.audit||[]).concat([{at:r.cancelledAt, by:by||"", field:"duplicate",
+      r.audit=(r.audit||[]).concat([{at:r.cancelledAt, atTime:r.cancelledAtTime, by:by||"", field:"duplicate",
         from:String(r.vrfNo||""), to:note||("Duplicate of VRF "+(r.duplicateOf||""))}]);
     }
     (r.draftLines||[]).forEach(function(l){
@@ -5084,7 +5126,7 @@ function paintLiquidationNotices(host, entry){
     var okb=el("div","banner info");
     okb.style.marginTop="var(--space-3)";
     var rsv=reserveForVrf(entry);
-    okb.textContent="Variance approved by "+((rsv&&rsv.varianceApprovedBy)||"")+" · "+((rsv&&rsv.varianceApprovedAt)||"");
+    okb.textContent="Variance approved by "+((rsv&&rsv.varianceApprovedBy)||"")+" · "+shownWhen((rsv&&(rsv.varianceApprovedAtTime||rsv.varianceApprovedAt))||"");
     host.appendChild(okb);
   }
 }
@@ -5189,7 +5231,7 @@ function appendVarianceApproval(host, reserve, canApprove){
   card.appendChild(hd);
   var bd=el("div","bd");
   if(v.varianceApproved){
-    bd.appendChild(el("div",null,"Approved by "+(reserve.varianceApprovedBy||"")+" · "+(reserve.varianceApprovedAt||"")+(reserve.varianceApprovedNote?" — "+reserve.varianceApprovedNote:"")));
+    bd.appendChild(el("div",null,"Approved by "+(reserve.varianceApprovedBy||"")+" · "+shownWhen(reserve.varianceApprovedAtTime||reserve.varianceApprovedAt)+(reserve.varianceApprovedNote?" — "+reserve.varianceApprovedNote:"")));
     card.appendChild(bd); host.appendChild(card); return;
   }
   var msg=el("div","banner crit");
@@ -5210,7 +5252,7 @@ function appendVarianceApproval(host, reserve, canApprove){
   go.addEventListener("click", async function(){
     var who=namedApprover(name.value);
     if(!who.ok){ toast(who.error); return; }
-    liqApi().applyVarianceApproval(reserve, who.name, isoAt(), note.value.trim(), liqApi().formatVariancePct(v.pct));
+    liqApi().applyVarianceApproval(reserve, who.name, isoAt(), note.value.trim(), liqApi().formatVariancePct(v.pct), manilaNow());
     try{ await saveReserves(reserve.no); }
     catch(err){ toast(err&&err.message||"Could not save the variance approval."); return; }
     toast("Variance approved by "+who.name+".");
@@ -5340,6 +5382,7 @@ async function logBypassFuelVrf(r, override){
   r.approvedBudget=r.approvedBudget!=null?r.approvedBudget:r.budget;
   r.approvedBy=(r.fuelOverride&&r.fuelOverride.by)||r.requestedBy||"";
   r.approvedAt=(r.fuelOverride&&r.fuelOverride.at)||iso();
+  r.approvedAtTime=manilaNow();
   r.decisionNote=bypassAttribution(r.fuelOverride,{unit:r.veh,litres:r.litres,by:r.requestedBy});
   if(!(r.draftLines||[]).length) r.draftLines=fuelReserveDraftLines(r);
   r.draftPurpose=r.draftPurpose||r.decisionNote;
@@ -8764,7 +8807,7 @@ function askEncoderChecklist(d, btn, opts, review){
   back.addEventListener("click",function(){ m.remove(); });
   var go=el("button","btn pri","Send for approval");
   go.addEventListener("click",function(){
-    var packed={by:(d.requestedBy||"").trim(), at:iso(), items:inputs.map(function(x){
+    var packed={by:(d.requestedBy||"").trim(), at:iso(), atTime:manilaNow(), items:inputs.map(function(x){
       return {id:x.id, checked:!!x.cb.checked, note:x.note.value.trim()};
     })};
     d.encoderChecklist=packed;
@@ -8780,9 +8823,12 @@ function askEncoderChecklist(d, btn, opts, review){
 async function voidRequestedReserve(r, by, reason){
   var api=fuelAudit();
   if(!api) throw new Error("Fuel audit is not loaded.");
+  var atTime=manilaNow();
   var plan=api.voidRecord(r, {by:by, reason:reason, at:iso()});
   if(!plan.ok) throw new Error(plan.message);
   Object.keys(plan.record).forEach(function(k){ r[k]=plan.record[k]; });
+  r.cancelledAtTime=atTime;
+  if(r.voidLog&&r.voidLog.length) r.voidLog[r.voidLog.length-1].atTime=atTime;
   await saveReserves(r.no);
   _vrfs=null;
   return r;
@@ -8851,7 +8897,8 @@ function renderEncoderChecklist(rec){
     box.innerHTML="<b>Encoder checklist</b><br>n/a";
     return box;
   }
-  box.innerHTML="<b>Encoder checklist</b> — "+esc(norm.label)+(norm.by?" · "+esc(norm.by):"")+(norm.at?" · "+esc(norm.at):"")+"<br>"+
+  var whenShown=shownWhen((raw&&(raw.atTime||raw.at))||norm.at);
+  box.innerHTML="<b>Encoder checklist</b> — "+esc(norm.label)+(norm.by?" · "+esc(norm.by):"")+(whenShown?" · "+esc(whenShown):"")+"<br>"+
     norm.items.map(function(item){
       return (item.checked?"☑":"☐")+" "+esc(item.label)+(item.note?" — "+esc(item.note):"");
     }).join("<br>");
@@ -12168,6 +12215,7 @@ function openReserve(no,asApprover){
     b.appendChild(prevFuel);
   }
   appendFuelUse90(b, shownFuelRollingNote(r), "reserve");
+  paintAuditTrail(b, r);
   var supChanges=(r.audit||[]).filter(function(n){ return n&&n.field==="supplier"; });
   if(supChanges.length){
     var supNote=el("div","banner info");
@@ -12488,7 +12536,7 @@ function openReserve(no,asApprover){
     lqb.addEventListener("click",async function(){
       var actual=la.total;
       var rr=reserveVariance(Object.assign({},r,{actual:actual}));
-      r.actual=actual; r.liquidatedAt=iso();
+      r.actual=actual; r.liquidatedAt=iso(); r.liquidatedAtTime=manilaNow();
       r.status = rr.over ? "Flagged" : "Closed";
       await saveReserves(r.no);
       toast(rr.over
@@ -12581,7 +12629,7 @@ function openReserve(no,asApprover){
       syncVar();
       acc.addEventListener("click",async function(){
         if(!dw.value.trim()){ toast("The decision has to carry a name."); return; }
-        r.status="Closed"; r.varianceBy=dw.value.trim(); r.varianceAt=iso();
+        r.status="Closed"; r.varianceBy=dw.value.trim(); r.varianceAt=iso(); r.varianceAtTime=manilaNow();
         r.varianceNote=dn.value.trim()||"Notice seen and closed";
         await saveReserves(r.no); toast("Notice on RSV-"+r.no+" closed.");
         m.remove(); render();
@@ -12664,7 +12712,7 @@ function openReserve(no,asApprover){
       var amt=parseFloat(ab2.value);
       if(!(amt>0)){ toast("Put an approved budget on it."); return; }
       var backup={status:r.status, approvedBudget:r.approvedBudget, approvedBy:r.approvedBy,
-        approvedAt:r.approvedAt, decisionNote:r.decisionNote, vrfs:(r.vrfs||[]).slice(), vrfNo:r.vrfNo};
+        approvedAt:r.approvedAt, approvedAtTime:r.approvedAtTime, decisionNote:r.decisionNote, vrfs:(r.vrfs||[]).slice(), vrfNo:r.vrfNo};
       okb.disabled=true; nob.disabled=true; okb.textContent="Approving…";
       S._approvingRsv=String(r.no);
       r._approving=true;
@@ -12675,11 +12723,11 @@ function openReserve(no,asApprover){
       var madeVrf=null;
       try{
         r.status="Approved"; r.approvedBudget=amt; r.approvedBy=approver.name;
-        r.approvedAt=isoAt(); r.decisionNote=approveBoxDecisionNote(r.decisionNote, an.value);
+        r.approvedAt=isoAt(); r.approvedAtTime=manilaNow(); r.decisionNote=approveBoxDecisionNote(r.decisionNote, an.value);
         madeVrf=await postAndSaveReserve(r);
       }catch(err){
         r.status=backup.status; r.approvedBudget=backup.approvedBudget; r.approvedBy=backup.approvedBy;
-        r.approvedAt=backup.approvedAt; r.decisionNote=backup.decisionNote; r.vrfs=backup.vrfs; r.vrfNo=backup.vrfNo;
+        r.approvedAt=backup.approvedAt; r.approvedAtTime=backup.approvedAtTime; r.decisionNote=backup.decisionNote; r.vrfs=backup.vrfs; r.vrfNo=backup.vrfNo;
         r._approving=false;
         okb.textContent="Approve";
         if(tag) tag.textContent="Review";
@@ -12712,7 +12760,7 @@ function openReserve(no,asApprover){
     });
     nob.addEventListener("click",async function(){
       if(!aw.value.trim()||!an.value.trim()){ toast("A rejection needs a reason and a name."); return; }
-      r.status="Rejected"; r.approvedBy=aw.value.trim(); r.approvedAt=iso();
+      r.status="Rejected"; r.approvedBy=aw.value.trim(); r.approvedAt=iso(); r.approvedAtTime=manilaNow();
       r.decisionNote=an.value.trim();
       await saveReserves(r.no); toast("RSV-"+r.no+" rejected.");
       if(r.site && window.SiteVrf) SiteVrf.settle(r.site,"Rejected","");
@@ -15066,6 +15114,7 @@ function buildVrfDoc(entry,photos,opts){
     });
     d.appendChild(ah);
   }
+  paintAuditTrail(d, entry);
 
   var t=el("table"), th=el("thead"), hr=el("tr");
   [["No.",""],["Part category",""],["Description / item",""],["Supplier",""],
@@ -16551,7 +16600,7 @@ async function requestVrfCancel(entry, lines, by, reason, extra){
     atts.push({id:photoKey(owner,idx), owner:owner, idx:idx, kind:med.kind, name:(files[fi]&&files[fi].name)||""});
   }
   var req=VrfCancel.newCancelRequest({vrf:entry.vrf, reserveNo:rsv.no, rows:entry.rows||[],
-    lines:lines, by:by, reason:reason, at:iso()+"T"+new Date().toTimeString().slice(0,8),
+    lines:lines, by:by, reason:reason, at:iso()+"T"+new Date().toTimeString().slice(0,8), atTime:manilaNow(),
     prevStatus:entry.status||rsv.status||"", unit:entry.veh||entry.unit||rsv.veh||"",
     attachments:atts, warnings:extra.warnings||[]});
   replaceReserveLocal(VrfCancel.addCancelRequest(rsv, req));
@@ -16588,10 +16637,11 @@ async function decideCancelRequest(req, decision, by, note){
   if(!rsv) throw new Error("Reserve for VRF "+req.vrf+" not found. Reload the page.");
   if(!S.office) throw new Error("Unlock Office (the approver passcode) to decide cancellation requests.");
   var at=iso()+"T"+new Date().toTimeString().slice(0,8);
+  var atTime=manilaNow();
   if(decision!=="Approved"){
     /* Reject: only the request changes. The VRF and its lines were never
        touched by the request, so they are back at their exact previous status. */
-    rsv=VrfCancel.decideRequest(rsv, req.id, "Rejected", by, at, note||"");
+    rsv=VrfCancel.decideRequest(rsv, req.id, "Rejected", by, at, note||"", atTime);
     replaceReserveLocal(rsv);
     await saveReserves(rsv.no);
     _vrfs=null;
@@ -16601,7 +16651,7 @@ async function decideCancelRequest(req, decision, by, note){
   if(!entry) throw new Error("VRF "+req.vrf+" not found. Reload the page.");
   /* 1) Save the approval first: the server and DB refuse a Cancelled line or
         reserve unless the stored reserve already holds an Approved request. */
-  rsv=VrfCancel.decideRequest(rsv, req.id, "Approved", by, at, note||"");
+  rsv=VrfCancel.decideRequest(rsv, req.id, "Approved", by, at, note||"", atTime);
   replaceReserveLocal(rsv);
   await saveReserves(rsv.no);
   _vrfs=null;
@@ -16763,7 +16813,7 @@ function shownReserveSupplier(reserve){
 function supplierChangeText(n){
   if(!n) return "";
   var where=n.note?String(n.note)+" · ":"";
-  return where+(n.from||"—")+" → "+(n.to||"—")+" · "+(n.by||"—")+" · "+(n.at||"—");
+  return where+(n.from||"—")+" → "+(n.to||"—")+" · "+(n.by||"—")+" · "+((typeof auditWhen==="function"?auditWhen(n):((n&&n.at)||""))||"—");
 }
 function draftLineIndexForRow(reserve, row){
   var lines=(reserve&&reserve.draftLines)||[];
@@ -16968,7 +17018,7 @@ function openSupplierEdit(no, opts, after){
   back.addEventListener("click",function(){ m.remove(); });
   var go=el("button","btn pri","Save supplier");
   go.addEventListener("click",async function(){
-    var spec={by:byIn.value.trim(), at:iso()};
+    var spec={by:byIn.value.trim(), at:manilaNow()};
     if(shape.mode==="line") spec.lines=picks.map(function(p){ return {index:p.index, supplier:p.value}; });
     else spec.supplier=picks[0]?picks[0].value:"";
     go.disabled=true; go.textContent="Saving…";
@@ -17050,7 +17100,7 @@ function pendingAmountText(n){
   if(!n) return "";
   var where=n.note?String(n.note)+" · ":"";
   var label=n.field==="qty"?"qty":n.field==="price"?"price":n.field==="amount"?"amount":n.field==="liters"?"litres":(n.field||"");
-  return where+label+" "+(n.from||"—")+" → "+(n.to||"—")+" · "+(n.by||"—")+" · "+(n.at||"—");
+  return where+label+" "+(n.from||"—")+" → "+(n.to||"—")+" · "+(n.by||"—")+" · "+((typeof auditWhen==="function"?auditWhen(n):((n&&n.at)||""))||"—");
 }
 function lineAmountLabel(line, index){
   var item=String(line&&line.item||"").trim();
@@ -17546,7 +17596,7 @@ function openAmountEdit(no, opts, after){
   back.addEventListener("click",function(){ m.remove(); });
   var go=el("button","btn pri","Save amount");
   go.addEventListener("click",async function(){
-    var spec={by:byIn.value.trim(), at:iso()};
+    var spec={by:byIn.value.trim(), at:manilaNow()};
     if(shape.mode==="line"){
       spec.lines=slots.map(function(s){
         var one={index:s.index, qty:s.qty, price:s.price, amount:s.amount};
@@ -17617,7 +17667,7 @@ function lineItemChangeText(n){
   if(!n) return "";
   var where=n.note?String(n.note)+" · ":"";
   var label=n.field==="cat"?"part category":n.field==="item"?"item":n.field==="unit"?"unit":(n.field||"");
-  return where+label+" "+(n.from||"—")+" → "+(n.to||"—")+" · "+(n.by||"—")+" · "+(n.at||"—");
+  return where+label+" "+(n.from||"—")+" → "+(n.to||"—")+" · "+(n.by||"—")+" · "+((typeof auditWhen==="function"?auditWhen(n):((n&&n.at)||""))||"—");
 }
 function pushTextNote(notes, field, from, to, at, who, note){
   var a=String(from==null?"":from).trim();
@@ -18014,7 +18064,7 @@ function openLineItemEdit(no, opts, after){
   back.addEventListener("click",function(){ m.remove(); });
   var go=el("button","btn pri","Save item");
   go.addEventListener("click",async function(){
-    var spec={by:byIn.value.trim(), at:iso(), lines:slots.map(function(s){
+    var spec={by:byIn.value.trim(), at:manilaNow(), lines:slots.map(function(s){
       return {index:s.index, item:s.item, cat:s.cat, qty:s.qty, price:s.price, amount:s.amount};
     })};
     go.disabled=true; go.textContent="Saving…";
@@ -18044,7 +18094,48 @@ function auditLineText(n){
   if(n.field==="supplier") return supplierChangeText(n);
   if(amountAuditField(n.field)) return pendingAmountText(n);
   if(itemAuditField(n.field)) return lineItemChangeText(n);
-  return (n.at||"—")+" · "+(n.by||"—")+" · "+n.field+" · "+(n.from||"—")+" → "+(n.to||"—")+(n.note?" · "+n.note:"");
+  return ((typeof auditWhen==="function"?auditWhen(n):((n&&n.at)||""))||"—")+" · "+(n.by||"—")+" · "+n.field+" · "+(n.from||"—")+" → "+(n.to||"—")+(n.note?" · "+n.note:"");
+}
+function auditTrailSource(entry){
+  var rsv=null;
+  try{ rsv=reserveForVrf(entry); }catch(e){ rsv=null; }
+  if(!rsv && entry && !entry.rows && (entry.draftLines||entry.createdAt||entry.no!=null)) rsv=entry;
+  var rec=Object.assign({}, entry||{});
+  if(rsv){
+    ["date","createdAt","createdBy","submittedAt","submittedBy","requestedBy",
+      "encoderChecklist","approvedAt","approvedAtTime","approvedBy",
+      "liquidatedAt","liquidatedAtTime","liquidatedBy",
+      "varianceApprovedAt","varianceApprovedAtTime","varianceApprovedBy",
+      "varianceAt","varianceAtTime","varianceBy",
+      "reopenedAt","reopenedBy","cancelledAt","cancelledAtTime","cancelledBy"].forEach(function(k){
+      if(rsv[k]!=null && rsv[k]!=="") rec[k]=rsv[k];
+    });
+  }
+  var audits=[], seen={};
+  function add(n){
+    if(!n||!n.field) return;
+    var k=[n.at,n.atTime||"",n.by,n.field,n.from,n.to,n.note||""].join("|");
+    if(seen[k]) return;
+    seen[k]=1;
+    audits.push(n);
+  }
+  ((entry&&entry.rows)||[]).forEach(function(row){ (row&&row.audit||[]).forEach(add); });
+  ((entry&&entry.audit)||[]).forEach(add);
+  if(rsv) (rsv.audit||[]).forEach(add);
+  rec.audit=audits;
+  if(!rec.liq){
+    var rows=(entry&&entry.rows)||[];
+    var i;
+    for(i=0;i<rows.length;i++){
+      if(rows[i]&&rows[i].liq){ rec.liq=rows[i].liq; break; }
+    }
+  }
+  return rec;
+}
+function paintAuditTrail(parent, entry){
+  if(!parent||typeof ManilaStamp==="undefined"||!ManilaStamp||!ManilaStamp.trail||!ManilaStamp.render) return;
+  var box=ManilaStamp.render(parent, ManilaStamp.trail(auditTrailSource(entry)));
+  if(box) box.style.margin="8px 0";
 }
 function vrfAuditList(entry){
   var seen={}, out=[];
@@ -18130,7 +18221,7 @@ async function saveVrfHeader(entry, patch, by){
   if(!no) throw new Error("VRF number is required.");
   assertSingleVrfOwner(no, entry.reserve||null);
   var before=vrfHeaderSnapshot(entry);
-  var notes=headerAuditNotes(before, patch, by||signedInName(), iso());
+  var notes=headerAuditNotes(before, patch, by||signedInName(), manilaNow());
   if(!notes.length) return notes;
   var master=vehicle(patch.veh);
   var name=master?master.desc:"";
@@ -18540,6 +18631,7 @@ function openVrf(entry,tab){
     b.appendChild(prevFuel);
   }
   appendFuelUse90(b, shownFuelRollingNote(entry), "open");
+  paintAuditTrail(b, entry);
   var audits=vrfAuditList(entry);
   if(audits.length){
     var hist=el("div"); hist.style.marginTop="var(--space-3)";
@@ -20480,6 +20572,8 @@ async function sendForApproval(d,btn,opts){
        (MC-02) is not over a limit, and a blank litres box is not 1 L. */
     /* No number yet. The server assigns one only if this row is saved.
        The hold shape is VrfRequest.buildHold, shared with the key-gated API. */
+    var stamped=manilaNow();
+    var creator=(typeof signedInName==="function"?String(signedInName()||"").trim():"")||who;
     hold=Object.assign(VrfRequest.buildHold({
       date:d.date||iso(), veh:d.veh, work:d.work, project:d.project,
       purpose:d.purpose||"", odo:d.odo||"", lines:rows, summary:summary,
@@ -20487,6 +20581,7 @@ async function sendForApproval(d,btn,opts){
       kind:fuelSpendKind({work:d.work,lines:rows}),
       requestedBy:who, requestedByEmpNo:pickedReq.requestedByEmpNo,
       submissionId:d.submissionId,
+      createdAt:stamped, createdBy:creator, submittedAt:stamped,
       preparedSig:(function(){ var s=draftPreparedSig(d); return s.data||""; })(),
       preparedSigName:(function(){ var s=draftPreparedSig(d); return s.data?s.name:""; })()
     }), {status:"Requested", odoAtRequest:parseOdo(d.odo)});
@@ -20513,6 +20608,7 @@ async function sendForApproval(d,btn,opts){
     hold=saved;
     vno=String(saved.vrfNo||"");
     var auto=applyVrfAutoApproval(hold, total, iso());
+    if(auto) hold.approvedAtTime=manilaNow();
     var liveNo=String(vno);
     if(auto){
       /* Same end state as the office Approve button: lines posted on this
