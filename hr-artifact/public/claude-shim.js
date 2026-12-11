@@ -380,7 +380,10 @@
               data: data,
               merge: Boolean(options && options.merge),
             }).then(function (row) {
-              return makeDocSnap(row.id, row.data, true);
+              var snap = makeDocSnap(row.id, row.data, true);
+              if (row && row.conflicts) snap.conflicts = row.conflicts;
+              if (row && row.updated_at) snap.updated_at = row.updated_at;
+              return snap;
             });
           },
           update: function (data) {
