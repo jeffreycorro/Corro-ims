@@ -70,7 +70,7 @@ function person() {
 
 describe("2026-11-14a payslip restored, breakdown on the payroll row", () => {
   it("is build 2026-11-14a", () => {
-    assert.match(html, /const BUILD = "2026-12-11g"/);
+    assert.match(html, /const BUILD = "2026-12-11h"/);
   });
 
   it("keeps the payslip preview, print, and PDF free of the breakdown table", () => {
@@ -91,11 +91,12 @@ describe("2026-11-14a payslip restored, breakdown on the payroll row", () => {
       assert.doesNotMatch(src, />Item</);
       assert.doesNotMatch(src, />Marker</);
     });
-    assert.match(body, /PAYSLIP/);
-    assert.match(body, /GROSS PAY/);
-    assert.match(body, /TOTAL DEDUCTIONS/);
-    assert.match(body, /NET PAY/);
+    assert.match(body, /payslipCard/);
     assert.match(body, /pfISO\("payslip"\)/);
+    assert.match(sheetSrc, /PAYSLIP/);
+    assert.match(sheetSrc, /NET TOTAL/);
+    assert.match(sheetSrc, /data-payslips="4"/);
+    assert.doesNotMatch(body, /GROSS PAY/);
     assert.match(html, /@media print\{#pay-break-dialog,\.pay-break-live,\.pay-break-table/);
     const printed = P.printHTML({
       kind: "weekly",

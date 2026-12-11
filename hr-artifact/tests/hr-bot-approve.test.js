@@ -372,7 +372,7 @@ describe("payrun path under Node", function () {
       printBlocked: null,
       printHtml: null,
       renderPrintPdf: async function (html) {
-        assert.match(html, /APPROVED BY JEFFREY JAMES CORRO/);
+        assert.match(html, /APPROVED by Jeffrey James Corro/);
         return Buffer.from("%PDF-1.4 node-payrun");
       },
       store: {
@@ -439,8 +439,9 @@ describe("payrun path under Node", function () {
       approvedAt: "2026-11-28 09:15",
       approvedBy: "Jeffrey James M. Corro",
     }, "2026-11-28");
-    assert.match(printed, /APPROVED BY JEFFREY JAMES CORRO/);
-    assert.match(printed, /data-pay-methods="1"/);
+    assert.match(printed, /APPROVED by Jeffrey James Corro/);
+    assert.match(printed, /data-kpi="cash"/);
+    assert.match(printed, /data-kpi="bdo"/);
   });
 
   it("dry-runs a semi-monthly payrun with payment methods and does not write", async function () {
@@ -507,8 +508,9 @@ describe("payrun path under Node", function () {
       printHtml: null,
       store: store,
       renderPrintPdf: async function (html) {
-        assert.match(html, /data-pay-methods="1"/);
-        assert.match(html, /APPROVED BY JEFFREY JAMES CORRO/);
+        assert.match(html, /data-kpi="cash"/);
+        assert.match(html, /data-kpi="bdo"/);
+        assert.match(html, /APPROVED by Jeffrey James Corro/);
         return Buffer.from("%PDF-1.4 node-semi");
       },
     });
@@ -547,8 +549,9 @@ describe("payrun path under Node", function () {
       approvedAt: "2026-11-28 09:15",
       approvedBy: "Jeffrey James M. Corro",
     }, "2026-11-28");
-    assert.match(printed, /Semi-monthly Payroll Report/);
-    assert.match(printed, /data-pay-methods="1"/);
+    assert.match(printed, /Semi-monthly Payroll /);
+    assert.match(printed, /data-kpi="cash"/);
+    assert.match(printed, /data-kpi="bdo"/);
     assert.match(printed, /Cash/);
     assert.match(printed, /BDO \(ATM\)/);
   });
@@ -614,9 +617,9 @@ describe("payroll engine print", function () {
       lines: {},
     };
     const html = printHtmlFor(store, "weekly", { from: "2026-11-19", to: "2026-11-25" }, lines, run, "2026-11-28");
-    assert.match(html, /APPROVED BY JEFFREY JAMES CORRO/);
+    assert.match(html, /APPROVED by Jeffrey James Corro/);
     assert.match(html, /class="pay-approval-sig"/);
-    assert.match(html, /Weekly Payroll Report/);
+    assert.match(html, /Weekly Payroll /);
   });
 });
 
@@ -941,7 +944,7 @@ describe("build stamp", function () {
   it("is build 2026-12-02a", function () {
     const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
     const approver = fs.readFileSync(path.join(__dirname, "../public/hr-approver.js"), "utf8");
-    assert.match(html, /const BUILD = "2026-12-11g"/);
+    assert.match(html, /const BUILD = "2026-12-11h"/);
     assert.match(html, /hrBotApprove\.submitStep/);
     assert.match(html, /hrBotApprove\.approveStep/);
     assert.match(html, /hrBotApprove\.acknowledgeStep/);

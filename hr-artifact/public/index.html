@@ -2321,7 +2321,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-12-11g";
+const BUILD = "2026-12-11h";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -15596,11 +15596,24 @@ async function savePDF(no, body, preview){
           scale:2.5, backgroundColor:"#ffffff", useCORS:true, logging:false,
           windowWidth:PX, width:PX });
         shots.push(shot);
-        if(i) pdf.addPage("a4","landscape");
         const h=shot.height*w/shot.width;
-        const drawH=Math.min(h, maxH);
-        const drawW=h>maxH ? w*maxH/h : w;
-        pdf.addImage(shot.toDataURL("image/jpeg",0.94),"JPEG",M,M,drawW,drawH,undefined,"FAST");
+        if(h<=maxH+0.5){
+          if(i) pdf.addPage("a4","landscape");
+          pdf.addImage(shot.toDataURL("image/jpeg",0.94),"JPEG",M,M,w,h,undefined,"FAST");
+        }else{
+          const pxPerMm=shot.width/w;
+          const stripPx=Math.max(1, Math.floor(maxH*pxPerMm));
+          let y=0, part=0;
+          while(y<shot.height){
+            const hPx=Math.min(stripPx, shot.height-y);
+            const c2=document.createElement("canvas");
+            c2.width=shot.width; c2.height=hPx;
+            c2.getContext("2d").drawImage(shot,0,y,shot.width,hPx,0,0,shot.width,hPx);
+            if(i||part) pdf.addPage("a4","landscape");
+            pdf.addImage(c2.toDataURL("image/jpeg",0.94),"JPEG",M,M,w,hPx/pxPerMm,undefined,"FAST");
+            y+=hPx; part++;
+          }
+        }
       }
       const canvas=document.createElement("canvas");
       const gap=24;
@@ -26023,89 +26036,22 @@ function payPaper(kind, per, lines, T, groups){
 }
 
 /* ============ payslip ============ */
-/* One person's slip, on the letterhead. Every figure on it is lifted from the
-   run as it stands — nothing is recomputed here, so a slip can never say
-   something the payroll does not. Two fit on a sheet with a cut line between,
-   which is how they are handed out. */
+/* R74, four slips to an A4 page, no approval stamp. Figures are the run's
+   own numbers. Government shares of zero read Voluntary Contribution,
+   including when L.refusedContrib && /SSS contribution|PhilHealth|Pag-IBIG contribution|HMIC/. */
+function payslipRun(kind, per){
+  return {
+    kind: kind,
+    from: per && per.from,
+    to: per && per.to,
+    logo: typeof LOGO==="string" ? LOGO : "",
+    isoBadge: typeof ISO_BADGE==="string" ? ISO_BADGE : ""
+  };
+}
 function payslipBody(L, kind, per){
-  const st=S.settings;
-  const otx=Number(st.otPolicy)||1;
-  const one=n=>n===1?"":"s";
-  const earn=[
-    ["Basic pay",        num(L.days,1)+" day"+one(L.days)+" × "+num(L.daily,2), L.basic],
-    ["Overtime",         num(L.ot,1)+" hr"+one(L.ot)+" × "+num(L.hourly,2)+(otx!==1?" × "+otx:""), L.otPay],
-    ["Holiday / rest-day premium", [L.hol30?num(L.hol30,0)+" day"+one(L.hol30)+" × "+num(L.daily,2)+" × 30%":"",
-                                    L.hol100?num(L.hol100,0)+" day"+one(L.hol100)+" × "+num(L.daily,2)+" × 100%":""]
-                                   .filter(Boolean).join(" + "), L.holPay],
-    ["Allowance",        "", L.allowance],
-    ["Incentive",        "", L.incentive]
-  ].filter(r=>Math.abs(r[2])>0.005);
-  const ded=[
-    ["Late / undertime", "", L.late],
-    ["Cash advance",     "", L.ca],
-    ["Uniform / others", "", L.uniform],
-    ["SSS loan",         "", L.sssLoan],
-    ["Pag-IBIG loan",    "", L.hdmfLoan],
-    ["SSS contribution", "", L.sss],
-    ["PhilHealth",       "", L.phic],
-    [kind==="semi"?"HMIC":"Pag-IBIG contribution", "", L.hdmf]
-  ].filter(r=>Math.abs(r[2])>0.005 || (L.refusedContrib && /SSS contribution|PhilHealth|Pag-IBIG contribution|HMIC/.test(r[0])));
-
-  const cell=r=>'<td style="font-size:9.6px">'+esc(r[0])
-    + (r[1]?'<br><span style="color:#666;font-size:8.4px">'+esc(r[1])+'</span>':"")+'</td>'
-    + '<td style="text-align:right;font-family:var(--f-mono);font-size:9.8px">'+num(r[2],2)+'</td>';
-  const blank='<td>&nbsp;</td><td>&nbsp;</td>';
-
-  let h=pfHead()
-   + pfTitle("PAYSLIP", payKind(kind).n.replace(/ —.*/,"") + " — " + payLabel(per.from,per.to))
-   + '<table class="pf-t" style="margin:0">'
-   + '<tr><td class="pf-l">EMPLOYEE</td><td class="pf-v fill" style="font-weight:700">'+esc(flipName(L.name))+'</td>'
-   +     '<td class="pf-l">ID NO.</td><td class="pf-v fill">'+esc(L.empNo||"—")
-   +       (L.employeeId?' · '+esc(L.employeeId):"")+'</td></tr>'
-   + '<tr><td class="pf-l">POSITION</td><td class="pf-v fill">'+esc(L.position||"—")+'</td>'
-   +     '<td class="pf-l">AREA</td><td class="pf-v fill">'+esc(L.site||"—")+'</td></tr>'
-   + '<tr><td class="pf-l">PERIOD</td><td class="pf-v fill">'+esc(payLabel(per.from,per.to))+'</td>'
-   +     '<td class="pf-l">RELEASE DATE</td><td class="pf-v fill">'
-   +       (payRelease(kind,per) ? esc(longDate(payRelease(kind,per))) : "&nbsp;")+'</td></tr>'
-   + '</table>';
-
-  h+='<table class="pf-t" style="margin-top:0"><tr>'
-   + '<td class="pf-l" colspan="2" style="text-align:center;font-size:9.6px">EARNINGS</td>'
-   + '<td class="pf-l" colspan="2" style="text-align:center;font-size:9.6px">DEDUCTIONS</td></tr>';
-  const rows=Math.max(earn.length, ded.length, 1);
-  for(let i=0;i<rows;i++){
-    h+='<tr>'+(earn[i]?cell(earn[i]):blank)+(ded[i]?cell(ded[i]):blank)+'</tr>';
-  }
-  h+='<tr><td class="pf-l" style="font-size:9.6px">GROSS PAY</td>'
-   + '<td style="text-align:right;font-weight:700;font-family:var(--f-mono)">'+num(L.gross,2)+'</td>'
-   + '<td class="pf-l" style="font-size:9.6px">TOTAL DEDUCTIONS</td>'
-   + '<td style="text-align:right;font-weight:700;font-family:var(--f-mono)">'+num(L.ded,2)+'</td></tr>'
-   + '</table>';
-
-  h+=pfBand("NET PAY   " + peso(L.net));
-
-  /* An advance is the one figure a person will want to check, so say what is
-     left of it rather than only what was taken. */
-  h+='<div style="font-size:9px;color:#555;margin:2px 0 4px">Net pay is ROUNDUP of gross less total deductions, to the next peso. Release '
-   + esc(payRelease(kind, per) ? longDate(payRelease(kind, per)) : "date follows the cut-off")+'.</div>';
-  const bal=payslipCaNote(L);
-  if(bal) h+='<div style="font-size:9px;color:#555;margin:2px 0 4px">'+esc(bal)+'</div>';
-  if(L.src && L.src.length){
-    h+='<div style="font-size:8.5px;color:#555;margin:2px 0 4px">Sources: '
-     + L.src.slice(0,8).map(s=>esc(s.item)+(s.date?" "+esc(s.date):"")+(s.source_id?" "+esc(s.source_collection)+"/"+esc(s.source_id):"")).join(" · ")
-     + (L.src.length>8?" · …":"")+'</div>';
-  }
-  const pendOt=Number(L.otPending||L.otNoForm)||0;
-  if(pendOt>0 && typeof otPendingText==="function")
-    h+='<div style="font-size:9px;color:#555;margin:2px 0 4px">'+esc(otPendingText(pendOt))+' — not included in overtime pay until an approved OT request with a form covers those hours.</div>';
-
-  h+=pfSign([
-    {who:"Prepared by", name:st.payrollBy||st.hrHead||"", role:st.payrollBy?(st.payrollTitle||"Safety Officer"):(st.hrTitle||"HR Officer"),
-      src:st.payrollBy?leaveCaSig("evaluated"):leaveCaSig("dept")},
-    {who:"Received by", name:flipName(L.name), role:"Signature over printed name"}])
-   + pfFoot("Payslip — "+flipName(L.name), payLabel(per.from,per.to))
-   + pfISO("payslip");
-  return h;
+  const card=(typeof hrPaySheet!=="undefined" && hrPaySheet && typeof hrPaySheet.payslipCard==="function")
+    ? hrPaySheet.payslipCard(L, payslipRun(kind, per)) : "";
+  return card + pfISO("payslip");
 }
 /* What is left of every advance after this run's deduction. */
 function payslipCaNote(L){
@@ -26119,16 +26065,11 @@ function payslipCaNote(L){
   const after=Math.max(0, left - L.ca);
   return "Cash advance: " + peso(after) + " still to be recovered after this deduction.";
 }
-/* Two to a sheet, cut line between, page break after every pair. */
+/* Four slips on each A4 page. One person still gets a single card. */
 function payslipSheet(lines, kind, per){
-  let h="";
-  lines.forEach((L,i)=>{
-    if(i && i%2===0) h+='<div class="pf-pg"></div>';
-    else if(i) h+='<div style="border-top:1px dashed #999;margin:10px 0 8px;'
-      + 'font-size:8px;color:#999;letter-spacing:.08em">CUT HERE</div>';
-    h+=payslipBody(L, kind, per);
-  });
-  return h;
+  const sheet=(typeof hrPaySheet!=="undefined" && hrPaySheet && typeof hrPaySheet.payslipsSheetHTML==="function")
+    ? hrPaySheet.payslipsSheetHTML(lines, payslipRun(kind, per)) : "";
+  return sheet + pfISO("payslip");
 }
 
 /* ============ contributions ============ */

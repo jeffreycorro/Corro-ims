@@ -152,7 +152,7 @@ function loadPay() {
 
 describe("2026-09-28b payroll — monitoring week equals payroll", () => {
   it("is build 2026-10-05a and offers recompute", () => {
-    assert.match(html, /const BUILD = "2026-12-11g"/);
+    assert.match(html, /const BUILD = "2026-12-11h"/);
     assert.match(html, /id="pay-recompute"/);
     assert.match(html, /Recompute from attendance/);
     assert.match(extractFunction(html, "viewPayrollRun"), /data-payf/);
@@ -160,7 +160,7 @@ describe("2026-09-28b payroll — monitoring week equals payroll", () => {
     const payEditAt = html.indexOf("const payEdit=async");
     assert.ok(payEditAt > 0);
     assert.match(html.slice(payEditAt, payEditAt + 900), /statTouched=true/);
-    assert.match(extractFunction(html, "payslipBody"), /L\.refusedContrib && \/SSS contribution/);
+    assert.match(fs.readFileSync(path.join(__dirname, "../public/hr-payroll-sheet.js"), "utf8"), /L\.refusedContrib && \/SSS contribution/);
     assert.match(extractFunction(html, "attendanceSummaryCard"), /summaryDayOt/);
     assert.match(extractFunction(html, "attendanceSummaryCard"), /dailyRecordFor/);
   });

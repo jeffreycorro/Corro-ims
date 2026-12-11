@@ -81,7 +81,7 @@ describe("pdf-lib must not block the request", function () {
       isoBadge: iso,
       lines: lines,
     });
-    assert.ok((html.match(/class="pay-rpt-page"/g) || []).length > 1);
+    assert.equal((html.match(/class="pay-rpt-page"/g) || []).length, 1);
     assert.equal((html.match(/data:image\/png;base64,A/g) || []).length, 1);
     assert.equal((html.match(/data:image\/png;base64,B/g) || []).length, 1);
     assert.ok(html.length < 200 * 1024, "html is " + html.length);
