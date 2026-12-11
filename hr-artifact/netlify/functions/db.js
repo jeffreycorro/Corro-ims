@@ -21,6 +21,7 @@ const reminderNumbers = require("../../public/hr-reminder-numbers");
 const hrDisburse = require("../../public/hr-disburse");
 const { preserveDailyOt, preserveSignedReport } = require("../../public/hr-ot-sync");
 const dmLock = require("../../public/hr-dm-lock");
+const dailyMerge = require("../../public/hr-daily-merge");
 
 /* Who a reasoned phone-time edit is filed under (2026-12-09f). */
 function sessionName(session) {
@@ -283,6 +284,7 @@ exports.handler = async (event) => {
         return json(400, { error: "data is required" });
       }
       let payload = body.data;
+      let dailyConflicts = [];
       if (body.merge) {
         const existing = await getDoc(collection, id);
         payload = {
@@ -356,11 +358,25 @@ exports.handler = async (event) => {
       if (collection === "daily") {
         const existing = await getDoc(collection, id);
         const stored = existing && existing.data;
-        payload = preserveDailySignatures(stored, payload);
-        payload = preserveDailyOt(stored, payload);
-        /* 2026-12-09f: a time from the phone clock changes only with a reason. */
-        payload = dmLock.preserveDailyPhoneEdits(stored, payload);
-        payload = dmLock.preserveDailyClock(stored, payload, { by: sessionName(session) });
+        if (payload && payload._dailyPatch) {
+          /* Merge only the fields this save changed onto the sheet as it
+             stands now. A stale screen cannot put its other rows back. */
+          const merged = dailyMerge.mergeDailyPatch(stored, payload);
+          dailyConflicts = merged.conflicts || [];
+          payload = merged.doc;
+          payload = preserveDailySignatures(stored, payload);
+          payload = preserveDailyOt(stored, payload);
+          payload = dmLock.preserveDailyClock(stored, payload, { by: sessionName(session) });
+          payload = dailyMerge.finalizeDailyLog(stored, payload, merged.logEntry);
+          delete payload._dailyPatch;
+          delete payload._logEntry;
+        } else {
+          payload = preserveDailySignatures(stored, payload);
+          payload = preserveDailyOt(stored, payload);
+          /* 2026-12-09f: a time from the phone clock changes only with a reason. */
+          payload = dmLock.preserveDailyPhoneEdits(stored, payload);
+          payload = dmLock.preserveDailyClock(stored, payload, { by: sessionName(session) });
+        }
       }
       if (collection === "otreps") {
         const existing = await getDoc(collection, id);
@@ -387,7 +403,9 @@ exports.handler = async (event) => {
       const row = await setDoc(collection, id, payload, {
         merge: Boolean(body.merge),
       });
-      return json(200, { ...snapshotFromRow(id, row), collection, ...tz });
+      const saved = { ...snapshotFromRow(id, row), collection, ...tz };
+      if (dailyConflicts.length) saved.conflicts = dailyConflicts;
+      return json(200, saved);
     }
 
     if (op === "delete") {

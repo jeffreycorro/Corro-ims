@@ -81,7 +81,7 @@ function sheetContext() {
     },
   };
   ctx.dailyGet = (d) => ctx.S.daily["d" + String(d).replace(/-/g, "")] || null;
-  const src = ["dailyId", "dailyBlank", "parseOtHours", "dailySheetDate", "dailyCollect", "captureDailyForm"]
+  const src = ["dailyId", "dailyBlank", "parseOtHours", "dailySheetDate", "dailyTouchSlot", "markDailyTouch", "dailyCollect", "captureDailyForm"]
     .map((name) => extractFunction(html, name))
     .join("\n");
   vm.runInNewContext(src, ctx);
@@ -90,7 +90,7 @@ function sheetContext() {
 
 describe("OT stays on the day it was typed", () => {
   it("stamps the build and wires the sheet date ahead of the picker", () => {
-    assert.match(html, /const BUILD = "2026-12-10b"/);
+    assert.match(html, /const BUILD = "2026-12-11a"/);
     assert.match(html, /id="dm-sheet" data-dmdate="/);
     assert.match(extractFunction(html, "dailyCollect"), /const d=dailySheetDate\(\)/);
     const open = extractFunction(html, "openDailyDate");
@@ -107,15 +107,24 @@ describe("OT stays on the day it was typed", () => {
     assert.equal(rec.id, "d20260912");
     assert.equal(rec.rows.e1.ot, null);
     assert.equal(rec.rows.e1.s, "Present");
-    assert.equal(rec.rows.e1.in, "8:00 AM");
+    assert.equal(rec.rows.e1.in, undefined, "an untouched box is not a new time in");
     assert.equal(ctx.S.daily.d20260913.rows.e1.ot, null, "Sept 13 is not given Sept 12's OT");
     assert.equal(ctx.S.ui.dailyDate, "2026-09-13");
 
     ctx.captureDailyForm();
     assert.equal(ctx.S.daily.d20260912.rows.e1.ot, null);
-    assert.equal(ctx.S.daily.d20260912._dmDirty, true);
+    assert.equal(ctx.S.daily.d20260912._dmDirty, undefined, "a stale screen with no edits is not a save");
     assert.equal(ctx.S.daily.d20260913.rows.e1.ot, null);
     assert.equal(ctx.S.daily.d20260913.rows.e1.site, "Tagba-o");
+
+    ctx.markDailyTouch("e1", ["in"]);
+    const typed = ctx.dailyCollect();
+    assert.equal(typed.rows.e1.in, "8:00 AM");
+    assert.equal(typed.rows.e1.ot, null, "OT still comes from the stored row, not the box");
+    ctx.captureDailyForm();
+    assert.equal(ctx.S.daily.d20260912._dmDirty, true);
+    assert.equal(ctx.S.daily.d20260912.rows.e1.in, "8:00 AM");
+    assert.equal(ctx.S.daily.d20260912.rows.e1.s, "Present");
   });
 
   it("leaves a blank OT cell blank and keeps a typed zero", () => {

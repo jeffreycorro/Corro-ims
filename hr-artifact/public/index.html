@@ -1368,6 +1368,19 @@ async function put(coll,id,obj,opts){
     obj.rosterConfirmed=TODAY;
   if(coll==="employees" && obj && typeof hr201Checklist!=="undefined" && hr201Checklist.applyEmployee)
     hr201Checklist.applyEmployee(obj, DOCS, TODAY);
+  /* A Daily Manpower patch is merged on the server. It must not replace the
+     sheet this screen is showing, and it is not a full document to slim. */
+  if(coll==="daily" && obj && obj._dailyPatch){
+    if(!S.db) return {ok:false, offline:true};
+    try{
+      const snap=await S.db.doc(coll+"/"+id).set(obj);
+      const data=snap && (typeof snap.data==="function" ? snap.data() : snap.data);
+      return {ok:true, doc:data||null, conflicts:(snap && snap.conflicts)||[],
+        updated_at:(snap && (snap.updated_at||snap.updatedAt))||""};
+    }catch(e){
+      return {ok:false};
+    }
+  }
   if(coll==="daily" && obj){
     delete obj._dmDirty;
     delete obj._dmShed;
@@ -1803,7 +1816,15 @@ function flushLiveSnapshots(){
   });
   SNAP_GEN++;
   lsSaveSoon();
-  if(S.ready) render();
+  if(S.ready){
+    const liveDaily=batch.some(item=>item.coll==="daily");
+    if(liveDaily && typeof DM_SKIP_CAPTURE!=="number"){
+      try{ DM_SKIP_CAPTURE=0; }catch(e){}
+    }
+    if(liveDaily && typeof DM_SKIP_CAPTURE==="number") DM_SKIP_CAPTURE++;
+    try{ render(); }
+    finally{ if(liveDaily && typeof DM_SKIP_CAPTURE==="number") DM_SKIP_CAPTURE--; }
+  }
 }
 /* A contribution just typed is held on the employee until the shared copy
    shows the same SSS / PhilHealth / Pag-IBIG. A snapshot that left a moment
@@ -2295,7 +2316,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-12-10b";
+const BUILD = "2026-12-11a";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -12545,6 +12566,7 @@ function viewDaily(){
   DAILY_SITES_CACHE=null;
   const d=S.ui.dailyDate||TODAY;
   const savedRec=dailyGet(d);
+  if(savedRec && !dailyHasTouches(savedRec.id)) rememberDailyBase(savedRec);
   if(savedRec && slimDailyRecord(savedRec)){
     savedRec._dmShed=1;
     queueDailyShrink();
@@ -12860,6 +12882,12 @@ function dailyCollect(){
   $$("[data-dms]").forEach(sel=>{
     const id=sel.dataset.dms;
     if(tableLocked && rec.rows[id]) return;
+    /* 2026-12-11: the open screen is not a second copy of the day. Only a
+       field this session changed is read from the boxes. Anything else stays
+       on the shared row, including a status that arrived after this screen
+       was drawn. */
+    const touched=dailyTouchSlot(rec.id, id);
+    if(!touched) return;
     const reason=(document.querySelector('[data-dmr="'+id+'"]')||{}).value||"";
     const siteSel=document.querySelector('[data-dmsite="'+id+'"]');
     const site=(siteSel && siteSel.value!=="__new") ? siteSel.value : ((rec.rows[id]||{}).site||"");
@@ -12893,16 +12921,22 @@ function dailyCollect(){
       if(!Object.prototype.hasOwnProperty.call(out,"ot")) out.ot=null;
       return out;
     })();
-    rec.rows[id]=Object.assign({ s:sel.value||"Present", r:reason, site,
+    const built=Object.assign({ s:sel.value||"Present", r:reason, site,
       in:clock.in, out:clock.out,
       day:num(g("data-dmday")),
       hol:(function(){ const el=document.querySelector('[data-dmhol="'+id+'"]');
         if(el) return Number(el.value)||0;
         return prevRow.hol!=null ? holCode(prevRow) : null; })(),
       rk, ex }, lockedOt);
+    const next=Object.assign({}, prevRow);
+    Object.keys(touched).forEach(f=>{
+      if(Object.prototype.hasOwnProperty.call(built, f)) next[f]=built[f];
+    });
+    /* Status and its reason are one edit. Changing the status pulls the
+       reason boxes with it; changing only the time does not. */
+    if(touched.s){ next.s=built.s; next.r=built.r; next.rk=built.rk; next.ex=built.ex; }
+    rec.rows[id]=next;
   });
-  rec.order=$$("[data-dms]").map(sel=>sel.dataset.dms).filter(Boolean);
-  rec.siteOrder=$$("[data-drop]").map(el=>el.dataset.drop).filter(Boolean);
   persistRosterOnDay(rec);
   return rec;
 }
@@ -26557,6 +26591,10 @@ async function dailyRefresh(d){
     });
     S.daily[id]=merged;
     lsSaveSoon();
+    if(!dailyHasTouches(id)) rememberDailyBase(merged);
+    /* The redraw after this refresh still has the old boxes. Do not capture
+       them on top of the sheet we just read. */
+    skipDailyCaptureOnce();
     return JSON.stringify(merged.rows||{})!==before;
   }catch(e){ return false; }
 }
@@ -26733,11 +26771,181 @@ let DM_AUTOSAVE_T=null;
 let DM_OT_RESTORE=false;
 let DM_SAVE_CHAIN=Promise.resolve();
 let DM_SHEET_GEN=0;
+/* Fields this screen has edited, and the value each had when the edit
+   started. A live update must not be folded back through the old boxes. */
+let DM_SKIP_CAPTURE=0;
+let DM_TOUCH={};
+let DM_BASE={};
 function noteDailySave(text){
   const el=typeof document!=="undefined" && document.getElementById && document.getElementById("dm-savestate");
   if(el) el.textContent=text||"";
 }
+function dailyTouchSlot(docId, empId){
+  if(typeof DM_TOUCH!=="object" || !DM_TOUCH || !docId || !empId) return null;
+  const slot=DM_TOUCH[docId] && DM_TOUCH[docId][empId];
+  if(!slot || !Object.keys(slot).length) return null;
+  return slot;
+}
+function dailyHasTouches(id){
+  const t=(typeof DM_TOUCH==="object" && DM_TOUCH && DM_TOUCH[id]) || null;
+  if(!t) return false;
+  return Object.keys(t).some(k=>t[k] && Object.keys(t[k]).length);
+}
+function markDailyTouch(empId, fields){
+  if(!empId) return;
+  const d=typeof dailySheetDate==="function" ? dailySheetDate() : ((S.ui&&S.ui.dailyDate)||"");
+  const live=typeof dailyGet==="function" ? dailyGet(d) : null;
+  if(!live || !live.id) return;
+  if(typeof DM_TOUCH!=="object" || !DM_TOUCH){
+    try{ DM_TOUCH={}; }catch(e){ return; }
+  }
+  const bucket=DM_TOUCH[live.id]||(DM_TOUCH[live.id]={});
+  const slot=bucket[empId]||(bucket[empId]={});
+  const row=(live.rows||{})[empId]||{};
+  (fields||[]).forEach(f=>{
+    if(!f || slot[f]) return;
+    const v=row[f];
+    slot[f]={ from: v==null ? "" : v };
+  });
+}
+function markDailyRowsOnScreen(fields){
+  if(typeof $$!=="function") return;
+  $$("[data-dms]").forEach(sel=>{ if(sel && sel.dataset) markDailyTouch(sel.dataset.dms, fields); });
+}
+function clearDailyTouches(id){
+  if(typeof DM_TOUCH==="object" && DM_TOUCH && id) delete DM_TOUCH[id];
+}
+function rememberDailyBase(doc){
+  if(!doc || !doc.id) return;
+  if(typeof DM_BASE!=="object" || !DM_BASE){
+    try{ DM_BASE={}; }catch(e){ return; }
+  }
+  DM_BASE[doc.id]={ rev:String(doc._dmRev||doc.editedOn||"") };
+}
+function skipDailyCaptureOnce(){
+  if(typeof DM_SKIP_CAPTURE!=="number"){
+    try{ DM_SKIP_CAPTURE=0; }catch(e){ return; }
+  }
+  DM_SKIP_CAPTURE++;
+  setTimeout(()=>{ if(typeof DM_SKIP_CAPTURE==="number") DM_SKIP_CAPTURE=Math.max(0, DM_SKIP_CAPTURE-1); }, 0);
+}
+function sameDailyField(a, b){
+  const objA=a!=null && typeof a==="object", objB=b!=null && typeof b==="object";
+  if(objA || objB){
+    try{ return JSON.stringify(a==null?null:a)===JSON.stringify(b==null?null:b); }catch(e){ return false; }
+  }
+  const x=a==null||a===""?"":String(a);
+  const y=b==null||b===""?"":String(b);
+  return x===y;
+}
+/* What this save actually changed. Touches keep the value from when the
+   edit started, so a later live update of the same field is a conflict
+   instead of a silent overwrite. A button that edits the record directly
+   (add, drop, area, phone time) is included from the diff against the
+   sheet it cloned. */
+function dailyEditsForSave(stored, rec){
+  const rows={};
+  const ch=[];
+  const add={};
+  const drop={};
+  const seen={};
+  function putField(id, f, from, to){
+    if(!id || !f || f.charAt(0)==="_") return;
+    const key=id+"\0"+f;
+    if(seen[key]) return;
+    if(sameDailyField(from, to)) return;
+    seen[key]=1;
+    rows[id]=rows[id]||{};
+    rows[id][f]={ from: from==null?"":from, to: to==null?"":to };
+    const show=v=>{
+      if(v==null || v==="") return "";
+      if(typeof v==="object"){ try{ return JSON.stringify(v); }catch(e){ return ""; } }
+      return String(v);
+    };
+    ch.push({ id, f, from:show(from), to:show(to) });
+  }
+  const touches=(typeof DM_TOUCH==="object" && DM_TOUCH && rec && DM_TOUCH[rec.id]) || {};
+  Object.keys(touches).forEach(id=>{
+    const slot=touches[id];
+    if(!slot) return;
+    const row=(rec.rows||{})[id]||{};
+    Object.keys(slot).forEach(f=>{
+      putField(id, f, slot[f] && slot[f].from, row[f]);
+    });
+  });
+  if(stored && rec && stored!==rec){
+    dailyDiff(stored, rec).forEach(c=>{
+      if(!c || !c.id) return;
+      if(c.f==="row"){
+        if(String(c.to||"").indexOf("added")>=0){
+          const row=(rec.rows||{})[c.id];
+          if(row) add[c.id]=row;
+          ch.push({ id:c.id, f:"row", from:"", to:"added to the day" });
+        }else if(String(c.to||"").indexOf("taken")>=0){
+          const row=(stored.rows||{})[c.id];
+          if(row) drop[c.id]=row;
+          ch.push({ id:c.id, f:"row", from:"on the day", to:"taken off" });
+        }
+        return;
+      }
+      const fromRow=(stored.rows||{})[c.id]||{};
+      const toRow=(rec.rows||{})[c.id]||{};
+      putField(c.id, c.f, fromRow[c.f], toRow[c.f]);
+    });
+    ["clk","clkEdit","pv","siteBy","siteAt"].forEach(f=>{
+      const ids={};
+      Object.keys(stored.rows||{}).forEach(id=>{ ids[id]=1; });
+      Object.keys(rec.rows||{}).forEach(id=>{ ids[id]=1; });
+      Object.keys(ids).forEach(id=>{
+        const a=(stored.rows||{})[id]||{};
+        const b=(rec.rows||{})[id]||{};
+        if(!stored.rows || !stored.rows[id] || !rec.rows || !rec.rows[id]) return;
+        putField(id, f, a[f], b[f]);
+      });
+    });
+  }
+  const top={};
+  if(stored && rec && stored!==rec){
+    ["extra","omit","callback","order","siteOrder","driveLink"].forEach(k=>{
+      if(sameDailyField(stored[k], rec[k])) return;
+      top[k]={ from: stored[k]==null?null:stored[k], to: rec[k]==null?null:rec[k] };
+    });
+  }
+  return { rows, ch, add, drop, top, count: ch.length+Object.keys(top).length };
+}
+function showDailyConflict(conflicts){
+  const attr={s:"data-dms", r:"data-dmr", rk:"data-dmrk", ex:"data-dmexpick",
+    in:"data-dmin", out:"data-dmout", day:"data-dmday", hol:"data-dmhol", site:"data-dmsite"};
+  (conflicts||[]).forEach(c=>{
+    if(!c || !c.id) return;
+    const name=attr[c.f];
+    if(name && typeof document!=="undefined" && document.querySelector){
+      const el=document.querySelector('['+name+'="'+c.id+'"]');
+      if(el && "value" in el) el.value=c.server==null?"":String(c.server);
+    }
+    if((c.f==="s"||c.f==="r"||c.f==="rk"||c.f==="ex") && typeof syncReasonRow==="function") syncReasonRow(c.id);
+  });
+  if(typeof toast!=="function") return;
+  const text=dailyConflictText(conflicts);
+  toast(text ? "Saved, except a change made somewhere else: "+text
+             : "Part of this save was already changed somewhere else.","err");
+}
+function dailyConflictText(conflicts){
+  return (conflicts||[]).map(c=>{
+    if(!c) return "";
+    const e=S.employees && S.employees[c.id];
+    const who=c.id ? (e && typeof flipName==="function" ? flipName(e.name) : c.id) : "the day";
+    const f=(typeof DAILY_FIELD==="object" && DAILY_FIELD && DAILY_FIELD[c.f]) || c.f || "field";
+    const show=v=>v==null||v===""?"blank":(typeof v==="object"?JSON.stringify(v):String(v));
+    if(c.f==="row") return who+" — stayed on the day (this screen had taken them off)";
+    return who+" — "+f+" stayed "+show(c.server)+" (this screen had "+show(c.yours)+")";
+  }).filter(Boolean).join("; ");
+}
 function captureDailyForm(){
+  /* A live update just replaced the shared sheet. The boxes still show the
+     old screen. Reading them now would paint that old screen over the update
+     and mark it dirty. */
+  if(typeof DM_SKIP_CAPTURE==="number" && DM_SKIP_CAPTURE>0) return;
   if(typeof document==="undefined" || !document.querySelector) return;
   if(!document.querySelector("#view [data-dms]")) return;
   let rec;
@@ -26811,8 +27019,11 @@ function enqueueDailySave(why){
     if(gen!==DM_SHEET_GEN) return saveDirtyDaily(why);
     const rec=dailyCollect();
     const before=dailyGet(rec.date);
-    const dirty=!!(rec._dmDirty || (before && before._dmDirty));
-    if(before && !dailyDiff(before, rec).length && !why && !dirty){
+    /* Dirty alone is not a save. The flag used to write the whole sheet
+       back with no change-log line after a redraw had copied the boxes
+       onto themselves. */
+    if(before && !dailyDiff(before, rec).length && !why){
+      if(before._dmDirty) delete before._dmDirty;
       noteDailySave("Saved");
       return true;
     }
@@ -26836,66 +27047,81 @@ function queueDailyAutosave(){
 }
 function queueDailyShrink(){
   DM_SAVE_CHAIN=DM_SAVE_CHAIN.then(async()=>{
+    /* Slimming signature bytes is local. Writing the sheet here used to
+       store whatever the boxes had last captured, with no change-log line. */
     const ids=Object.keys(S.daily||{}).filter(id=>S.daily[id] && S.daily[id]._dmShed);
     for(let i=0;i<ids.length;i++){
       const rec=S.daily[ids[i]];
       if(!rec || !rec._dmShed) continue;
       delete rec._dmShed;
       slimDailyRecord(rec);
-      delete rec._dmDirty;
-      const ok=await put("daily", rec.id||ids[i], rec);
-      if(ok===false){
-        rec._dmShed=1;
-        rec._dmDirty=true;
-      }
     }
-    const dirty=Object.keys(S.daily||{}).filter(id=>S.daily[id] && S.daily[id]._dmDirty);
-    for(let i=0;i<dirty.length;i++){
-      const rec=S.daily[dirty[i]];
-      if(rec && rec._dmDirty) await dailySave(rec, "");
-    }
+    await saveDirtyDaily("");
   }).catch(()=>{});
 }
-/* The only way a day should ever be written. */
+/* The only way a day should ever be written. Sends the fields this save
+   changed, each with the value it started from, and the server merges those
+   onto the sheet it has now. An empty diff is not a save, even if a redraw
+   left the sheet marked dirty. */
 async function dailySave(rec, why){
   if(!rec) return rec;
   FIRST_ADDED=null; LAST_SITE_IX=null; DAILY_SITES_CACHE=null;
   delete rec._dmDirty;
   persistRosterOnDay(rec);
   const stored=dailyGet(rec.date);
-  const dirty=!!(stored && stored._dmDirty);
-  if(stored) delete stored._dmDirty;
-  const storedWeight=dailySigWeight(stored);
-  const recWeight=dailySigWeight(rec);
+  if(stored && stored!==rec) delete stored._dmDirty;
   if(stored && stored!==rec) slimDailyRecord(stored);
   slimDailyRecord(rec);
-  const shed=(storedWeight>dailySigWeight(stored)) || (recWeight>dailySigWeight(rec));
   const before=stored ? clone(stored) : null;
-  const ch=before ? dailyDiff(before, rec) : [];
-  if(before && !ch.length && !why && !dirty && !shed) return rec;
-  if(before && !ch.length && !why){
-    rec.log=((before&&before.log)||[]).slice();
-    if(before.editedOn) rec.editedOn=before.editedOn;
-    if(before.editedBy) rec.editedBy=before.editedBy;
-  }else{
-    rec.log=((before&&before.log)||[]).slice();
-    rec.log.unshift({ at:nowStamp(), by:whoEdits(), why:why||"", n:before?ch.length:0,
-                      ch:ch.slice(0,40), first:!before });
-    if(rec.log.length>DAILY_LOG_MAX) rec.log.length=DAILY_LOG_MAX;
-    rec.editedOn=rec.log[0].at; rec.editedBy=rec.log[0].by;
+  const edits=dailyEditsForSave(before, rec);
+  if(!edits.count && !why){
+    if(stored && stored._dmDirty) delete stored._dmDirty;
+    return stored || rec;
   }
-  const ok=await put("daily", rec.id, rec);
-  if(ok===false){
-    const kept=S.daily[rec.id];
-    if(kept){
-      kept._dmDirty=true;
-      if(shed) kept._dmShed=1;
-    }
-    const err=new Error("This day’s report did not reach shared storage. Your OT is still in the boxes — press Save again.");
+  const logEntry={ at:nowStamp(), by:whoEdits(), why:why||"", n:edits.ch.length,
+                    ch:edits.ch.slice(0,40), first:!before };
+  if(!S.db){
+    rec.log=((before&&before.log)||[]).slice();
+    rec.log.unshift(logEntry);
+    if(rec.log.length>DAILY_LOG_MAX) rec.log.length=DAILY_LOG_MAX;
+    rec.editedOn=logEntry.at; rec.editedBy=logEntry.by;
+    S.daily[rec.id]=rec;
+    clearDailyTouches(rec.id);
+    rememberDailyBase(rec);
+    lsSaveSoon();
+    return rec;
+  }
+  const patch={
+    _dailyPatch:1,
+    id:rec.id,
+    date:rec.date,
+    rev:(typeof DM_BASE==="object" && DM_BASE && DM_BASE[rec.id] && DM_BASE[rec.id].rev) || (before&&before.editedOn) || "",
+    rows:edits.rows,
+    add:edits.add,
+    drop:edits.drop,
+    top:edits.top,
+    logEntry:logEntry
+  };
+  const saved=await put("daily", rec.id, patch);
+  if(!saved || saved.ok===false){
+    const kept=S.daily[rec.id]||rec;
+    kept._dmDirty=true;
+    S.daily[rec.id]=kept;
+    const err=new Error("This day’s report did not reach shared storage. Your changes are still in the boxes — press Save again.");
     err.code="daily_save_failed";
     throw err;
   }
-  return rec;
+  const doc=(saved.doc && typeof saved.doc==="object" && saved.doc.rows) ? saved.doc : rec;
+  delete doc._dmDirty;
+  delete doc._dmShed;
+  if(saved.updated_at) doc._dmRev=saved.updated_at;
+  S.daily[rec.id]=doc;
+  clearDailyTouches(rec.id);
+  rememberDailyBase(doc);
+  lsSaveSoon();
+  const conflicts=saved.conflicts||[];
+  if(conflicts.length) showDailyConflict(conflicts);
+  return doc;
 }
 /* One change, in words. */
 function dailyChangeText(c){
@@ -29071,6 +29297,7 @@ function wire(){
     const drl=$("#dm-relock",v); if(drl) drl.onclick=()=>dailyRelock();
   }
   const dap=$("#dm-allpresent",v); if(dap) dap.onclick=()=>{
+    markDailyRowsOnScreen(["s","r","rk","ex"]);
     $$("[data-dms]").forEach(sel=>{ sel.value="Present"; });
     $$("[data-dmr]").forEach(i=>{ i.value=""; });
     toast("All set to present — change the exceptions");
@@ -29080,12 +29307,14 @@ function wire(){
     if(!n) return;
     if(!await askConfirm("Mark all "+n+" people on this day’s list as Rest day?\n\nNobody is saved yet. Change anyone who worked, then press Save.",
       {title:"Mark all Rest day", yes:"Mark Rest day", danger:false, no:"Cancel"})) return;
+    markDailyRowsOnScreen(["s","r","rk","ex"]);
     $$("[data-dms]").forEach(sel=>{ sel.value="Rest Day"; });
     $$("[data-dmr]").forEach(i=>{ i.value=""; });
     toast("All "+n+" set to rest day — change anyone who worked, then Save.");
   };
   const dpen=$("#dm-allpending",v); if(dpen) dpen.onclick=()=>{
     const n=$$("[data-dms]").length;
+    markDailyRowsOnScreen(["s","r","rk","ex"]);
     $$("[data-dms]").forEach(sel=>{ sel.value=STATUS_PENDING; });
     $$("[data-dmr]").forEach(i=>{ i.value=""; });
     toast("All "+n+" set to not yet arrived — mark them in as they come.");
@@ -29116,14 +29345,34 @@ function wire(){
   const dh1=$("#dm-hol100",v);  if(dh1) dh1.onclick=()=>holSet(2);
   const dhn=$("#dm-holnone",v); if(dhn) dhn.onclick=()=>holSet(0);
   const dpj=$("#dm-paste",v);   if(dpj) dpj.onclick=pasteManpowerDoor;
-  on("[data-dms]","change",e=>syncReasonRow(e.currentTarget.dataset.dms));
-  on("[data-dmrk]","change",e=>syncReasonRow(e.currentTarget.dataset.dmrk));
-  on("[data-dmexpick]","change",e=>syncReasonRow(e.currentTarget.dataset.dmexpick));
-  on("[data-dmin]","input",e=>syncReasonRow(e.currentTarget.dataset.dmin));
-  on("[data-dmout]","input",e=>syncReasonRow(e.currentTarget.dataset.dmout));
+  on("[data-dms]","change",e=>{
+    markDailyTouch(e.currentTarget.dataset.dms, ["s","r","rk","ex"]);
+    syncReasonRow(e.currentTarget.dataset.dms);
+  });
+  on("[data-dmrk]","change",e=>{
+    markDailyTouch(e.currentTarget.dataset.dmrk, ["rk","ex","r"]);
+    syncReasonRow(e.currentTarget.dataset.dmrk);
+  });
+  on("[data-dmexpick]","change",e=>{
+    markDailyTouch(e.currentTarget.dataset.dmexpick, ["ex"]);
+    syncReasonRow(e.currentTarget.dataset.dmexpick);
+  });
+  on("[data-dmr]","input",e=>markDailyTouch(e.currentTarget.dataset.dmr, ["r"]));
+  on("[data-dmhol]","change",e=>markDailyTouch(e.currentTarget.dataset.dmhol, ["hol"]));
+  on("[data-dmin]","input",e=>{
+    markDailyTouch(e.currentTarget.dataset.dmin, ["in"]);
+    syncReasonRow(e.currentTarget.dataset.dmin);
+  });
+  on("[data-dmout]","input",e=>{
+    markDailyTouch(e.currentTarget.dataset.dmout, ["out"]);
+    syncReasonRow(e.currentTarget.dataset.dmout);
+  });
   on("[data-dmclk]","click",e=>{ const [id,f]=String(e.currentTarget.dataset.dmclk||"").split("|"); if(id && (f==="in"||f==="out")) dailyClockEdit(id,f); });
   on("[data-dm-ot-restore]","click", ()=>{ restoreDailyOtFromHistory(); });
-  on("[data-dmday]","input", queueDailyAutosave);
+  on("[data-dmday]","input",e=>{
+    markDailyTouch(e.currentTarget.dataset.dmday, ["day"]);
+    queueDailyAutosave();
+  });
   const dhs=$("#dm-hrsig",v); if(dhs) dhs.onclick=pickHrSig;
   const dmo=$("#dm-ot-overrides",v); if(dmo) dmo.onclick=()=>openOtOverrideExport();
   const dms=$("#dm-save",v); if(dms) dms.onclick=async()=>{
@@ -29193,6 +29442,7 @@ function wire(){
   });
   on("[data-dmsite]","change",async e=>{
     const sel=e.currentTarget;
+    markDailyTouch(sel.dataset.dmsite, ["site"]);
     if(sel.value==="__new"){
       const key=sel.dataset.dmsite;
       const r=await askText("Add an area for this day",[{k:"name", label:"Name of the area",
