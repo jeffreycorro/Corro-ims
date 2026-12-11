@@ -162,6 +162,38 @@
     });
   }
 
+  /* #251 writes OT re-sync lines onto the same log[]: sourceReport, and a
+     why that starts "OT re-sync". Those lines are not attendance edits. */
+  function isOtSyncEntry(entry) {
+    if (!entry || typeof entry !== "object") return false;
+    if (str(entry.sourceReport).trim()) return true;
+    return /^OT re-sync\b/.test(str(entry.why));
+  }
+
+  /* A whole-document save must not drop an OT re-sync line the server already has. */
+  function keepOtSyncLog(stored, next) {
+    if (!next || typeof next !== "object") return next;
+    var prior = stored && Array.isArray(stored.log) ? stored.log : [];
+    var incoming = Array.isArray(next.log) ? next.log.slice() : [];
+    var seen = {};
+    function key(entry) {
+      return [str(entry.at), str(entry.sourceReport), str(entry.why), str(entry.n)].join("\0");
+    }
+    incoming.forEach(function (entry) {
+      if (isOtSyncEntry(entry)) seen[key(entry)] = 1;
+    });
+    var missing = [];
+    prior.forEach(function (entry) {
+      if (!isOtSyncEntry(entry)) return;
+      var id = key(entry);
+      if (seen[id]) return;
+      seen[id] = 1;
+      missing.push(entry);
+    });
+    next.log = missing.length ? missing.concat(incoming).slice(0, 60) : incoming;
+    return next;
+  }
+
   /* The baseline stays the first print. A save cannot replace it. */
   function preserve(stored, next) {
     if (!next || typeof next !== "object") return next;
@@ -262,7 +294,9 @@
       });
     });
     after.printLock = Object.assign({}, after.printLock, { edits: edits.slice(-EDIT_CAP) });
-    if (Array.isArray(after.log) && after.log.length) {
+    /* Leave an OT re-sync line at the top of log[] alone. Its sourceReport
+       and hours are a different record from the post-print attendance edits. */
+    if (Array.isArray(after.log) && after.log.length && !isOtSyncEntry(after.log[0])) {
       var line = Object.assign({}, after.log[0], { afterPrint: true });
       if (!str(line.why).trim() && why) line.why = why;
       if (Array.isArray(line.ch)) {
@@ -381,6 +415,8 @@
     holdAttendance: holdAttendance,
     isAdmin: isAdmin,
     isLocked: isLocked,
+    isOtSyncEntry: isOtSyncEntry,
+    keepOtSyncLog: keepOtSyncLog,
     lockDay: lockDay,
     netDiffs: netDiffs,
     patchTouchesRows: patchTouchesRows,

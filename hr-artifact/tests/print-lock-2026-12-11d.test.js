@@ -10,6 +10,7 @@ const path = require("path");
 const vm = require("node:vm");
 
 const printLock = require("../public/hr-print-lock");
+const sync = require("../public/hr-ot-sync");
 const { handler: dbHandler } = require("../netlify/functions/db");
 const { makeHandler } = require("../netlify/functions/dm-edit");
 const { COOKIE_NAME, signSession } = require("../netlify/lib/session");
@@ -192,6 +193,75 @@ describe("2026-12-11d print lock rules", () => {
     assert.deepEqual(printLock.cellDiff(doc, "e1", "s"), { base: "Present", to: "Half Day" });
     assert.equal(printLock.cellDiff(doc, "e1", "ot"), null);
     assert.equal(marked, null);
+  });
+
+  it("keeps an OT re-sync line and the print-lock baseline side by side", () => {
+    const locked = lockedDay();
+    delete locked.rows.e1.otTouched;
+    const report = {
+      id: "otr_edit",
+      otDate: DAY,
+      site: "SITE",
+      deptSign: { signed: true },
+      hrSign: { signed: true },
+      rows: [{ empId: "e1", name: "Sample One", hours: 5 }],
+    };
+    const plan = sync.planDaySync(locked, [report], DAY, {}, {}, {
+      empIds: ["e1"],
+      sourceReport: "otr_edit",
+      by: "Sample HR",
+      at: "2026-12-11T16:00:00+08:00",
+    });
+    assert.equal(plan.next.rows.e1.ot, 5);
+    assert.equal(plan.next.rows.e1.s, "Present");
+    assert.equal(plan.next.printLock.printed_at, AT);
+    assert.equal(plan.next.printLock.rows.e1.ot, 2);
+    assert.equal(plan.next.printLock.rows.e1.s, "Present");
+    assert.equal(plan.next.log[0].why, "OT re-sync from otr_edit");
+    assert.equal(plan.next.log[0].sourceReport, "otr_edit");
+    assert.equal(plan.next.log[0].ch[0].sourceReport, "otr_edit");
+    assert.equal(plan.next.log[0].ch[0].f, "ot");
+
+    const edited = JSON.parse(JSON.stringify(plan.next));
+    edited.rows.e1.s = "Absent";
+    edited.log = [{
+      at: "2026-12-11 16:10",
+      by: "Cassie",
+      why: "sent home sick",
+      n: 1,
+      ch: [{ id: "e1", f: "s", from: "Present", to: "Absent" }],
+    }].concat(plan.next.log);
+    const logged = printLock.recordEdits(plan.next, edited, {
+      by: "Cassie",
+      at: "2026-12-11T16:10:00+08:00",
+      why: "sent home sick",
+      byEmail: "cassie@example.test",
+      bySub: "cassie-1",
+    });
+    assert.equal(logged.rows.e1.ot, 5);
+    assert.equal(logged.printLock.rows.e1.ot, 2);
+    assert.equal(logged.printLock.rows.e1.s, "Present");
+    const status = logged.printLock.edits.filter((e) => e.f === "s")[0];
+    assert.equal(status.base, "Present");
+    assert.equal(status.prev, "Present");
+    assert.equal(status.to, "Absent");
+    assert.equal(status.why, "sent home sick");
+    const otLine = logged.log.filter((L) => L.sourceReport === "otr_edit")[0];
+    assert.equal(otLine.why, "OT re-sync from otr_edit");
+    assert.equal(otLine.ch[0].f, "ot");
+    assert.equal(otLine.ch[0].from, "2");
+    assert.equal(otLine.ch[0].to, "5");
+    assert.equal(otLine.ch[0].sourceReport, "otr_edit");
+    assert.equal(otLine.afterPrint, undefined);
+    assert.equal(logged.log[0].afterPrint, true);
+    assert.equal(logged.log[0].ch[0].base, "Present");
+
+    const dropped = JSON.parse(JSON.stringify(logged));
+    dropped.log = dropped.log.filter((L) => L.sourceReport !== "otr_edit");
+    const kept = printLock.keepOtSyncLog(logged, dropped);
+    assert.equal(kept.log.filter((L) => L.sourceReport === "otr_edit").length, 1);
+    assert.equal(kept.rows.e1.s, "Absent");
+    assert.equal(kept.printLock.printed_at, AT);
   });
 });
 

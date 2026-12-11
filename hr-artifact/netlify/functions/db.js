@@ -410,6 +410,7 @@ exports.handler = async (event) => {
           payload = dmLock.preserveDailyClock(stored, payload, { by: sessionName(session) });
           payload = printLock.preserve(stored, payload);
           payload = dailyMerge.finalizeDailyLog(stored, payload, merged.logEntry);
+          payload = printLock.keepOtSyncLog(stored, payload);
           if (printLock.isLocked(stored)) {
             const who = printLock.actorIds(session, merged.logEntry && merged.logEntry.by);
             payload = printLock.recordEdits(stored, payload, {
@@ -432,6 +433,7 @@ exports.handler = async (event) => {
              a reason. Filing the scan and other whole-document saves keep
              the printed rows. */
           payload = printLock.holdAttendance(stored, payload);
+          payload = printLock.keepOtSyncLog(stored, payload);
           payload = printLock.preserve(stored, payload);
         }
       }
