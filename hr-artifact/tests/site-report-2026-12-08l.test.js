@@ -520,6 +520,6 @@ describe("2026-12-08l wiring", () => {
   });
 
   it("is build 2026-12-09h", () => {
-    assert.match(html, /const BUILD = "2026-12-11f"/);
+    assert.match(html, /const BUILD = "2026-12-11g"/);
   });
 });

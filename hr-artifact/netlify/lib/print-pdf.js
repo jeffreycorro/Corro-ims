@@ -152,6 +152,35 @@ function chromiumModule(mod) {
   return null;
 }
 
+/* puppeteer-core 25 and @sparticuz/chromium 158 are ES modules. Netlify's
+   esbuild bundle is CommonJS, and Lambda's Node 22 does not accept
+   require() of those files (ERR_REQUIRE_ESM). A visible import() is rewritten
+   back into require() by esbuild, so the specifier stays inside a string. */
+function esmImport(specifier) {
+  return new Function("specifier", "return import(specifier)")(specifier);
+}
+
+async function loadEsm(specifier) {
+  const imported = await esmImport(specifier);
+  if (imported && imported.default && !imported.launch && !imported.executablePath && !imported.defaultArgs) {
+    if (typeof imported.default.launch === "function" || typeof imported.default.executablePath === "function" || typeof imported.default.defaultArgs === "function") {
+      return imported.default;
+    }
+  }
+  return imported;
+}
+
+async function loadPuppeteer() {
+  const mod = await loadEsm("puppeteer-core");
+  if (mod && typeof mod.launch === "function") return mod;
+  if (mod && mod.default && typeof mod.default.launch === "function") return mod.default;
+  return mod;
+}
+
+async function loadChromium() {
+  return chromiumModule(await loadEsm("@sparticuz/chromium"));
+}
+
 function serverChromiumBin() {
   const roots = [];
   try {
@@ -366,7 +395,7 @@ async function sparticuzLaunch(overrides) {
   let loaded = overrides.chromium || null;
   try {
     markAmazonLinux();
-    if (!loaded) loaded = chromiumModule(require("@sparticuz/chromium"));
+    if (!loaded) loaded = await loadChromium();
   } catch (e) {
     noteLaunch(e, "");
     console.error("HR payroll PDF renderer:", lastLaunch.message);
@@ -395,7 +424,7 @@ async function sparticuzLaunch(overrides) {
       }
       return null;
     }
-    const puppeteer = overrides.puppeteer || require("puppeteer-core");
+    const puppeteer = overrides.puppeteer || await loadPuppeteer();
     const args = await puppeteer.defaultArgs({ args: loaded.args, headless: "shell" });
     noteLaunch(null, executablePath);
     lastLaunch.message = "";
@@ -463,7 +492,7 @@ async function browserPdf(html, opts) {
   let puppeteer = opts.puppeteer || null;
   if (!puppeteer) {
     try {
-      puppeteer = require("puppeteer-core");
+      puppeteer = await loadPuppeteer();
     } catch (e) {
       noteLaunch(e, "");
       console.error("HR payroll PDF renderer:", lastLaunch.message);
@@ -792,4 +821,5 @@ module.exports = {
   serverChromiumBin,
   sparticuzLaunch,
   renderPrintPdf,
+  loadEsm,
 };

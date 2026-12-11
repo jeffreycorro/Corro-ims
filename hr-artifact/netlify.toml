@@ -18,6 +18,10 @@
 [functions]
   directory = "netlify/functions"
   node_bundler = "esbuild"
+  # These stay outside the CJS bundle. puppeteer-core 25 and @sparticuz/chromium
+  # 158 are ESM, so print-pdf.js loads them with a dynamic import. chromium.br
+  # is about 72 MB and is excluded per function; the v158 pack is downloaded
+  # at runtime when the bin directory is not in the zip.
   external_node_modules = ["@netlify/blobs", "@sparticuz/chromium", "puppeteer-core", "modern-tar"]
 
 [functions.sample]

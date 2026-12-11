@@ -528,7 +528,7 @@ describe("2026-12-11d the phone editor on a locked day", () => {
 
 describe("2026-12-11d the Daily Manpower screen", () => {
   it("is build 2026-12-11e and locks the Daily Manpower print", () => {
-    assert.match(html, /const BUILD = "2026-12-11f"/);
+    assert.match(html, /const BUILD = "2026-12-11g"/);
     assert.match(shim, /\/hr-print-lock\.js/);
     const print = extractFunction(html, "printDaily");
     assert.match(print, /blockCompanyPrint\(\["cassie"\]\)/);
