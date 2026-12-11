@@ -129,7 +129,7 @@ describe("chromium PDF deadline", function () {
     const html = fs.readFileSync(path.join(root, "public/index.html"), "utf8");
     const src = fs.readFileSync(path.join(root, "netlify/lib/print-pdf.js"), "utf8");
     const approve = fs.readFileSync(path.join(root, "netlify/lib/hr-approve-action.js"), "utf8");
-    assert.match(html, /const BUILD = "2026-12-11e"/);
+    assert.match(html, /const BUILD = "2026-12-11f"/);
     assert.match(src, /LAUNCH_TIMEOUT_MS = 15000/);
     assert.match(src, /PAGE_TIMEOUT_MS = 10000/);
     assert.match(src, /PACK_DOWNLOAD_MS = 15000/);
@@ -275,9 +275,7 @@ describe("hr-approve PDF deadline", function () {
     const body = JSON.parse(res.body);
     assert.equal(body.dryRun, true);
     assert.equal(body.rendered, false);
-    assert.equal(body.renderError, "PDF render timed out");
-    assert.equal(body.diagnostic.stage, "render");
-    assert.equal(body.diagnostic.elapsedMs.render, 80);
+    assert.equal(body.pdf, "skipped");
     assert.equal(body.net, 500);
     assert.equal(body.cash, 500);
     assert.equal(body.bdo, 0);
@@ -290,29 +288,24 @@ describe("hr-approve PDF deadline", function () {
     assert.equal(audits[0].ok, true);
     assert.equal(audits[0].dry_run, true);
     assert.equal(audits[0].detail.rendered, false);
-    assert.equal(audits[0].detail.renderError, "PDF render timed out");
-    assert.equal(audits[0].detail.diagnostic.stage, "render");
   });
 
-  it("a real payrun approval fails 504 and writes nothing when the PDF hangs", async function () {
+  it("a real payrun approval returns pending while the PDF renderer hangs", async function () {
+    const started = Date.now();
     const { handler, writes, uploads, audits } = harness({
       renderPrintPdf: function () { return hang(); },
     });
     const res = await handler(post({ kind: "payrun", id: "weekly|2026-12-03", dryRun: false }));
-    assert.equal(res.statusCode, 504, res.body);
+    assert.ok(Date.now() - started < 2000);
+    assert.equal(res.statusCode, 200, res.body);
     const body = JSON.parse(res.body);
-    assert.equal(body.error, "PDF render timed out");
-    assert.equal(body.code, "pdf_timeout");
-    assert.equal(body.diagnostic.stage, "render");
-    assert.equal(typeof body.diagnostic.elapsedMs.render, "number");
-    assert.equal(writes.length, 0);
+    assert.equal(body.pdf, "pending");
+    assert.equal(body.newStatus, "approved");
+    assert.equal(body.approvedPdfUrl, null);
+    assert.ok(writes.some(function (w) { return w.collection === "payruns" && w.data.status === "approved"; }));
     assert.equal(uploads.length, 0);
-    assert.equal(audits.length, 1);
-    assert.equal(audits[0].ok, false);
-    assert.equal(audits[0].action, "error");
-    assert.equal(audits[0].detail.error, "PDF render timed out");
-    assert.equal(audits[0].detail.code, "pdf_timeout");
-    assert.equal(audits[0].detail.diagnostic.stage, "render");
+    assert.equal(audits[0].ok, true);
+    assert.equal(audits[0].detail.pdf, "pending");
   });
 
   it("a dry run still returns the totals when the renderer fails for another reason", async function () {
@@ -324,7 +317,7 @@ describe("hr-approve PDF deadline", function () {
         throw err;
       },
     });
-    const res = await handler(post({ kind: "payrun", id: "weekly|2026-12-03", dryRun: true }));
+    const res = await handler(post({ kind: "payrun", id: "weekly|2026-12-03", dryRun: true, render: true }));
     assert.equal(res.statusCode, 200, res.body);
     const body = JSON.parse(res.body);
     assert.equal(body.rendered, false);
@@ -370,8 +363,7 @@ describe("hr-approve PDF deadline", function () {
     const body = JSON.parse(res.body);
     assert.equal(body.kind, "rfd");
     assert.equal(body.rendered, false);
-    assert.equal(body.renderError, "PDF render timed out");
-    assert.equal(body.diagnostic.stage, "render");
+    assert.equal(body.pdf, "skipped");
     assert.equal(body.net, 500);
     assert.equal(body.cash, 500);
     assert.equal(body.bdo, 0);
@@ -412,17 +404,15 @@ describe("hr-approve PDF deadline", function () {
       },
     });
     const res = await handler(post({ kind: "rfd", id: "weekly|2026-12-03" }));
-    assert.equal(res.statusCode, 504, res.body);
+    assert.equal(res.statusCode, 200, res.body);
     const body = JSON.parse(res.body);
-    assert.equal(body.code, "pdf_timeout");
-    assert.equal(body.error, "PDF render timed out");
-    assert.ok(body.diagnostic);
+    assert.equal(body.pdf, "pending");
+    assert.equal(body.newStatus, "Approved");
     assert.equal(uploads.length, 0);
     assert.ok(writes.length >= 1);
     assert.equal(writes[writes.length - 1].collection, "rfds");
-    assert.equal(writes[writes.length - 1].data.status, "For approval");
-    assert.equal(audits[0].ok, false);
-    assert.equal(audits[0].detail.code, "pdf_timeout");
-    assert.equal(audits[0].detail.diagnostic.stage, "render");
+    assert.equal(writes[writes.length - 1].data.status, "Approved");
+    assert.equal(writes[writes.length - 1].data.pdf, "pending");
+    assert.equal(audits[0].ok, true);
   });
 });

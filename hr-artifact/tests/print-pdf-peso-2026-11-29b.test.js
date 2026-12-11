@@ -166,7 +166,7 @@ describe("peso sign in server PDFs", function () {
       printHtml: null,
       store: store,
     });
-    const res = await handler(post({ kind: "payrun", id: "weekly|2026-11-19", dryRun: true }));
+    const res = await handler(post({ kind: "payrun", id: "weekly|2026-11-19", dryRun: true, render: true }));
     assert.equal(res.statusCode, 200, res.body);
     const body = JSON.parse(res.body);
     assert.equal(body.dryRun, true);
@@ -227,7 +227,7 @@ describe("peso sign in server PDFs", function () {
         advances: {},
       },
     });
-    const res = await handler(post({ kind: "rfd", id: "weekly|2026-11-19", dryRun: true }));
+    const res = await handler(post({ kind: "rfd", id: "weekly|2026-11-19", dryRun: true, render: true }));
     assert.equal(res.statusCode, 200, res.body);
     const body = JSON.parse(res.body);
     assert.equal(body.kind, "rfd");

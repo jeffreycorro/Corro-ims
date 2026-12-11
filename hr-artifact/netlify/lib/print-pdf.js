@@ -594,6 +594,62 @@ async function mergePdfBuffers(buffers) {
   return Buffer.from(await out.save());
 }
 
+/* Word widths are cached. A line that is wider than the page is cut with a
+   binary search, not by shrinking one character at a time. The old loop was
+   quadratic and blocked the event loop for tens of seconds on a payrun. */
+function wrapWords(text, face, size, maxWidth) {
+  const cache = new Map();
+  function width(value) {
+    const key = value + "\n" + size;
+    if (cache.has(key)) return cache.get(key);
+    const measured = face.widthOfTextAtSize(value, size);
+    cache.set(key, measured);
+    return measured;
+  }
+  const words = String(text || "").split(" ");
+  const out = [];
+  let i = 0;
+  while (i < words.length) {
+    if (!words[i]) { i += 1; continue; }
+    let lo = i + 1;
+    let hi = words.length;
+    let best = i;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const slice = words.slice(i, mid).join(" ");
+      if (width(slice) <= maxWidth) {
+        best = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    if (best === i) {
+      const word = words[i];
+      let a = 1;
+      let b = word.length;
+      let fit = 1;
+      while (a <= b) {
+        const mid = (a + b) >> 1;
+        if (width(word.slice(0, mid)) <= maxWidth) {
+          fit = mid;
+          a = mid + 1;
+        } else {
+          b = mid - 1;
+        }
+      }
+      out.push(word.slice(0, fit));
+      const rest = word.slice(fit);
+      if (rest) words[i] = rest;
+      else i += 1;
+      continue;
+    }
+    out.push(words.slice(i, best).join(" "));
+    i = best;
+  }
+  return out.length ? out : [""];
+}
+
 async function pdfLibPdf(html, opts) {
   opts = opts || {};
   if (!opts.singlePage && /data-rfd-report="1"/.test(String(html || "")) && /<section class="rfd-page"/.test(String(html || ""))) {
@@ -603,7 +659,7 @@ async function pdfLibPdf(html, opts) {
       const body = parts[i].split("</section>")[0];
       buffers.push(await pdfLibPdf(
         '<div data-rfd-report="1"><section class="rfd-page"' + body + "</section></div>",
-        { singlePage: true }
+        Object.assign({}, opts, { singlePage: true })
       ));
     }
     if (buffers.length) return mergePdfBuffers(buffers);
@@ -660,29 +716,33 @@ async function pdfLibPdf(html, opts) {
     y -= h + 8;
   }
   if (image && !deferSig) drawSigHere();
-  const words = text.split(/\n/);
+  const paragraphs = text.split(/\n/);
   const maxWidth = pageWidth - margin * 2;
-  words.forEach(function (paragraph) {
-    const line = paragraph.trim();
+  const deadlineAt = opts.deadlineAt || (Date.now() + (opts.deadlineMs > 0 ? opts.deadlineMs : 8000));
+  opts.deadlineAt = deadlineAt;
+  let drawnLines = 0;
+  for (let pi = 0; pi < paragraphs.length; pi++) {
+    if (Date.now() > deadlineAt) {
+      const err = new Error("PDF render timed out");
+      err.code = "pdf_timeout";
+      throw err;
+    }
+    if (drawnLines > 0 && drawnLines % 50 === 0) {
+      await new Promise(function (resolve) { setImmediate(resolve); });
+    }
+    const line = paragraphs[pi].trim();
     if (!line) {
       y -= lineHeight;
       if (y < margin) nextPage();
-      return;
+      drawnLines += 1;
+      continue;
     }
     const face = /APPROVED BY JEFFREY JAMES CORRO/.test(line) ? bold : font;
     const stampHere = deferSig && /^approved by$/i.test(line);
-    let rest = sanitizeForFont(line, face);
-    while (rest) {
-      let take = rest.length;
-      while (take > 1 && face.widthOfTextAtSize(rest.slice(0, take), size) > maxWidth) take -= 1;
-      if (face.widthOfTextAtSize(rest.slice(0, take), size) > maxWidth) {
-        const cut = rest.lastIndexOf(" ", take);
-        if (cut > 20) take = cut;
-      }
-      const chunk = rest.slice(0, take).trim();
-      rest = rest.slice(take).trim();
+    const chunks = wrapWords(sanitizeForFont(line, face), face, size, maxWidth);
+    for (let ci = 0; ci < chunks.length; ci++) {
       if (y < margin) nextPage();
-      const drawn = sanitizeForFont(chunk, face);
+      const drawn = sanitizeForFont(chunks[ci], face);
       if (drawn) {
         try {
           page.drawText(drawn, { x: margin, y: y, size: size, font: face, color: rgb(0.1, 0.12, 0.16) });
@@ -692,16 +752,19 @@ async function pdfLibPdf(html, opts) {
         }
       }
       y -= lineHeight;
+      drawnLines += 1;
     }
     if (stampHere) drawSigHere();
-  });
+  }
   if (deferSig && image && !sigDrawn) drawSigHere();
   return Buffer.from(await pdf.save());
 }
 
 /**
  * The Print button and hr-approve share hrPaySheet.printHTML. Chromium prints
- * that HTML. pdf-lib is only the fallback when no browser can start.
+ * that HTML. pdf-lib is only the fallback when no browser can start and the
+ * caller did not require Chromium. A payroll or RFD passes requireChromium
+ * so a missing browser throws instead of blocking the event loop on pdf-lib.
  */
 async function renderPrintPdf(html, opts) {
   opts = opts || {};
@@ -709,11 +772,13 @@ async function renderPrintPdf(html, opts) {
   if (opts.preferChrome !== false) {
     const styled = await browserPdf(html, opts);
     if (styled) return styled;
-    /* An approved RFD has to be the portal print, drawn by Chromium.
-       The text fallback is a single left column and is not stored. */
-    if (/data-rfd-print="portal"/.test(String(html || ""))) throw browserDidNotStart();
+    if (opts.requireChromium || /data-rfd-print="portal"/.test(String(html || ""))) {
+      throw browserDidNotStart();
+    }
+  } else if (opts.requireChromium) {
+    throw browserDidNotStart();
   }
-  return pdfLibPdf(html);
+  return pdfLibPdf(html, opts);
 }
 
 module.exports = {

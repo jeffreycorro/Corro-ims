@@ -1963,7 +1963,16 @@
     return pages;
   }
 
-  function reportCss() {
+  function cssUrl(value) {
+    return String(value || "").replace(/\\/g, "\\\\").replace(/"/g, "\\\"");
+  }
+
+  /* The logo and ISO badge used to be a data URL on every page. Sixty pages
+     made two copies each and the HTML was about 5 MB. Each image is written
+     once, as a CSS background, and every page only names the class. */
+  function reportCss(run) {
+    var logo = String((run && run.logo) || "").trim();
+    var iso = String((run && run.isoBadge) || "").trim();
     return "<style>"
       + "@page{size:A4 landscape;margin:10mm 12mm 12mm}"
       + ".pay-rpt,.pay-rpt *{font-family:\"Segoe UI\",Calibri,Arial,sans-serif;box-sizing:border-box}"
@@ -1973,8 +1982,12 @@
       + ".pay-rpt-watermark{position:absolute;left:12%;top:34%;font-size:78px;font-weight:800;letter-spacing:.18em;color:rgba(196,107,42,.16);transform:rotate(-28deg);pointer-events:none;z-index:0}"
       + ".pay-rpt-head,.pay-rpt-foot,.pay-rpt-body{position:relative;z-index:1}"
       + ".pay-rpt-head{display:flex;gap:12px;align-items:flex-start;padding-bottom:6px;border-bottom:2px solid #1f3a5f;margin-bottom:8px}"
-      + ".pay-rpt-logo{height:36px;width:auto;max-width:150px;object-fit:contain;display:block}"
-      + ".pay-rpt-iso{height:36px;width:auto;flex:0 0 auto;object-fit:contain;display:block}"
+      + ".pay-rpt-logo{height:36px;width:150px;max-width:150px;object-fit:contain;display:block"
+      + (logo ? ";background:url(\"" + cssUrl(logo) + "\") center/contain no-repeat" : "")
+      + "}"
+      + ".pay-rpt-iso{height:36px;width:72px;flex:0 0 auto;object-fit:contain;display:block"
+      + (iso ? ";background:url(\"" + cssUrl(iso) + "\") center/contain no-repeat" : "")
+      + "}"
       + ".pay-rpt-head-main{flex:1;min-width:0}"
       + ".pay-rpt-title{font-size:16px;font-weight:800;color:#1f3a5f;line-height:1.2}"
       + ".pay-rpt-sub{font-size:10px;margin-top:2px;color:#243044}"
@@ -2029,7 +2042,6 @@
     var period = longRange(run.from, run.to);
     var release = longDay(run.release);
     var id = run.runId || ((run.kind || "weekly") + "|" + (run.from || ""));
-    var logo = String(run.logo || "").trim();
     var statusWord = status.toUpperCase();
     var meta = "Payrun " + id + " · Status: " + statusWord;
     if (approved && when) meta += " · Approved " + when.text;
@@ -2045,7 +2057,7 @@
       pill = '<span class="pay-rpt-pill other" data-pay-pill="' + esc(status) + '">' + esc(statusWord) + "</span>";
     }
     return '<header class="pay-rpt-head">'
-      + (logo ? '<img class="pay-rpt-logo" src="' + esc(logo) + '" alt="CorConDev">' : '<div class="pay-rpt-logo" aria-hidden="true"></div>')
+      + '<div class="pay-rpt-logo" role="img" aria-label="CorConDev"></div>'
       + '<div class="pay-rpt-head-main">'
       + '<div class="pay-rpt-title">' + esc(titleKind + (range ? ", " + range : "")) + "</div>"
       + '<div class="pay-rpt-sub">Corcondev · Corro Const. Development and Trade Corporation · Period '
@@ -2053,7 +2065,7 @@
       + '<div class="pay-rpt-meta">' + esc(meta) + "</div>"
       + "</div>"
       + "<div>" + pill + "</div>"
-      + (run.isoBadge ? '<img class="pay-rpt-iso" src="' + esc(run.isoBadge) + '" alt="ISO 9001:2015 certified, QAS International Cert. PH1504">' : "")
+      + (run.isoBadge ? '<div class="pay-rpt-iso" role="img" aria-label="ISO 9001:2015 certified, QAS International Cert. PH1504"></div>' : "")
       + "</header>";
   }
 
@@ -2343,7 +2355,7 @@
       });
     }
     var pageCount = sheets.length;
-    var h = reportCss() + '<div class="pay-rpt" data-pay-report="1">';
+    var h = reportCss(run) + '<div class="pay-rpt" data-pay-report="1">';
     sheets.forEach(function (sheet, idx) {
       h += '<section class="pay-rpt-page" data-page="' + (idx + 1) + '">';
       if (status === "draft") h += '<div class="pay-rpt-watermark" aria-hidden="true">DRAFT</div>';

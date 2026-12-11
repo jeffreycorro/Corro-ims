@@ -78,7 +78,7 @@ describe("approved RFD print layout", function () {
   it("is build 2026-12-09j and draws the portal print with Chromium", function () {
     const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
     const printPdf = fs.readFileSync(path.join(__dirname, "../netlify/lib/print-pdf.js"), "utf8");
-    assert.match(html, /const BUILD = "2026-12-11e"/);
+    assert.match(html, /const BUILD = "2026-12-11f"/);
     assert.match(printPdf, /puppeteer-core/);
     assert.match(printPdf, /@sparticuz\/chromium/);
     assert.match(printPdf, /data-rfd-print="portal"/);
@@ -203,8 +203,9 @@ describe("regenerate an approved RFD PDF", function () {
     assert.equal(body.newStatus, "Approved");
     assert.equal(body.approvedAt, before.approvedAt);
     assert.equal(body.dryRun, false);
-    assert.match(body.approvedPdfUrl, /^https:\/\/files\.example\.test\/bot-approve\/rfds\//);
-    assert.equal(uploads.length, 1);
+    assert.equal(body.pdf, "pending");
+    assert.equal(body.approvedPdfUrl, null);
+    assert.equal(uploads.length, 0);
     const saved = writes.filter(function (w) { return w.collection === "rfds"; }).pop();
     assert.ok(saved);
     ["status", "gross", "ded", "net", "cash", "bdo", "other", "approvedBy", "approvedAt", "approvedOn", "pdfIncludesSignature", "signatureStamp"].forEach(function (key) {
@@ -225,7 +226,8 @@ describe("regenerate an approved RFD PDF", function () {
     const body = JSON.parse(res.body);
     assert.equal(body.dryRun, true);
     assert.equal(body.approvedPdfUrl, null);
-    assert.equal(body.rendered, true);
+    assert.equal(body.rendered, false);
+    assert.equal(body.pdf, "skipped");
     assert.equal(body.approvedAt, rec.approvedAt);
     assert.equal(body.net, 900);
     assert.equal(writes.length, 0);

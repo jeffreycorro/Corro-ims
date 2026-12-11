@@ -1,6 +1,6 @@
 "use strict";
 
-const { supabaseUrl, serviceRole } = require("./supabase");
+const { asTimeout, outboundSignal, supabaseUrl, serviceRole } = require("./supabase");
 const { codedError } = require("./coded-error");
 
 const BUCKET = "hr-uploads";
@@ -44,8 +44,11 @@ async function storageFetch(method, path, body) {
         accept: "application/json",
       },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: outboundSignal(),
     });
-  } catch {
+  } catch (err) {
+    const timed = asTimeout(err, "Supabase Storage");
+    if (timed) throw timed;
     throw codedError("server_unavailable", "Supabase Storage did not answer.");
   }
   const text = await res.text();
@@ -149,8 +152,11 @@ async function putObject(path, bytes, contentType) {
         "x-upsert": "true",
       },
       body,
+      signal: outboundSignal(),
     });
-  } catch {
+  } catch (err) {
+    const timed = asTimeout(err, "Supabase Storage");
+    if (timed) throw timed;
     throw codedError("server_unavailable", "Supabase Storage did not answer.");
   }
   if (!res.ok) {
@@ -185,8 +191,11 @@ async function statObject(path) {
     res = await fetch(`${url}/storage/v1/object/${BUCKET}/${encodeObjectPath(clean)}`, {
       method: "HEAD",
       headers: { apikey: key, authorization: `Bearer ${key}` },
+      signal: outboundSignal(),
     });
-  } catch {
+  } catch (err) {
+    const timed = asTimeout(err, "Supabase Storage");
+    if (timed) throw timed;
     throw codedError("server_unavailable", "Supabase Storage did not answer.");
   }
   if (res.status === 400 || res.status === 404) return false;
@@ -205,8 +214,11 @@ async function readObject(path) {
     res = await fetch(`${url}/storage/v1/object/${BUCKET}/${encodeObjectPath(clean)}`, {
       method: "GET",
       headers: { apikey: key, authorization: `Bearer ${key}` },
+      signal: outboundSignal(),
     });
-  } catch {
+  } catch (err) {
+    const timed = asTimeout(err, "Supabase Storage");
+    if (timed) throw timed;
     throw codedError("server_unavailable", "Supabase Storage did not answer.");
   }
   if (!res.ok) {
