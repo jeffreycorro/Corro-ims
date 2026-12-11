@@ -3,6 +3,46 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { pathToFileURL } = require("url");
+
+/* 2026-12-11f: puppeteer-core 25 and @sparticuz/chromium 158 are ES modules
+   only. Node 24 on a Mac can require() them; the Node that runs the Netlify
+   functions cannot (ERR_REQUIRE_ESM), so every payroll and RFD PDF fell back
+   or failed. Try require() first, then import() the file require.resolve
+   finds. The import() lives in a Function so esbuild leaves it alone, and it
+   takes a file URL so it does not depend on where the bundle runs from. */
+const importEsm = new Function("url", "return import(url);");
+/* literal require() calls, so the Netlify bundler still packs both modules */
+const LOADERS = {
+  "puppeteer-core": {
+    load: function () { return require("puppeteer-core"); },
+    resolve: function () { return require.resolve("puppeteer-core"); },
+  },
+  "@sparticuz/chromium": {
+    load: function () { return require("@sparticuz/chromium"); },
+    resolve: function () { return require.resolve("@sparticuz/chromium"); },
+  },
+};
+const esmCache = {};
+async function loadModule(name, deps) {
+  deps = deps || {};
+  if (!deps.require && esmCache[name]) return esmCache[name];
+  const own = LOADERS[name];
+  if (!own && !deps.require) throw new Error("Unknown PDF module " + name);
+  const load = deps.require ? function () { return deps.require(name); } : own.load;
+  const resolve = deps.require ? function () { return deps.require.resolve(name); } : own.resolve;
+  let mod;
+  try {
+    mod = load();
+  } catch (err) {
+    const code = err && err.code;
+    if (code !== "ERR_REQUIRE_ESM" && code !== "ERR_REQUIRE_ASYNC_MODULE") throw err;
+    /* the module namespace, as require() of an ES module gives on newer Node */
+    mod = await (deps.importEsm || importEsm)(pathToFileURL(resolve()).href);
+  }
+  if (!deps.require) esmCache[name] = mod;
+  return mod;
+}
 
 function decodeDataUrl(url) {
   const s = String(url || "");
@@ -366,7 +406,7 @@ async function sparticuzLaunch(overrides) {
   let loaded = overrides.chromium || null;
   try {
     markAmazonLinux();
-    if (!loaded) loaded = chromiumModule(require("@sparticuz/chromium"));
+    if (!loaded) loaded = chromiumModule(await loadModule("@sparticuz/chromium"));
   } catch (e) {
     noteLaunch(e, "");
     console.error("HR payroll PDF renderer:", lastLaunch.message);
@@ -395,7 +435,7 @@ async function sparticuzLaunch(overrides) {
       }
       return null;
     }
-    const puppeteer = overrides.puppeteer || require("puppeteer-core");
+    const puppeteer = overrides.puppeteer || await loadModule("puppeteer-core");
     const args = await puppeteer.defaultArgs({ args: loaded.args, headless: "shell" });
     noteLaunch(null, executablePath);
     lastLaunch.message = "";
@@ -463,7 +503,7 @@ async function browserPdf(html, opts) {
   let puppeteer = opts.puppeteer || null;
   if (!puppeteer) {
     try {
-      puppeteer = require("puppeteer-core");
+      puppeteer = await loadModule("puppeteer-core");
     } catch (e) {
       noteLaunch(e, "");
       console.error("HR payroll PDF renderer:", lastLaunch.message);
@@ -727,4 +767,5 @@ module.exports = {
   serverChromiumBin,
   sparticuzLaunch,
   renderPrintPdf,
+  loadModule,
 };

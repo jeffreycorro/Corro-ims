@@ -124,12 +124,12 @@ function attempts() {
 }
 
 describe("chromium PDF deadline", function () {
-  it("is build 2026-12-11e and keeps the chromium path under the edge cutoff", function () {
+  it("is build 2026-12-11f and keeps the chromium path under the edge cutoff", function () {
     const root = path.join(__dirname, "..");
     const html = fs.readFileSync(path.join(root, "public/index.html"), "utf8");
     const src = fs.readFileSync(path.join(root, "netlify/lib/print-pdf.js"), "utf8");
     const approve = fs.readFileSync(path.join(root, "netlify/lib/hr-approve-action.js"), "utf8");
-    assert.match(html, /const BUILD = "2026-12-11e"/);
+    assert.match(html, /const BUILD = "2026-12-11f"/);
     assert.match(src, /LAUNCH_TIMEOUT_MS = 15000/);
     assert.match(src, /PAGE_TIMEOUT_MS = 10000/);
     assert.match(src, /PACK_DOWNLOAD_MS = 15000/);
