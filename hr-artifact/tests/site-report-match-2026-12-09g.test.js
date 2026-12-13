@@ -112,19 +112,21 @@ function reportBody(extra) {
 }
 
 describe("2026-12-09g today or yesterday", () => {
-  it("only the day it is made, or the day before", () => {
+  it("the day it is made, or up to two days before", () => {
+    assert.equal(lib.LATE_OT_FILING_DAYS, 2);
     assert.deepEqual(lib.workDateOf("", "2026-12-09"), { date: "2026-12-09", late: false });
     assert.deepEqual(lib.workDateOf("2026-12-09", "2026-12-09"), { date: "2026-12-09", late: false });
     assert.deepEqual(lib.workDateOf("2026-12-08", "2026-12-09"), { date: "2026-12-08", late: true });
-    assert.equal(lib.workDateOf("2026-12-07", "2026-12-09").error.code, "bad_date");
-    assert.equal(lib.workDateOf("2026-12-10", "2026-12-09").error.error, "Pick today or yesterday.");
+    assert.deepEqual(lib.workDateOf("2026-12-07", "2026-12-09"), { date: "2026-12-07", late: true }, "two days back is still in the window");
+    assert.equal(lib.workDateOf("2026-12-06", "2026-12-09").error.code, "bad_date");
+    assert.equal(lib.workDateOf("2026-12-10", "2026-12-09").error.error, "A report can't be for a future date.");
     assert.deepEqual(lib.workDateOf("2026-12-01", "2026-12-02"), { date: "2026-12-01", late: true });
     assert.deepEqual(lib.workDateOf("2026-02-28", "2026-03-01"), { date: "2026-02-28", late: true }, "across a month");
   });
 
   it("a report for yesterday is saved on yesterday and the receipt says filed late", async () => {
     const s = store();
-    const out = await run(handler(s), reportBody({ forDate: "2026-12-08" }));
+    const out = await run(handler(s), reportBody({ forDate: "2026-12-08", lateReason: "The signal came back the next morning" }));
     assert.equal(out.status, 200, JSON.stringify(out.body));
     assert.equal(out.body.date, "2026-12-08");
     assert.equal(out.body.late, true);
@@ -135,13 +137,13 @@ describe("2026-12-09g today or yesterday", () => {
     assert.equal(today.body.late, false);
   });
 
-  it("an older date is refused; overtime is refused on a report for yesterday", async () => {
-    const old = await run(handler(store()), reportBody({ forDate: "2026-12-07" }));
+  it("an older date is refused; a late report without a reason is refused", async () => {
+    const old = await run(handler(store()), reportBody({ forDate: "2026-12-06", lateReason: "Three days late" }));
     assert.equal(old.status, 400);
     assert.equal(old.body.code, "bad_date");
     const ot = await run(handler(store()), reportBody({ forDate: "2026-12-08", ot: { start: "18:00", task: "pour", reason: "truck", people: [{ id: pid("e1253"), until: "21:00" }] } }));
     assert.equal(ot.status, 400);
-    assert.match(ot.body.error, /Overtime can't go on a report for yesterday/);
+    assert.equal(ot.body.code, "late_reason");
   });
 
   it("the crew list is for the day picked; yesterday asks no overtime", async () => {
@@ -157,15 +159,19 @@ describe("2026-12-09g today or yesterday", () => {
     assert.equal(bad.body.code, "bad_date");
   });
 
-  it("the phone: Today / Yesterday, the date sent with the crew call and the report, no overtime box for yesterday", () => {
+  it("the phone: a report date up to 2 days back, sent with the crew call and the report, overtime still on a late day", () => {
     assert.doesNotThrow(() => new vm.Script(src));
-    assert.match(page, /data-day="0" class="on">Today/);
-    assert.match(page, /data-day="-1">Yesterday/);
-    assert.match(page, /HR sees it as filed late, and it has no overtime/);
+    assert.match(page, /id="rep-date"/);
+    assert.match(page, /id="late-reason"/);
+    assert.match(src, /var LATE_OT_FILING_DAYS = 2;/);
+    assert.match(src, /el\.max = t;/);
+    assert.match(src, /el\.min = min;/);
+    assert.match(src, /A report can't be for a future date|v > t\) v = t/);
     assert.match(src, /if \(wantDay\) ask\.date = wantDay;/);
     assert.match(src, /if \(forDate\) payload\.forDate = forDate;/);
-    assert.match(src, /if \(!site \|\| !me \|\| !part \|\| forDate\) \{ box\.hidden = true; return; \}/);
-    assert.match(src, /function otPayload\(\) \{\s+if \(forDate\) return null;/);
+    assert.match(src, /if \(forDate\) payload\.lateReason = lateReason\.trim\(\);/);
+    assert.match(src, /if \(!site \|\| !me \|\| !part\) \{ box\.hidden = true; return; \}/);
+    assert.doesNotMatch(src, /function otPayload\(\) \{\s+if \(forDate\) return null;/);
     assert.match(src, /report" \+ \(forDate \? " for " \+ shortDay\(forDate\) : ""\)/, "the photo stamp says which day");
     assert.match(src, /forDate = "";\s+drawDays\(\);\s+if \(site\) loadCrew\(\);/, "after sending, back to today");
   });

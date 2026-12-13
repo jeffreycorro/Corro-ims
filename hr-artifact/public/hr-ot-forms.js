@@ -1083,3 +1083,34 @@ function hrOtSignedCopyRequired(ctx) {
   if (!Object.prototype.hasOwnProperty.call(st, "otSignedCopyRequired")) return false;
   return hrOtFlagOn(st.otSignedCopyRequired);
 }
+
+/* Late Morning OT Reports and Afternoon OT Plans in this pay period, for the
+   approver. A report filed on its own day is not listed. */
+function hrLateOtReviewHtml(from, to, ctx) {
+  var rows = [];
+  function take(doc, kind) {
+    if (!doc || !hrOtFlagOn(doc.lateFiled)) return;
+    var d = hrOtDay(doc.otDate);
+    if (!d) return;
+    if (from && d < hrOtDay(from)) return;
+    if (to && d > hrOtDay(to)) return;
+    rows.push({ doc: doc, kind: kind, date: d });
+  }
+  hrOtPlans(ctx).forEach(function (p) { take(p, "Afternoon OT Plan"); });
+  hrOtReports(ctx).forEach(function (r) { take(r, "Morning OT Report"); });
+  if (!rows.length) return "";
+  rows.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+  var h = '<div class="note" id="pay-late-ot" style="border-left-color:var(--warn);margin-bottom:12px"><b>Late overtime filing.</b> ';
+  rows.forEach(function (item, i) {
+    var doc = item.doc;
+    var when = String(doc.filedAt || "").replace("T", " ").slice(0, 16);
+    if (i) h += " ";
+    h += hrOtEsc(item.kind) + " for " + hrOtEsc(item.date) + " was filed late"
+      + (when ? " at " + hrOtEsc(when) : "")
+      + (doc.filedBy ? " by " + hrOtEsc(doc.filedBy) : "")
+      + (doc.lateReason ? " — " + hrOtEsc(doc.lateReason) : "")
+      + ".";
+  });
+  h += "</div>";
+  return h;
+}

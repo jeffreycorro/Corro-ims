@@ -2321,7 +2321,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-12-11g";
+const BUILD = "2026-12-11h";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -25606,6 +25606,7 @@ function viewPayrollRun(){
    + ' <button class="btn sm" id="pay-toattend">Open Daily Manpower</button>'
    + ' <button class="btn sm" id="pay-tocontrib">Contributions per head</button>'
    + ' <button class="btn sm" id="pay-paste">Paste manpower JSON</button></div>';
+  if(typeof hrLateOtReviewHtml==="function") h+=hrLateOtReviewHtml(per.from, per.to);
 
   if(cov<dates.length){
     const missing=dates.filter(d=>!dailyGet(d));

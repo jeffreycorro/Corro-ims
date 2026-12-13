@@ -4,6 +4,13 @@
  * Morning and afternoon site reports (build 2026-12-08l; files 2026-12-09d;
  * the date, the morning/afternoon match and HR's edits 2026-12-09g).
  *
+ * A Morning or Afternoon report can be filed for today, or up to
+ * LATE_OT_FILING_DAYS before today. A later day is filed late: it keeps
+ * overtime (hours, task, times, who), needs a short reason, and is flagged
+ * with who filed it and when. A future date is refused. If that overtime
+ * date is already in a submitted or approved payroll, the late filing is
+ * refused so the payroll is not changed.
+ *
  * Jeffrey, 9 Dec 2026 (09g): "you cant choose a date" → today or yesterday,
  * a report for yesterday flagged as filed late; "when making morning report
  * you should match it. and note if theres no match or the person in the
@@ -58,6 +65,10 @@ const FILE_TYPES = Object.freeze(Object.keys(FILE_KINDS).map(function (k) { retu
 const FILE_DATA_RE = /^data:[^;,]{0,120}(?:;[^;,]{0,60})*;base64,([A-Za-z0-9+/]*={0,2})$/;
 const MAX_WORK = 2000;
 const MAX_PEOPLE = 400;
+/* One window for a late Morning or Afternoon report. Today, or this many
+   days before today. The phone page uses the same number. */
+const LATE_OT_FILING_DAYS = 2;
+const LATE_REASON_MIN = 3;
 const CLIENT_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
 const OFFICE = "CORCONDEV Office";
 
@@ -140,17 +151,73 @@ function fail(code, error) {
 /* ---- 2026-12-09g: the date, the match and HR's edits ---- */
 
 /* asked = the date the phone picked ("" = today); made = the Manila date the
-   report was made (lib/time-clock countedTime). Today or yesterday only. */
+   report was made (lib/time-clock countedTime). Today, or up to
+   LATE_OT_FILING_DAYS before that. A future date is refused. */
 function workDateOf(asked, made) {
+  const m = str(made).trim().slice(0, 10);
   const a = str(asked).trim().slice(0, 10);
-  if (!a || a === made) return { date: made, late: false };
-  if (a === addDays(made, -1)) return { date: a, late: true };
-  return fail("bad_date", "Pick today or yesterday.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(m)) return fail("bad_date", "Pick a report date.");
+  if (!a || a === m) return { date: m, late: false };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(a)) return fail("bad_date", "Pick a report date.");
+  if (a > m) return fail("bad_date", "A report can't be for a future date.");
+  const oldest = addDays(m, -LATE_OT_FILING_DAYS);
+  if (a < oldest) return fail("bad_date", "Pick a date from today back " + LATE_OT_FILING_DAYS + " days.");
+  return { date: a, late: true };
 }
 
-function otAsked(raw) {
-  const r = raw && typeof raw === "object" ? raw : {};
-  return Array.isArray(r.people) && r.people.length > 0;
+/* A late filing needs a short reason. On time, no reason. */
+function lateReasonOf(raw, late) {
+  if (!late) return { reason: "" };
+  const reason = otText(raw);
+  if (reason.length < LATE_REASON_MIN) return fail("late_reason", "A late report needs a short reason.");
+  return { reason: reason };
+}
+
+/* submitted or approved (including the older finalized wording). A draft,
+   a returned run, and a run with no status are not closed. */
+function payRunClosedStatus(run) {
+  const s = str(run && run.status).trim().toLowerCase();
+  if (s === "submitted" || s === "submitted for approval") return "submitted";
+  if (s === "approved" || s === "finalized" || s === "approved/finalized") return "approved";
+  return "";
+}
+
+/* The overtime date a late report would write. Afternoon: the report's day
+   (overtime that night). Morning: the night the report confirms. No overtime
+   on the report means nothing to block. */
+function otDatesToGuard(part, workDate, ot) {
+  const o = ot || {};
+  const dates = [];
+  if (part === "pm" && o.kind === "plan" && Array.isArray(o.rows) && o.rows.length) dates.push(str(workDate).slice(0, 10));
+  if (part === "am" && o.kind === "confirm") {
+    const d = str(o.otDate).slice(0, 10);
+    const has = (Array.isArray(o.rows) && o.rows.length) || (Array.isArray(o.unanswered) && o.unanswered.length);
+    if (d && has) dates.push(d);
+  }
+  return dates;
+}
+
+/* runs is an array of payrun documents, or the portal's {id: run} map.
+   null when the date is not inside a submitted or approved run. */
+function lateOtPayrunBlock(date, runs) {
+  const day = str(date).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const list = Array.isArray(runs) ? runs : Object.keys(runs || {}).map(function (k) {
+    const run = runs[k];
+    return run && typeof run === "object" ? Object.assign({ id: run.id || k }, run) : null;
+  });
+  for (let i = 0; i < list.length; i++) {
+    const run = list[i];
+    const closed = payRunClosedStatus(run);
+    if (!closed) continue;
+    const from = str(run.from).slice(0, 10);
+    const to = str(run.to).slice(0, 10);
+    if (from && to && day >= from && day <= to) {
+      return fail("payrun_closed", "This overtime date (" + day + ") is in a payroll that is already " + closed
+        + " (" + from + " to " + to + "). A late report can't change that payroll.");
+    }
+  }
+  return null;
 }
 
 /* The afternoon report a morning report is matched with: the site's latest
@@ -364,16 +431,31 @@ function reportRow(body, ctx, now) {
 
   const at = now || new Date();
   const counted = clock.countedTime(at, b);
-  /* 09g: the report is for the day it is made, or the day before */
+  /* The report is for the day it is made, or up to LATE_OT_FILING_DAYS before. */
   const when = workDateOf(b.forDate, clock.manilaDate(counted.at));
   if (when.status) return when;
   const day = when.date;
-  /* 08p: overtime tonight (afternoon) or last night (morning). 09g: not on
-     a report for yesterday: tonight has passed, and last night's plan is
-     the next morning's to answer. */
-  if (when.late && otAsked(b.ot)) return fail("bad_ot", "Overtime can't go on a report for yesterday. Untick it; HR files it on the OT forms.");
-  const ot = when.late ? { ot: {} } : part === "pm" ? otPlanOf(b.ot, c, people) : otConfirmOf(b.ot, c, day, c.lastNight);
-  if (ot.status) return ot;
+  const why = lateReasonOf(b.lateReason, when.late);
+  if (why.status) return why;
+  /* 08p: overtime tonight (afternoon) or last night (morning). A late report
+     keeps the same hours, task, times and names as one filed on the day. */
+  const otMade = part === "pm" ? otPlanOf(b.ot, c, people) : otConfirmOf(b.ot, c, day, c.lastNight);
+  if (otMade.status) return otMade;
+  if (when.late) {
+    const dates = otDatesToGuard(part, day, otMade.ot);
+    for (let i = 0; i < dates.length; i++) {
+      const blocked = lateOtPayrunBlock(dates[i], c.payruns);
+      if (blocked) return blocked;
+    }
+  }
+  const ot = {
+    ot: when.late ? Object.assign({}, otMade.ot, {
+      lateFiled: true,
+      filedAt: at.toISOString(),
+      filedBy: str(c.filer && c.filer.name),
+      lateReason: why.reason,
+    }) : otMade.ot,
+  };
   const lat = clock.num(b.lat);
   const lng = clock.num(b.lng);
   const hasFix = clock.validLatLng(lat, lng);
@@ -654,8 +736,12 @@ function receipt(row) {
     partLabel: PART_LABEL[row.part] || "",
     site: str(row.site),
     date: str(row.work_date),
-    /* 09g: a report for yesterday */
+    /* a report for an earlier day, within LATE_OT_FILING_DAYS */
     late: str(row.work_date) < clock.manilaDate(counted),
+    lateFiled: !!(row.ot && row.ot.lateFiled),
+    lateReason: str(row.ot && row.ot.lateReason),
+    filedAt: str((row.ot && row.ot.filedAt) || row.submitted_at),
+    filedBy: str((row.ot && row.ot.filedBy) || row.filer_name),
     clock: clock.manilaClock(counted),
     arrivedClock: clock.manilaClock(new Date(row.submitted_at)),
     offline: !!row.offline,
@@ -735,6 +821,8 @@ module.exports = {
   OT_START,
   MAX_PHOTOS,
   MAX_WORK,
+  LATE_OT_FILING_DAYS,
+  LATE_REASON_MIN,
   OFFICE,
   PARTS,
   PART_LABEL,
@@ -750,6 +838,10 @@ module.exports = {
   findSite,
   lastNightForPhone,
   lastNightOf,
+  lateOtPayrunBlock,
+  lateReasonOf,
+  otDatesToGuard,
+  payRunClosedStatus,
   missingColumnName,
   otConfirmOf,
   otHours,

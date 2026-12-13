@@ -26,7 +26,7 @@
   h2{font-size:17px;margin:0 0 8px}
   h2 .n{display:inline-block;width:24px;height:24px;border-radius:50%;background:var(--brand);color:#fff;font-size:13px;text-align:center;line-height:24px;margin-right:6px;vertical-align:1px}
   .ceb{display:block;color:var(--muted);font-size:12.5px;font-style:italic;font-weight:400}
-  input[type=text],input[type=search]{width:100%;font:inherit;font-size:18px;padding:12px;border:1px solid #b9c1cc;border-radius:10px;background:#fff}
+  input[type=text],input[type=search],input[type=date]{width:100%;font:inherit;font-size:18px;padding:12px;border:1px solid #b9c1cc;border-radius:10px;background:#fff;min-height:48px}
   .names{max-height:300px;overflow:auto;margin-top:8px;border:1px solid var(--line);border-radius:10px}
   .names button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid #eef0f3;border-radius:0;background:#fff;padding:12px 14px;min-height:48px;font-weight:600}
   .names button:last-child{border-bottom:0}
@@ -89,9 +89,12 @@
   .th{position:relative}
   .th img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;display:block}
   .th button{position:absolute;top:3px;right:3px;min-height:0;width:30px;height:30px;padding:0;border-radius:50%;background:rgba(0,0,0,.62);color:#fff;border:0;font-size:19px;line-height:30px}
-  /* 2026-12-09g: the day, the morning match, the Daily Manpower check */
-  .seg.day{margin-top:8px}
-  .seg.day button{min-height:46px;padding:6px 8px}
+  /* report date: today, or up to LATE_OT_FILING_DAYS before today */
+  #day-box{margin-top:8px}
+  #day-box label,#late-reason-box label{display:block;font-size:14px;font-weight:600}
+  #day-box .ceb,#late-reason-box .ceb{display:inline;margin-left:6px}
+  #late-reason-box{margin-top:8px}
+  #late-reason-box input{font-size:16px;padding:10px 12px;margin-top:4px}
   .match{font-size:14px;padding:8px 10px;border-radius:8px;background:#f3f5f8;margin-top:10px}
   .match.warn{background:#fff6e0;color:#5a3d00}
   .match .ceb{display:inline;margin-left:4px}
@@ -152,11 +155,16 @@
       <button type="button" data-part="am">Morning<span class="ceb">Buntag</span></button>
       <button type="button" data-part="pm">Afternoon<span class="ceb">Hapon</span></button>
     </div>
-    <div class="seg day" role="group" aria-label="Today or yesterday">
-      <button type="button" data-day="0" class="on">Today<span class="ceb" id="day-0">Karon</span></button>
-      <button type="button" data-day="-1">Yesterday<span class="ceb" id="day-1">Gahapon</span></button>
+    <div id="day-box">
+      <label for="rep-date">Report date<span class="ceb">Petsa — karon, o hangtod 2 ka adlaw sa wala pa</span></label>
+      <input type="date" id="rep-date" aria-label="Report date">
     </div>
-    <div class="muted small" id="day-note" hidden>For a report that was not sent yesterday. HR sees it as filed late, and it has no overtime.<span class="ceb">Para sa report nga wala ma-send gahapon. Makita sa HR nga late, ug walay overtime.</span></div>
+    <div class="muted small" id="day-note" hidden></div>
+    <div id="late-reason-box" hidden>
+      <label for="late-reason">Why this report is late<span class="ceb">Nganong na-late</span>
+        <input type="text" id="late-reason" maxlength="300" placeholder="Short reason" autocomplete="off">
+      </label>
+    </div>
 
     <h2 style="margin-top:16px"><span class="n">4</span>Who is at the site<span class="ceb">Tsekan kung kinsa ang naa sa site</span></h2>
     <div class="muted small" id="crew-count"></div>
@@ -246,8 +254,10 @@
   var otPm = { on: false, start: "18:00", task: "", reason: "", pick: {} };   /* pick: {crewId: until} */
   var otAm = { ans: {}, extra: [], description: "" };                         /* ans: {crewId: {did, until, noReason, noNote}} */
   var lastNight = null;     /* {otDate, start, task, people:[{id, name, until, hours}]} from the server */
-  /* 2026-12-09g */
-  var forDate = "";         /* "" = today; yesterday's date for a report filed late */
+  /* Same window as LATE_OT_FILING_DAYS in netlify/lib/site-report.js */
+  var LATE_OT_FILING_DAYS = 2;
+  var forDate = "";         /* "" = today; an earlier date, at most LATE_OT_FILING_DAYS back */
+  var lateReason = "";
   var prevPm;               /* the afternoon report this morning is matched with: undefined = not known (no signal), null = none */
   var dmStarted = null;     /* Daily Manpower for the report's day opened by HR; null = not known */
 
@@ -411,23 +421,41 @@
     ready();
   }
 
-  /* ---- 2026-12-09g: today or yesterday ---- */
+  /* Report date: today, or up to LATE_OT_FILING_DAYS before today. Future dates stay blocked. */
   function addDay(d, n) { return new Date(Date.parse(d + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10); }
   function shortDay(d) { return manila(new Date(Date.parse(d + "T12:00:00+08:00")), { weekday: "short", day: "numeric", month: "short" }); }
   function reportDate() { return forDate || today(); }
   function drawDays() {
     var t = today();
-    $("day-0").textContent = shortDay(t);
-    $("day-1").textContent = shortDay(addDay(t, -1));
-    Array.prototype.forEach.call(document.querySelectorAll("[data-day]"), function (b) {
-      b.className = (b.getAttribute("data-day") === "-1") === !!forDate ? "on" : "";
-    });
-    $("day-note").hidden = !forDate;
+    var el = $("rep-date");
+    var min = addDay(t, -LATE_OT_FILING_DAYS);
+    if (el) {
+      el.max = t;
+      el.min = min;
+      var shown = forDate && forDate >= min && forDate <= t ? forDate : t;
+      if (el.value !== shown) el.value = shown;
+    }
+    var late = !!forDate;
+    var note = $("day-note");
+    if (note) {
+      note.hidden = !late;
+      note.innerHTML = late
+        ? "Filed late, for " + esc(shortDay(forDate)) + ". Overtime hours and the other details can still be entered. A short reason is required."
+          + '<span class="ceb">Late nga report. Puwede gihapon ang overtime. Kinahanglan ang rason.</span>'
+        : "";
+    }
+    var box = $("late-reason-box");
+    if (box) box.hidden = !late;
   }
-  function setDay(n) {
-    var want = n === -1 ? addDay(today(), -1) : "";
-    if (want === forDate) return;
-    forDate = want;
+  function applyReportDate(value) {
+    var t = today();
+    var min = addDay(t, -LATE_OT_FILING_DAYS);
+    var v = String(value || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || v > t) v = t;
+    if (v < min) v = min;
+    var next = v === t ? "" : v;
+    if (next === forDate) { drawDays(); return; }
+    forDate = next;
     drawDays();
     if (site) loadCrew();
     drawOt();
@@ -499,7 +527,7 @@
     if (wantDay) ask.date = wantDay;
     call(ask).then(function (out) {
       if (site !== want || forDate !== wantDay) return;
-      lastNight = wantDay ? null : out.lastNight || null;
+      lastNight = out.lastNight || null;
       prevPm = out.prevPm || null;
       dmStarted = !!out.dmStarted;
       setCrew(out.people || []);
@@ -590,8 +618,7 @@
   function dayLabel(d) { return manila(new Date(Date.parse(d + "T12:00:00+08:00")), { weekday: "long", day: "numeric", month: "short" }); }
   function drawOt() {
     var box = $("ot-box");
-    /* 09g: a report for yesterday has no overtime */
-    if (!site || !me || !part || forDate) { box.hidden = true; return; }
+    if (!site || !me || !part) { box.hidden = true; return; }
     box.hidden = false;
     if (part === "pm") drawOtPm(); else drawOtAm();
   }
@@ -664,7 +691,7 @@
     return Object.keys(otAm.ans).some(function (id) { return otAm.ans[id] && otAm.ans[id].did === true; });
   }
   function otMissing() {
-    if (forDate) return "";
+    if (forDate && lateReason.trim().length < 3) return "Write a short reason for filing this report late.";
     if (part === "pm") {
       if (!otPm.on) return "";
       var ids = Object.keys(otPm.pick);
@@ -698,7 +725,6 @@
     return "";
   }
   function otPayload() {
-    if (forDate) return null;
     if (part === "pm") {
       if (!otPm.on || !Object.keys(otPm.pick).length) return null;
       return { start: otPm.start, task: otPm.task.trim(), reason: otPm.reason.trim(), people: Object.keys(otPm.pick).map(function (id) { return { id: id, until: otPm.pick[id] }; }) };
@@ -923,6 +949,7 @@
       _label: (part === "am" ? "Morning" : "Afternoon") + " — " + site + (forDate ? " (for " + shortDay(forDate) + ")" : ""),
     };
     if (forDate) payload.forDate = forDate;
+    if (forDate) payload.lateReason = lateReason.trim();
     var ot = otPayload();
     if (ot) payload.ot = ot;
     if (files.length) payload.files = files.map(function (f) { return { name: f.name, data: f.data }; });
@@ -1012,6 +1039,9 @@
     drawThumbs();
     crew.forEach(function (p) { p.present = p.timedIn; });
     drawCrew();
+    lateReason = "";
+    var reasonEl = $("late-reason");
+    if (reasonEl) reasonEl.value = "";
     forDate = "";
     drawDays();
     if (site) loadCrew();
@@ -1068,9 +1098,8 @@
     if (p) pickMe(p);
   });
   $("change").onclick = unpickMe;
-  Array.prototype.forEach.call(document.querySelectorAll("[data-day]"), function (b) {
-    b.addEventListener("click", function () { setDay(Number(b.getAttribute("data-day"))); });
-  });
+  $("rep-date").addEventListener("change", function () { applyReportDate($("rep-date").value); });
+  $("late-reason").addEventListener("input", function () { lateReason = $("late-reason").value; ready(); });
   Array.prototype.forEach.call(document.querySelectorAll("[data-part]"), function (b) {
     b.addEventListener("click", function () { setPart(b.getAttribute("data-part")); });
   });
@@ -1203,6 +1232,7 @@
       drawRecent();
     });
   }
+  drawDays();
   load();
   /* opens with no signal after the first visit (public/report-sw.js) */
   if ("serviceWorker" in navigator) {
