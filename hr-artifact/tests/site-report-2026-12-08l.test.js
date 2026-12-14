@@ -346,7 +346,7 @@ describe("2026-12-08l HR collates", () => {
 
   it("the screen: both reports side by side, photos, flags and what Accept changes", () => {
     const S = portal();
-    S.ui.sr = { date: "2026-12-08", loadedFor: "2026-12-08", rows: [am, pm], photos: { "2026-12-08/a-1.jpg": "https://signed.example/a-1" }, choice: {}, show: "waiting" };
+    S.ui.sr = { date: "2026-12-08", loadedFor: "waiting" /* 14c: Waiting is all days */, rows: [am, pm], photos: { "2026-12-08/a-1.jpg": "https://signed.example/a-1" }, choice: {}, show: "waiting" };
     const out = sr.viewHtml(host(S, []), S);
     assert.match(out, /corcondev-hr\.netlify\.app\/report/);
     assert.match(out, /<h3>Tawason Yard 2<\/h3>/);
@@ -355,13 +355,16 @@ describe("2026-12-08l HR collates", () => {
     assert.match(out, /Use the report: site Tawason Yard 2/);
     assert.match(out, /data-sr-accept="2026-12-08\|tawason yard 2"/);
     assert.match(out, /here in the morning, not in the afternoon/);
-    assert.match(out, /Nothing reaches Daily Manpower until you Accept/);
-    assert.match(out, /data-sr-print>Print the day's site report/);
+    /* 14c: the same promise, in three steps; the day's print is under One day */
+    assert.match(out, /Nothing goes on Daily Manpower until you press Accept/);
+    assert.match(out, /To see or print one day, pick <b>One day<\/b>/);
+    S.ui.sr = Object.assign({}, S.ui.sr, { show: "all", loadedFor: "2026-12-08" });
+    assert.match(sr.viewHtml(host(S, []), S), /data-sr-print>Print the day's site report/);
   });
 
   it("Accept writes Daily Manpower through dailySave, then marks the reports accepted", async () => {
     const S = portal();
-    S.ui.sr = { date: "2026-12-08", loadedFor: "2026-12-08", rows: [am, pm], photos: {}, choice: {}, show: "waiting" };
+    S.ui.sr = { date: "2026-12-08", loadedFor: "waiting" /* 14c: Waiting is all days */, rows: [am, pm], photos: {}, choice: {}, show: "waiting" };
     const saved = [];
     const calls = [];
     const was = global.fetch;
@@ -399,7 +402,7 @@ describe("2026-12-08l HR collates", () => {
   it("Accept refuses a day Daily Manpower has not started", () => {
     const S = portal();
     S.daily = {};
-    S.ui.sr = { date: "2026-12-08", loadedFor: "2026-12-08", rows: [am], photos: {}, choice: {}, show: "waiting" };
+    S.ui.sr = { date: "2026-12-08", loadedFor: "waiting" /* 14c: Waiting is all days */, rows: [am], photos: {}, choice: {}, show: "waiting" };
     const out = sr.viewHtml(host(S, []), S);
     assert.match(out, /day not started/);
   });
@@ -520,6 +523,6 @@ describe("2026-12-08l wiring", () => {
   });
 
   it("is build 2026-12-09h", () => {
-    assert.match(html, /const BUILD = "2026-12-14b"/);
+    assert.match(html, /const BUILD = "2026-12-14c"/);
   });
 });

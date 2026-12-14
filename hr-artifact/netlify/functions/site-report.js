@@ -41,6 +41,8 @@ const TABLE = "/rest/v1/hr_site_reports";
 const BUCKET = "hr-site-reports";
 const FILE_BUCKET = "hr-site-report-files";
 const PHOTO_URL_SECONDS = 3600;
+/* 2026-12-14c: how far back HR's "Waiting" list looks (the list reads at most 62 days) */
+const WAITING_DAYS = 45;
 
 let SEP_ROSTER = null;
 function sepRoster() {
@@ -265,6 +267,13 @@ function defaultStore() {
       }
     },
     /* 09g: the afternoon reports a morning report is matched with */
+    /* 2026-12-14c: the site and day of every report still waiting */
+    async waitingKeys(from, to) {
+      const query = "select=work_date,site&status=eq.New"
+        + "&work_date=gte." + enc(from) + "&work_date=lte." + enc(to) + "&order=work_date.asc&limit=2000";
+      const rows = await supabase.rest({ method: "GET", path: TABLE, query: query });
+      return Array.isArray(rows) ? rows : [];
+    },
     async pmReports(from, to) {
       const query = "select=id,work_date,part,site,status,counted_at,submitted_at,filer_name,people&part=eq.pm&status=neq.Rejected"
         + "&work_date=gte." + enc(from) + "&work_date=lte." + enc(to) + "&order=counted_at.asc&limit=500";
@@ -470,10 +479,48 @@ function makeHandler(deps) {
     return json(200, Object.assign(sr.receipt(Object.assign({}, made.row, saved)), { now: at.toISOString() }));
   }
 
+  /* 2026-12-14c: HR's "Waiting" list is every site and day that still has a
+     waiting report, oldest first, whatever day it is for. All of that site's
+     reports for the day come along (an accepted afternoon beside a waiting
+     morning). count:true answers only how many, for the menu. */
+  async function waitingRange(body) {
+    const today = clock.manilaDate(now());
+    const from = new Date(Date.parse(today + "T00:00:00Z") - WAITING_DAYS * 86400000).toISOString().slice(0, 10);
+    let keys;
+    if (typeof store.waitingKeys === "function") keys = await store.waitingKeys(from, today);
+    else keys = (await store.listReports(from, today)).filter(function (r) { return r && r.status === "New"; });
+    const want = {};
+    let first = "";
+    let last = "";
+    (keys || []).forEach(function (k) {
+      const d = String((k && k.work_date) || "").slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !k.site) return;
+      want[d + "|" + sr.siteKey(k.site)] = true;
+      if (!first || d < first) first = d;
+      if (!last || d > last) last = d;
+    });
+    const count = Object.keys(want).length;
+    if (body.count) return { count: count };
+    if (!count) return { count: 0, from: today, to: today, rows: [] };
+    const rows = (await store.listReports(first, last)).filter(function (r) {
+      return r && want[String(r.work_date || "").slice(0, 10) + "|" + sr.siteKey(r.site)];
+    });
+    return { count: count, from: first, to: last, rows: rows };
+  }
+
   async function list(body) {
-    const range = clock.rangeOf(body, now());
-    if (range.error) return json(400, range.error);
-    const rows = await store.listReports(range.from, range.to);
+    let range;
+    let rows;
+    if (body.waiting === true) {
+      const w = await waitingRange(body);
+      if (body.count) return json(200, { ok: true, waiting: true, count: w.count });
+      range = { from: w.from, to: w.to };
+      rows = w.rows;
+    } else {
+      range = clock.rangeOf(body, now());
+      if (range.error) return json(400, range.error);
+      rows = await store.listReports(range.from, range.to);
+    }
     const paths = [];
     rows.forEach(function (r) { (r.photo_paths || []).forEach(function (p) { if (p) paths.push(p); }); });
     let photos = {};
@@ -489,10 +536,11 @@ function makeHandler(deps) {
     let prev = [];
     if (body.withPrev && typeof store.pmReports === "function") {
       const pf = new Date(Date.parse(range.from + "T00:00:00Z") - 3 * 86400000).toISOString().slice(0, 10);
-      const pt = new Date(Date.parse(range.from + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
+      /* 14c: a waiting list spans days, so its mornings meet afternoons already accepted inside it too */
+      const pt = body.waiting === true ? range.to : new Date(Date.parse(range.from + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
       try { prev = await store.pmReports(pf, pt); } catch (e) { prev = []; }
     }
-    return json(200, { ok: true, from: range.from, to: range.to, rows: rows, photos: photos, files: files, prev: prev });
+    return json(200, Object.assign({ ok: true, from: range.from, to: range.to, rows: rows, photos: photos, files: files, prev: prev }, body.waiting === true ? { waiting: true } : {}));
   }
 
   /* 09g: HR changes who is on a waiting report and who is here */

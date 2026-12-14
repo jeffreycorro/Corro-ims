@@ -240,7 +240,8 @@ describe("2026-12-09g the morning matched with the last afternoon", () => {
     assert.equal(sr.flagsFor(g, { today: "2026-12-09" }).filter((f) => /prev/.test(f.k)).length, 0, "an older server sends no prev: no flag");
     const same = amOf("sr_am9c", "2026-12-09", [P("e1253", "Dela Cruz, Juan", true)]);
     assert.equal(sr.flagsFor(sr.groupReports([same])[0], { prevPm: prev }).filter((f) => f.k === "prev_same").length, 1);
-    assert.match(screen, /action: "list", from: date, to: date, withPrev: true/);
+    /* 14c: one day, or every waiting report; both ask for the afternoons before */
+    assert.match(screen, /\{ action: "list", waiting: true, withPrev: true \} : \{ action: "list", from: want, to: want, withPrev: true \}/);
   });
 
   it("a report filed for yesterday is flagged filed late on HR's screen and the print", () => {
@@ -420,7 +421,8 @@ describe("2026-12-09g Accept: what HR still does by hand", () => {
   it("Accept keeps the list with the report, and shows it at the top until closed", () => {
     assert.match(screen, /notOnDayNames: g\.plan\.notOnDay\.slice\(\), todo: todo,/);
     assert.match(screen, /f\.sr\.summary = \{ site: g\.site, date: g\.date, items: todo, notes: otDone\.notes\.slice\(\), changes: n \};/);
-    assert.match(screen, /if \(sr\.summary && sr\.summary\.date === date\) h \+= summaryHtml\(sr\.summary\);/);
+    /* 14c: the waiting list spans days, so the summary shows there whatever its day */
+    assert.match(screen, /if \(sr\.summary && \(!oneDay \|\| sr\.summary\.date === date\)\) h \+= summaryHtml\(sr\.summary\);/);
     assert.match(screen, /<b>What to do on Daily Manpower by hand<\/b>/);
     assert.match(screen, /<b>Left for HR on Daily Manpower<\/b>/);
     assert.match(screen, /Nothing to add by hand: Daily Manpower matches the report\./);
