@@ -416,9 +416,9 @@
     $("work").placeholder = p === "am"
       ? "What the crew will work on today (optional) · Unsa ang trabahoon karon"
       : "What the crew finished today (optional) · Unsa ang nahuman karon";
-    drawOt();
-    drawMatch();
-    ready();
+    if (p === "am") seedMorningFromAfternoon();
+    if (crew.length) drawCrew();
+    else { drawOt(); drawMatch(); ready(); }
   }
 
   /* Report date: today, or up to LATE_OT_FILING_DAYS before today. Future dates stay blocked. */
@@ -477,7 +477,8 @@
       } else if (!prevPm) {
         warn = true;
         h = "No afternoon report from " + esc(shortDay(addDay(day, -1))) + " to match this morning with. HR will see it."
-          + '<span class="ceb">Walay report sa hapon nga matandi.</span>';
+          + " The afternoon report must be filed first. You can still send this morning report, but HR cannot accept it until that afternoon report is filed."
+          + '<span class="ceb">I-file una ang report sa hapon. Ma-send ra ni, pero dili kini ma-accept sa HR hangtod naa ang hapon.</span>';
       } else {
         var then = {};
         prevPm.people.forEach(function (x) { if (x.present && x.id) then[x.id] = true; });
@@ -561,7 +562,27 @@
       have[p.id] = true;
       crew.push({ id: p.id, name: p.name, timedIn: false, fromElsewhere: false, added: true, present: was[p.id] != null ? was[p.id] : false });
     });
+    if (part === "am") seedMorningFromAfternoon();
     drawCrew();
+  }
+  /* Morning starts from the previous afternoon's people: tick who was here,
+     and add anyone from that report who is not already on this list. */
+  function seedMorningFromAfternoon() {
+    if (part !== "am" || !prevPm || !prevPm.people) return;
+    var then = {};
+    prevPm.people.forEach(function (x) {
+      if (x && x.id && x.present === true) then[x.id] = x;
+    });
+    var have = {};
+    crew.forEach(function (p) { have[p.id] = p; });
+    Object.keys(then).forEach(function (id) {
+      var x = then[id];
+      if (!have[id]) {
+        crew.push({ id: id, name: x.name, timedIn: false, fromElsewhere: false, added: true, present: true, dm: "" });
+        return;
+      }
+      if (!have[id].touched) have[id].present = true;
+    });
   }
   function extrasFor(s) {
     var c = crewCache()[s];
@@ -1106,7 +1127,7 @@
   $("crew").addEventListener("change", function (ev) {
     var t = ev.target;
     if (!t || !t.hasAttribute("data-crew")) return;
-    crew.forEach(function (p) { if (p.id === t.getAttribute("data-crew")) p.present = t.checked; });
+    crew.forEach(function (p) { if (p.id === t.getAttribute("data-crew")) { p.present = t.checked; p.touched = true; } });
     var row = t.closest("label");
     if (row) row.className = "who" + (t.checked ? " on" : "");
     countCrew();
