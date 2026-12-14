@@ -94,9 +94,19 @@ function day10(v) {
 }
 
 /* known: the separated-roster.json entry for this employee number, if any. */
+/* 2026-12-14b: a 201 record with only a name (no status, employee number,
+   hire date or project) is an old 201 folder, not a worker. 61 such records
+   (made 29 Sep - 4 Nov) sat on the phone time clock and, with no project,
+   on every CORCONDEV Office site report. */
+function emptyRecord(emp) {
+  return !str(emp.status).trim() && !str(emp.empNo).trim() && !day10(emp.dateHired)
+    && !str(emp.project).trim() && !day10(emp.rehireDate);
+}
+
 function activeOn(emp, known, today) {
   if (!emp || typeof emp !== "object") return false;
   if (!str(emp.name).trim()) return false;
+  if (emptyRecord(emp)) return false;
   const rehire = day10(emp.rehireDate);
   if (rehire && rehire <= today && !statusIsSeparated(emp.status)) return true;
   if (statusIsLive(emp.status)) return true;
@@ -482,6 +492,7 @@ module.exports = {
   MAX_PHOTO,
   STATUSES,
   activeOn,
+  emptyRecord,
   clientIp,
   decision,
   decodePhoto,
