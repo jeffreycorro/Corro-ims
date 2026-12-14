@@ -183,7 +183,7 @@
   }
 
   /* 09g: the Manila date a report was made, and whether it was for an
-     earlier day (filed late: the phone lets them pick yesterday) */
+     earlier day (filed late: the report date can be today or up to 2 days before) */
   function madeOn(r) {
     var t = Date.parse(str(r && (r.counted_at || r.submitted_at)));
     return isFinite(t) ? todayManila(new Date(t)) : "";
@@ -234,7 +234,10 @@
         return;
       }
       if (g[p + "Count"] > 1) out.push({ k: "repeat", level: "info", text: label + " filed " + g[p + "Count"] + " times — the latest is used" });
-      if (filedLate(r)) out.push({ k: "filed_late", level: "warn", text: label + ": filed late, on " + shortDate(madeOn(r)) + " " + clockOf(r.counted_at || r.submitted_at) });
+      if (filedLate(r)) {
+        var lateWhy = str((r.ot || {}).lateReason);
+        out.push({ k: "filed_late", level: "warn", text: label + ": filed late, on " + shortDate(madeOn(r)) + " " + clockOf(r.counted_at || r.submitted_at) + (lateWhy ? " — " + lateWhy : "") });
+      }
       if (r.offline) out.push({ k: "offline", level: "info", text: label + ": no signal — made " + clockOf(r.counted_at) + ", sent " + clockOf(r.submitted_at) });
       var chk = str(r.clock_check);
       if (chk === "changed" || chk === "moved_back" || chk === "future") out.push({ k: "clock_changed", level: "bad", text: label + ": the phone's clock looks changed — check the time" });
@@ -388,7 +391,8 @@
     return '<div><b>' + esc(PART_LABEL[part]) + "</b> · " + esc(clockOf(r.counted_at || r.submitted_at))
       + (r.offline ? ' <span class="lbl">(no signal, sent ' + esc(clockOf(r.submitted_at)) + ")</span>" : "")
       + '<br><span class="lbl">by ' + esc(r.filer_name) + "</span>"
-      + (filedLate(r) ? ' <span class="pill warn">filed late, ' + esc(shortDate(madeOn(r))) + "</span>" : "") + "</div>"
+      + (filedLate(r) ? ' <span class="pill warn">filed late, ' + esc(shortDate(madeOn(r))) + "</span>" : "")
+      + (filedLate(r) && str((r.ot || {}).lateReason) ? ' <span class="lbl">' + esc(str((r.ot || {}).lateReason)) + (str((r.ot || {}).filedBy) ? " · " + esc(str((r.ot || {}).filedBy)) : "") + "</span>" : "") + "</div>"
       + '<div style="margin:4px 0"><b>' + here + "</b> here · " + ((r.people || []).length - here) + " not here</div>"
       + editsHtml(r)
       + (r.work_done ? '<div style="white-space:pre-wrap;margin:4px 0">' + esc(r.work_done) + "</div>" : '<div class="lbl">No work notes.</div>')
@@ -659,7 +663,7 @@
       + '<div class="note" style="margin-bottom:10px">One person per site (the office too) opens <b>' + esc(link) + "</b> on their phone, picks the site and their name, ticks who is at the site, writes the work done and adds photos — once in the morning and once in the afternoon. "
       + "<b>Nothing reaches Daily Manpower until you Accept.</b> Accept marks the people not ticked Absent and the ones ticked Present where the day still has the default; anything you set yourself (late, undertime, half day, leave) is kept, and where the report disagrees you pick. Print the day's site report for the file."
       + "<br><b>Overtime:</b> the afternoon report ticks who will work overtime tonight; its Accept makes the Afternoon OT Plan. The next morning's report says who really did it and until when; its Accept makes the Morning OT Report and the OT sync puts the hours on Daily Manpower. Accept the afternoon first."
-      + "<br><b>Matching:</b> each morning report is checked against the site's last afternoon report, and the names that differ are flagged. A report sent for yesterday is marked <i>filed late</i>. If a report is wrong, press <b>Edit who is here</b> before Accept: tick, untick, add or remove names. The phone's list stays with the report. After Accept you see what is left to add or check on Daily Manpower by hand.</div>"
+      + "<br><b>Matching:</b> each morning report is checked against the site's last afternoon report, and the names that differ are flagged. A report sent for an earlier day (up to 2 days) is marked <i>filed late</i>, with the reason and who filed it. Overtime on that report is kept. If the overtime date is already in a submitted or approved payroll, Accept will not change that payroll. If a report is wrong, press <b>Edit who is here</b> before Accept: tick, untick, add or remove names. The phone's list stays with the report. After Accept you see what is left to add or check on Daily Manpower by hand.</div>"
       + '<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">' + (qrBox ? '<div style="width:132px">' + qrBox + "</div>" : "")
       + '<div><button class="btn sm" data-sr-copy="' + esc(link) + '">Copy the site report link</button> <a class="btn sm" href="' + esc(link) + '" target="_blank" rel="noopener">Open it</a>'
       + '<div style="margin-top:8px"><button class="btn sm pri" data-sr-poster>Print the QR poster</button> <button class="btn sm" data-sr-print>Print the day\'s site report</button></div></div></div>'
@@ -698,6 +702,7 @@
           + "<b>" + esc(PART_LABEL[p]) + "</b>"
           + (r ? " · " + esc(clockOf(r.counted_at || r.submitted_at)) + " · by " + esc(r.filer_name)
             + (filedLate(r) ? " · <i>filed late, " + esc(shortDate(madeOn(r))) + "</i>" : "")
+            + (filedLate(r) && str((r.ot || {}).lateReason) ? " · " + esc(str((r.ot || {}).lateReason)) : "")
             + (Array.isArray(r.edits) && r.edits.length ? " · <i>names edited by HR</i>" : "")
             + (r.work_done ? '<div style="white-space:pre-wrap;margin-top:1mm">' + esc(r.work_done) + "</div>" : "")
             + otPrint(r.ot)
@@ -875,9 +880,35 @@
     var e = (S.employees || {})[empId];
     return e ? str(e.empNo) : "";
   }
+  function otDateOfSiteReport(r) {
+    var ot = (r && r.ot) || {};
+    if (ot.kind === "confirm") return str(ot.otDate).slice(0, 10);
+    if (ot.kind === "plan") return str(r.work_date).slice(0, 10);
+    return "";
+  }
+  /* A late report that would write overtime into a submitted or approved
+     payroll is refused here, before Accept writes anything. */
+  function closedLateOtError(S, r) {
+    if (!r || !(filedLate(r) || (r.ot && r.ot.lateFiled))) return "";
+    var date = otDateOfSiteReport(r);
+    if (!date || typeof payrunBlockingLateOt !== "function") return "";
+    var run = payrunBlockingLateOt(date, (S && S.payruns) || {});
+    if (!run) return "";
+    return typeof lateOtPayrunMessage === "function" ? lateOtPayrunMessage(date, run)
+      : "This overtime date is in a payroll that is already submitted or approved. A late report can't change that payroll.";
+  }
+  function withLateFiling(doc, r) {
+    var ot = (r && r.ot) || {};
+    if (!ot.lateFiled) return doc;
+    doc.lateFiled = true;
+    doc.filedAt = str(ot.filedAt || r.submitted_at || r.counted_at);
+    doc.filedBy = str(ot.filedBy || r.filer_name);
+    doc.lateReason = str(ot.lateReason);
+    return doc;
+  }
   function planDoc(S, g, r, hr, nowIso) {
     var ot = r.ot || {};
-    return {
+    var doc = {
       id: "otp_" + r.id,
       otDate: str(r.work_date).slice(0, 10),
       site: g.site,
@@ -894,13 +925,14 @@
       filedBy: "Site report (phone): " + str(r.filer_name),
       source: { kind: "site-report", reportId: r.id, part: "pm" },
     };
+    return withLateFiling(doc, r);
   }
   function reportDoc(S, g, r, plan, hr, nowIso) {
     var ot = r.ot || {};
     var onPlan = {};
     ((plan && plan.rows) || []).forEach(function (x) { if (x && x.empId) onPlan[x.empId] = true; });
     var others = (ot.planIds || []).filter(function (id) { return !plan || id !== plan.id; });
-    return {
+    var doc = {
       id: "otr_" + r.id,
       planId: plan ? plan.id : "",
       noPlan: !plan,
@@ -935,6 +967,7 @@
       filedBy: "Site report (phone): " + str(r.filer_name),
       source: { kind: "site-report", reportId: r.id, part: "am" },
     };
+    return withLateFiling(doc, r);
   }
   /* What Accept will save, worked out before anything is written. */
   function otPlanForAccept(host, S, g, now) {
@@ -944,8 +977,11 @@
     var plans = S.otplans || {};
     var reps = S.otreps || {};
     var pm = g.pm, am = g.am;
+    var blocks = [];
     if (pm && pm.status === "New" && pm.ot && pm.ot.kind === "plan" && (pm.ot.rows || []).length && !plans["otp_" + pm.id]) {
-      out.plans.push(planDoc(S, g, pm, hr, nowIso));
+      var blockPm = closedLateOtError(S, pm);
+      if (blockPm) blocks.push(blockPm);
+      else out.plans.push(planDoc(S, g, pm, hr, nowIso));
     }
     if (am && am.status === "New" && am.ot && am.ot.kind === "confirm" && (am.ot.rows || []).length && !reps["otr_" + am.id]) {
       var ids = am.ot.planIds || [];
@@ -963,10 +999,15 @@
         if (ids.length && !plan) {
           return { error: g.site + ": the morning report confirms the overtime plan of " + longDate(am.ot.otDate) + ", which is not in the portal yet. Accept that afternoon's site report first (Site Reports, " + am.ot.otDate + "), then accept this one." };
         }
-        out.reports.push(reportDoc(S, g, am, plan, hr, nowIso));
-        out.syncDates.push(str(am.ot.otDate).slice(0, 10));
+        var blockAm = closedLateOtError(S, am);
+        if (blockAm) blocks.push(blockAm);
+        else {
+          out.reports.push(reportDoc(S, g, am, plan, hr, nowIso));
+          out.syncDates.push(str(am.ot.otDate).slice(0, 10));
+        }
       }
     }
+    if (blocks.length) return { error: g.site + ": " + blocks.join(" ") };
     var check = function (fnName, doc) {
       var fn = host[fnName];
       if (typeof fn !== "function") return "";

@@ -12,7 +12,8 @@
  *   report  {clientId, site, part: am|pm, filerId, people:[{id, present}],
  *            work, photos:[jpeg data URLs, 1..8], lat, lng, accuracy,
  *            files (09d): [{name, data: data URL}] 0..3, PDF/Word/Excel/CSV/text, 3 MB in all,
- *            forDate (09g): "" | today | yesterday,
+ *            forDate: "" | today | up to LATE_OT_FILING_DAYS before today,
+ *            lateReason: required when forDate is earlier than the day it is made,
  *            takenAt, phoneTime, sentAt, clock,
  *            ot (08p): afternoon {start, task, reason, people:[{id, until}]}
  *                      morning   {description, people:[{id, did, until, noReason, noNote, notInPlanReason}]}}
@@ -294,6 +295,19 @@ function defaultStore() {
       return (Array.isArray(rows) ? rows : []).map(function (r) { return r && r.planId; }).filter(Boolean);
     },
     /* 08p: Afternoon OT Plans HR made in the portal for those days */
+    /* Pay runs, so a late overtime filing can be refused when that date is
+       already submitted or approved. A failed read is the caller's to handle. */
+    async payruns() {
+      const rows = await supabase.rest({
+        method: "GET",
+        path: "/rest/v1/docs",
+        query: "collection=eq.payruns&select=id,data&limit=500",
+      });
+      return (Array.isArray(rows) ? rows : []).map(function (r) {
+        const data = r && r.data && typeof r.data === "object" ? r.data : {};
+        return Object.assign({ id: r.id }, data);
+      });
+    },
     async otPlans(from, to) {
       const query = "collection=eq.otplans&data->>otDate=gte." + enc(from) + "&data->>otDate=lte." + enc(to) + "&select=id,data&limit=500";
       const rows = await supabase.rest({ method: "GET", path: "/rest/v1/docs", query: query });
@@ -384,7 +398,7 @@ function makeHandler(deps) {
 
   async function crew(body) {
     const at = now();
-    /* 09g: today, or yesterday for a report filed late */
+    /* today, or up to LATE_OT_FILING_DAYS before, for a report filed late */
     const when = sr.workDateOf(body.date, clock.manilaDate(at));
     if (when.status) return json(when.status, when.error);
     const date = when.date;
@@ -396,7 +410,7 @@ function makeHandler(deps) {
       const hit = r.byPid[p.id];
       return Object.assign({}, p, { dm: hit ? dm.of(hit.empId) : "" });
     });
-    const [night, prev] = await Promise.all([when.late ? null : lastNight(site, date), prevPm(site, date)]);
+    const [night, prev] = await Promise.all([lastNight(site, date), prevPm(site, date)]);
     return json(200, {
       ok: true, now: at.toISOString(), site: site, date: date, late: when.late, people: people,
       lastNight: sr.lastNightForPhone(night, r.list),
@@ -418,18 +432,29 @@ function makeHandler(deps) {
       return json(429, { code: "rate_limited", error: "Too many reports from this phone. Wait 15 minutes or ask HR." });
     }
     const [r, projects] = await Promise.all([liveRoster(at), store.projects()]);
-    /* 08p: the morning report confirms last night's plan for its own day */
+    /* 08p: the morning report confirms last night's plan for its own day,
+       including when the report is filed late */
     let night = null;
     const when = sr.workDateOf(body.forDate, clock.manilaDate(clock.countedTime(at, body).at));
-    if (String(body.part) === "am" && !when.status && !when.late) {
+    if (String(body.part) === "am" && !when.status) {
       const site = sr.findSite(sr.activeSites(projects), body.site);
       if (site) night = await lastNight(site, when.date);
+    }
+    let payruns = [];
+    if (!when.status && when.late && typeof store.payruns === "function") {
+      try {
+        const got = await store.payruns();
+        payruns = Array.isArray(got) ? got : [];
+      } catch (e) {
+        return json(503, { code: "payrun_unknown", error: "Payroll status could not be checked. Try again before filing this late report." });
+      }
     }
     const made = sr.reportRow(body, {
       filer: r.byPid[String(body.filerId || "").slice(0, 40)] || null,
       byPid: r.byPid,
       list: r.list,
       lastNight: night,
+      payruns: payruns,
       sites: sr.activeSites(projects),
       pins: clock.pinnedSites(projects),
       meta: { ip: ip, userAgent: (event.headers && (event.headers["user-agent"] || event.headers["User-Agent"])) || "" },

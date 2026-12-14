@@ -1091,6 +1091,36 @@ function paySiteForPin(name) {
   return text;
 }
 
+/* A late Morning or Afternoon overtime filing cannot land in a payroll that
+   is already submitted or approved. Draft and returned runs stay open.
+   runs is the portal map {id: run} or an array of run documents. */
+function payrunBlockingLateOt(date, runs) {
+  var day = String(date || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  var list = Array.isArray(runs) ? runs : Object.keys(runs || {}).map(function (k) {
+    var run = runs[k];
+    if (!run || typeof run !== "object") return null;
+    return run.id ? run : Object.assign({ id: k }, run);
+  }).filter(Boolean);
+  for (var i = 0; i < list.length; i++) {
+    var run = list[i];
+    var status = payRunStatusOf(run);
+    if (status !== "submitted" && status !== "approved") continue;
+    var from = String(run.from || "").slice(0, 10);
+    var to = String(run.to || "").slice(0, 10);
+    if (from && to && day >= from && day <= to) return run;
+  }
+  return null;
+}
+
+function lateOtPayrunMessage(date, run) {
+  var status = payRunStatusOf(run);
+  var word = status === "approved" ? "approved" : "submitted";
+  return "This overtime date (" + String(date || "").slice(0, 10) + ") is in a payroll that is already " + word
+    + " (" + String(run.from || "").slice(0, 10) + " to " + String(run.to || "").slice(0, 10)
+    + "). A late report can't change that payroll.";
+}
+
 /* The server (time clock and site report functions) reads the same list. */
 if (typeof module === "object" && module && module.exports && typeof window === "undefined") {
   module.exports = { PAY_PROJECT_ALIASES: PAY_PROJECT_ALIASES, HR_OFFICE_SITE: HR_OFFICE_SITE, hrIsOffice: hrIsOffice, payCanonKey: payCanonKey, paySiteForPin: paySiteForPin };
