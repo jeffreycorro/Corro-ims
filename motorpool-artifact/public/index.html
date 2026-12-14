@@ -485,7 +485,7 @@ var CONTAINER_L = 20, REORDER_L = 200, CRITICAL_L = 80;
    This label is inside the page function. The shim reads window.BUILD when it
    sends a save. Without that copy every save goes out with an empty build and
    the server answers "Reload the page". */
-var BUILD = "2026-12-14 a";
+var BUILD = "2026-12-14 b";
 try { window.BUILD = BUILD; } catch (e) {}
 var DAY = 86400000, MO = 30.44;
 
@@ -9664,6 +9664,42 @@ function vrfApprovedSig(entry){
   var pack=libraryApprovedSig();
   return pack&&pack.data?String(pack.data):"";
 }
+/* Checked/Released By is Cristine Belocura (Finance). Her specimen prints
+   only on an approved VRF whose money Finance has released (a voucher no.
+   is on it) or that is liquidated. Requested, cancelled, not-bought and
+   duplicate VRFs keep a blank line. Jeffrey, 14 Dec 2026. */
+var CRISTINE_RELEASED_SIG="/signatures/cristine-belocura.png";
+function vrfReleasedOrLiquidated(entry){
+  if(!entry) return false;
+  if(voucherNoOfEntry(entry)) return true;
+  var st=String(entry.status||"").trim();
+  if(st==="Closed"||st==="Flagged"||/^liquidated/i.test(st)) return true;
+  if(entry.liq&&(entry.liq.at||entry.liq.actual!=null)) return true;
+  var rows=entry.rows||[];
+  var i;
+  for(i=0;i<rows.length;i++) if(rows[i]&&rows[i].liq) return true;
+  var r=null;
+  try{ r=reserveForVrf(entry); }catch(e){ r=null; }
+  return !!(r&&r.liquidatedAt);
+}
+function vrfReleasedSig(entry){
+  if(!entry||!vrfShowsApprovedSig(entry)) return "";
+  if(!vrfReleasedOrLiquidated(entry)) return "";
+  if(entry.releasedSig) return String(entry.releasedSig);
+  var pack=S.esigs&&S.esigs.released;
+  if(pack&&pack.data) return String(pack.data);
+  return CRISTINE_RELEASED_SIG;
+}
+/* Tank keeper / Issued by on the WS and IWS slips is Sophie V. Batas. Her
+   specimen is the Prepared By one already in the e-signature library. */
+var TANK_KEEPER="Sophie V. Batas";
+function tankKeeperSig(){
+  var pack=libraryPreparedSig();
+  if(!pack||!pack.data) return "";
+  var nm=String(pack.name||"").trim().toLowerCase();
+  if(nm&&nm!==TANK_KEEPER.toLowerCase()) return "";
+  return String(pack.data);
+}
 function sigToDataUrl(src){
   src=String(src||"");
   if(!src) return Promise.resolve("");
@@ -15185,12 +15221,14 @@ function buildVrfDoc(entry,photos,opts){
   var sig=el("div","vsig");
   var preparedSrc=vrfPreparedSig(entry);
   var approvedSrc=unapproved?"":vrfApprovedSig(entry);
+  var releasedSrc=unapproved?"":vrfReleasedSig(entry);
   SIGNATORIES.forEach(function(x){
     var c=el("div");
     c.appendChild(el("div","cap",x.cap));
     var line=el("div","line");
     var slotSrc="";
     if(x.cap==="Prepared/Purchased By") slotSrc=preparedSrc;
+    else if(x.cap==="Checked/Released By") slotSrc=releasedSrc;
     else if(x.cap==="Approved By") slotSrc=approvedSrc;
     if(slotSrc){
       var im=document.createElement("img");
@@ -15386,6 +15424,11 @@ async function entryWithPrintableSig(entry){
   if(approved){
     var a=await inlinePrintSig(approved);
     if(a) next=Object.assign({}, next, {approvedSig:a});
+  }
+  var released=vrfReleasedSig(next);
+  if(released){
+    var rl=await inlinePrintSig(released);
+    if(rl) next=Object.assign({}, next, {releasedSig:rl});
   }
   return next;
 }
@@ -16050,6 +16093,8 @@ function withdrawalSlipSubject(entry){
     approvedBy:who,
     approvedName:name,
     approvedSig:sig,
+    issuedByName:TANK_KEEPER,
+    issuedBySig:tankKeeperSig(),
     wsNo:(function(){
       var n=entry.wsNo||(reserve&&reserve.wsNo)||"";
       var i;
@@ -20002,8 +20047,8 @@ function vrfView(){
   paintSourcePreview();
   g0.appendChild(srcPreview);
 
-  /* Prepared/Purchased By is chosen here. Checked/Released By stays a blank
-     line. Approved By is Jeffrey James M. Corro and is stamped at print
+  /* Prepared/Purchased By is chosen here. Checked/Released By (Cristine)
+     prints only once the money is released or the VRF liquidated. Approved By is Jeffrey James M. Corro and is stamped at print
      only after the VRF is approved — not on this draft. */
   var sigBox=el("div"); sigBox.style.marginTop="var(--space-3)";
   var sigHead=el("div","hint","Prepared/Purchased By e-signature");

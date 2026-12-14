@@ -278,6 +278,8 @@
       docLink: String(entry.docLink || "").trim(),
       approver: who,
       approvedSig: safeSrc(entry.approvedSig),
+      issuedBy: series === "IWS" ? String(entry.issuedByName || "").trim() : "",
+      issuedSig: series === "IWS" ? safeSrc(entry.issuedBySig) : "",
       lines: lines,
       amount: amount,
       amountText: amount ? peso(amount) : "—",
@@ -328,7 +330,7 @@
       ? sigSlot("Received by", model.receivedBy, "Receives the goods", "") +
         sigSlot("Checked by", "", "Checks the count", "") +
         sigSlot("Approved by", model.approver, "Approver", model.approvedSig)
-      : sigSlot("Issued by", "", "Issues the item", "") +
+      : sigSlot("Issued by", model.issuedBy || "", "Issues the item", model.issuedSig || "") +
         sigSlot("Received by", model.receivedBy, "Receives the item", "") +
         sigSlot("Approved by", model.approver, "Approver", model.approvedSig);
     var notes = model.notes ? "<div class=\"vfoot\">" + esc(model.notes) + "</div>" : "";

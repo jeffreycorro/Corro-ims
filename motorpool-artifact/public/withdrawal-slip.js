@@ -9,6 +9,8 @@
  * FuelAudit.mayPrint, the variance print gate, or the 50% gate.
  *
  * Approved by is the recorded approver: Jeffrey James M. Corro or Carmel.
+ * Tank keeper / Issued by is the name and specimen the page passes in
+ * (issuedByName, issuedBySig): Sophie V. Batas since 14 Dec 2026.
  * An e-signature is drawn only when one is already on the record, or when
  * the existing Approved By library applies to that person.
  */
@@ -376,6 +378,8 @@
       gauge: gaugeText(entry),
       approver: who.name,
       approvedSig: who.sig,
+      issuedBy: String(entry.issuedByName || "").trim(),
+      issuedSig: safeSrc(entry.issuedBySig),
       wsNo: wsNo,
       wsText: wsNo || "No slip no.",
       voided: voided,
@@ -448,7 +452,7 @@
       "<div class=\"vtot\"><span>AMOUNT</span><span>" + esc(model.amountText) + "</span></div>" +
       photoHtml +
       "<div class=\"vsig\">" +
-      sigSlot("Tank keeper / Issued by", "", "Issues the fuel", "", "Tank keeper") +
+      sigSlot("Tank keeper / Issued by", model.issuedBy || "", "Issues the fuel", model.issuedSig || "", "Tank keeper") +
       sigSlot("Driver / Received by", model.driver === "—" ? "" : model.driver, "Receives the fuel", "", "Driver") +
       sigSlot("Approved by", model.approver, "Approver", model.approvedSig, "Approved by") +
       "</div>" +
