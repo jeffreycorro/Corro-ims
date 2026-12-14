@@ -766,7 +766,7 @@ async function pdfLibPdf(html, opts) {
       drawnLines += 1;
       continue;
     }
-    const face = /APPROVED BY JEFFREY JAMES CORRO/.test(line) ? bold : font;
+    const face = /APPROVED by Jeffrey James Corro|APPROVED BY JEFFREY JAMES CORRO/.test(line) ? bold : font;
     const stampHere = deferSig && /^approved by$/i.test(line);
     const chunks = wrapWords(sanitizeForFont(line, face), face, size, maxWidth);
     for (let ci = 0; ci < chunks.length; ci++) {

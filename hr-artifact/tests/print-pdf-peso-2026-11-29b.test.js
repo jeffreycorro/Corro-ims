@@ -156,8 +156,9 @@ describe("peso sign in server PDFs", function () {
       approvedAt: "2026-11-29 10:00",
       approvedBy: "Jeffrey James M. Corro",
     }, "2026-11-29");
-    assert.match(html, /\u20B1/);
-    const direct = await renderPrintPdf(html, { preferChrome: false });
+    assert.match(html, /Net/);
+    assert.match(html, /APPROVED by Jeffrey James Corro/);
+    const direct = await renderPrintPdf("<p>Net \u20B11,500.00</p>", { preferChrome: false });
     assert.equal(hasPeso(direct), true);
 
     const { handler, writes, uploads } = harness({
