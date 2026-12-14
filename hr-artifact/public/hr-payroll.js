@@ -1288,6 +1288,342 @@
     return bits.join(" + ");
   }
 
+  /* Draft only. Submitted and approved match payRunStatusOf: no new holiday edit. */
+  function holidayPayOpen(run) {
+    var s = String(run && run.status || "").trim().toLowerCase();
+    if (s === "submitted" || s === "submitted for approval") return false;
+    if (s === "approved" || s === "finalized" || s === "approved/finalized") return false;
+    return true;
+  }
+
+  function holidayManilaStamp(now) {
+    now = now || new Date();
+    if (typeof now === "string" && now) return now;
+    try {
+      var fmt = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Manila",
+        year: "numeric",
+        month: "short",
+        day: "2-digit",
+        hour: "numeric",
+        minute: "2-digit",
+        hourCycle: "h12",
+      });
+      return fmt.format(now) + " PHT";
+    } catch (err) {
+      return localStamp(now instanceof Date ? now : new Date());
+    }
+  }
+
+  function holidayEditMark(edit) {
+    if (!edit) return "";
+    return "edited by " + (edit.by || "HR") + " " + (edit.at || "") + ": " + (edit.reason || "");
+  }
+
+  function holidayTypeOf(h) {
+    return /^r/i.test(String(h && h.t || "")) ? "Regular" : "Special";
+  }
+
+  function holidayBannerModel(holiday) {
+    if (!holiday) return null;
+    var type = holidayTypeOf(holiday);
+    var name = String(holiday.n || "Holiday");
+    return {
+      name: name,
+      type: type,
+      text: name + " (" + type + "): set holiday status and premium",
+      code: type === "Regular" ? 2 : 1,
+    };
+  }
+
+  function personWorkedHoliday(row) {
+    if (!row || typeof row !== "object") return false;
+    var st = String(row.s || row.status || "");
+    return st === "Present" || st === "Present/Late" || st === "Undertime" || st === "Half Day";
+  }
+
+  /* Fills the suggested premium on a copy. The caller's rows are not written. */
+  function holidayPrefillRows(rows, holiday, date, ctx) {
+    var model = holidayBannerModel(holiday);
+    var code = model ? model.code : 1;
+    var next = {};
+    var filled = [];
+    Object.keys(rows || {}).forEach(function (id) {
+      var row = rows[id];
+      if (!row || typeof row !== "object") {
+        next[id] = row;
+        return;
+      }
+      next[id] = Object.assign({}, row);
+      if (!personWorkedHoliday(row)) return;
+      var site = personSite(id, row, ctx || {});
+      if (holiday && !holidayAppliesTo(holiday, id, site, ctx || {})) return;
+      next[id].hol = code;
+      next[id].holSet = true;
+      filled.push(id);
+    });
+    return { rows: next, filled: filled, saved: false, code: code };
+  }
+
+  function clonePayRun(run) {
+    var next = {};
+    Object.keys(run || {}).forEach(function (k) { next[k] = run[k]; });
+    next.lines = {};
+    Object.keys((run && run.lines) || {}).forEach(function (id) {
+      var line = run.lines[id] || {};
+      next.lines[id] = Object.assign({}, line);
+      if (line.holPayEdit) {
+        next.lines[id].holPayEdit = Object.assign({}, line.holPayEdit);
+        next.lines[id].holPayEdit.days = Object.assign({}, line.holPayEdit.days || {});
+      }
+    });
+    next.holidayAudit = ((run && run.holidayAudit) || []).map(function (row) {
+      return Object.assign({}, row);
+    });
+    if (run && run.holidayAsIs) {
+      next.holidayAsIs = Object.assign({}, run.holidayAsIs);
+      next.holidayAsIs.keys = (run.holidayAsIs.keys || []).slice();
+    }
+    return next;
+  }
+
+  function premiumCodeOf(raw) {
+    var n = Number(raw);
+    if (n === 2) return 2;
+    if (n === 1) return 1;
+    return 0;
+  }
+
+  function editHolidayPay(run, input) {
+    input = input || {};
+    var empId = String(input.empId || "");
+    if (!empId) return { ok: false, error: "Choose a person.", run: run || null };
+    if (!holidayPayOpen(run)) {
+      return { ok: false, error: "Holiday pay is locked once the run is submitted or approved.", run: run || null };
+    }
+    var reason = String(input.reason || "").trim();
+    if (!reason) return { ok: false, error: "A short reason is required.", run: run || null };
+    if (reason.length > 200) reason = reason.slice(0, 200);
+    var prevLine = (run && run.lines && run.lines[empId]) || {};
+    var prevEdit = prevLine.holPayEdit || null;
+    var oldAmount = prevEdit && prevEdit.amount != null && prevEdit.amount !== ""
+      ? Number(prevEdit.amount)
+      : (input.computed != null && input.computed !== "" ? Number(input.computed) : (Number(prevLine.holPay) || 0));
+    var oldDays = Object.assign({}, (prevEdit && prevEdit.days) || {});
+    var amount = prevEdit && prevEdit.amount != null && prevEdit.amount !== "" ? Number(prevEdit.amount) : null;
+    if (input.amountTouched || (input.amount != null && String(input.amount).trim() !== "")) {
+      var parsed = Number(input.amount);
+      if (!isFinite(parsed)) return { ok: false, error: "Holiday pay must be a number of pesos.", run: run || null };
+      if (parsed < 0) return { ok: false, error: "Holiday pay cannot be negative.", run: run || null };
+      amount = Math.round(parsed * 100) / 100;
+    }
+    var days = Object.assign({}, oldDays);
+    if (input.days && typeof input.days === "object") {
+      Object.keys(input.days).forEach(function (d) {
+        days[String(d).slice(0, 10)] = premiumCodeOf(input.days[d]);
+      });
+    }
+    var at = input.at ? String(input.at) : holidayManilaStamp(input.now);
+    var by = String(input.by || "HR").slice(0, LOG_NAME_CAP);
+    var next = clonePayRun(run || { lines: {}, holidayAudit: [] });
+    var stored = Object.assign({}, prevLine, {
+      holPayTouched: true,
+      holPayEdit: {
+        amount: amount,
+        reason: reason,
+        by: by,
+        at: at,
+        days: days,
+      },
+    });
+    if (amount != null) stored.holPay = amount;
+    next.lines[empId] = stored;
+    next.holidayAudit = (next.holidayAudit || []).concat([{
+      empId: empId,
+      who: by,
+      when: at,
+      oldValue: { amount: oldAmount, days: oldDays },
+      newValue: { amount: amount, days: Object.assign({}, days) },
+      reason: reason,
+    }]);
+    return { ok: true, error: "", run: next };
+  }
+
+  function repriceHolidayLine(L) {
+    L.gross = (Number(L.basic) || 0) + (Number(L.otPay) || 0) + (Number(L.holPay) || 0)
+      + (Number(L.allowance) || 0) + (Number(L.incentive) || 0);
+    L.net = Math.ceil((Number(L.gross) || 0) - (Number(L.ded) || 0) - 1e-9);
+    return L;
+  }
+
+  /* Saved draft edit wins over the ticks. OT, day credit, and an approved run's stored edit stay as they are. */
+  function applyHolidayPayEdit(L, saved) {
+    if (!L) return L;
+    var edit = (saved && saved.holPayEdit) || L.holPayEdit;
+    if (!edit) return L;
+    var days = edit.days || {};
+    var dayKeys = Object.keys(days);
+    if (dayKeys.length && Array.isArray(L.rows)) {
+      var hol = 0;
+      var factor = 0;
+      var h30 = 0;
+      var h100 = 0;
+      L.rows.forEach(function (row) {
+        if (!row) return;
+        var date = String(row.date || "").slice(0, 10);
+        var code;
+        var rate;
+        if (Object.prototype.hasOwnProperty.call(days, date)) {
+          code = premiumCodeOf(days[date]);
+          rate = code === 2 ? 1 : code === 1 ? HOL_PREMIUM : 0;
+          row.hol = code;
+          row.holRate = rate;
+        } else {
+          code = holidayPremiumCode(row);
+          rate = Number(row.holRate);
+          if (!isFinite(rate)) rate = holidayPremiumRate(row);
+        }
+        if (rate) {
+          hol += 1;
+          factor += rate;
+          if (code === 2 || rate >= 1) h100 += 1;
+          else h30 += 1;
+        }
+      });
+      L.hol = hol;
+      L.holFactor = factor;
+      L.hol30 = h30;
+      L.hol100 = h100;
+      L.holPay = factor * (Number(L.daily) || 0);
+    }
+    if (edit.amount != null && edit.amount !== "") L.holPay = Number(edit.amount) || 0;
+    L.holPayEdit = edit;
+    L.holPayEdited = true;
+    L.holPayMark = holidayEditMark(edit);
+    L.src = L.src || [];
+    L.src.push({
+      date: "",
+      item: "Holiday pay",
+      qty: "",
+      amount: L.holPay,
+      source_collection: "payrun",
+      source_id: edit.by || "",
+      exception: L.holPayMark,
+      form_url: "",
+      balance_after: "",
+    });
+    return repriceHolidayLine(L);
+  }
+
+  function holidayDayDecided(row, run, empId, date) {
+    var line = run && run.lines && run.lines[empId];
+    var edit = line && line.holPayEdit;
+    if (edit && edit.days && Object.prototype.hasOwnProperty.call(edit.days, date)) return true;
+    if (line && line.holPayTouched && edit && edit.amount != null && edit.amount !== "") return true;
+    if (!row) return false;
+    if (row.holSet === true || row.holSet === 1 || row.holSet === "1" || row.holAsIs === true) return true;
+    return holidayPremiumCode(row) > 0;
+  }
+
+  function holidayGapKey(date, empId) {
+    return String(date || "").slice(0, 10) + "|" + String(empId || "");
+  }
+
+  function holidayWorkGaps(opts) {
+    opts = opts || {};
+    var run = opts.run || {};
+    var daily = opts.daily || {};
+    var holidays = opts.holidays || [];
+    var ctx = { employees: opts.employees || {}, holidays: holidays, settings: { holidays: holidays } };
+    var out = [];
+    eachDate(opts.from, opts.to).forEach(function (d) {
+      var h = holidayOn(d, holidays);
+      if (!h) return;
+      var rec = daily[dailyId(d)] || daily[d] || null;
+      if (!rec || !rec.rows) return;
+      var empIds = [];
+      Object.keys(rec.rows).forEach(function (id) {
+        var row = rec.rows[id];
+        if (!personWorkedHoliday(row)) return;
+        if (!holidayAppliesTo(h, id, personSite(id, row, ctx), ctx)) return;
+        if (holidayDayDecided(row, run, id, d)) return;
+        empIds.push(id);
+      });
+      if (!empIds.length) return;
+      out.push({
+        date: d,
+        name: h.n || "Holiday",
+        type: holidayTypeOf(h),
+        empIds: empIds,
+        count: empIds.length,
+      });
+    });
+    return out;
+  }
+
+  function outstandingHolidayGaps(gaps, run) {
+    var keys = {};
+    (((run && run.holidayAsIs) || {}).keys || []).forEach(function (k) { keys[k] = 1; });
+    return (gaps || []).map(function (g) {
+      var left = (g.empIds || []).filter(function (id) { return !keys[holidayGapKey(g.date, id)]; });
+      return {
+        date: g.date,
+        name: g.name,
+        type: g.type,
+        empIds: left,
+        count: left.length,
+      };
+    }).filter(function (g) { return g.count > 0; });
+  }
+
+  function acknowledgeHolidayAsIs(run, gaps, ctx) {
+    ctx = ctx || {};
+    if (!holidayPayOpen(run)) {
+      return { ok: false, error: "Holiday pay is locked once the run is submitted or approved.", run: run || null };
+    }
+    var next = clonePayRun(run || { lines: {}, holidayAudit: [] });
+    var prev = ((run && run.holidayAsIs) || {}).keys || [];
+    var keys = prev.slice();
+    (gaps || []).forEach(function (g) {
+      (g.empIds || []).forEach(function (id) {
+        var k = holidayGapKey(g.date, id);
+        if (keys.indexOf(k) < 0) keys.push(k);
+      });
+    });
+    var at = ctx.at ? String(ctx.at) : holidayManilaStamp(ctx.now);
+    var by = String(ctx.by || "HR").slice(0, LOG_NAME_CAP);
+    next.holidayAsIs = { by: by, at: at, keys: keys };
+    next.holidayAudit = (next.holidayAudit || []).concat([{
+      empId: "",
+      who: by,
+      when: at,
+      oldValue: prev.slice(),
+      newValue: keys.slice(),
+      reason: "leave as is",
+    }]);
+    return { ok: true, error: "", run: next };
+  }
+
+  /* Warning plus a recorded tick. payTransition is not refused. */
+  function holidaySubmitGate(gaps, run) {
+    var open = outstandingHolidayGaps(gaps, run);
+    return { ok: true, hardBlock: false, needsAck: open.length > 0, gaps: open };
+  }
+
+  function specialHolidayUnpaid(lines) {
+    var out = [];
+    (lines || []).forEach(function (L) {
+      if (!L || !L.monthly) return;
+      var dates = [];
+      (L.rows || []).forEach(function (r) {
+        if (r && String(r.s || r.status || "") === "Special Holiday") dates.push(String(r.date || "").slice(0, 10));
+      });
+      if (!dates.length) return;
+      out.push({ empId: L.empId || "", name: L.name || "", dates: dates });
+    });
+    return out;
+  }
+
   function slipLine(label, amount, work) {
     if (!amount) return "";
     return (
@@ -1300,11 +1636,25 @@
     );
   }
 
+  function slipLineAlways(label, amount, work) {
+    return (
+      "<tr><td>" +
+      esc(label) +
+      (work ? ' <span class="hr-pay-work">' + esc(work) + "</span>" : "") +
+      '</td><td class="hr-pay-num">' +
+      peso(amount) +
+      "</td></tr>"
+    );
+  }
+
   function payslipHTML(L, run) {
+    var holidayLine = L && L.holPayEdited
+      ? slipLineAlways("Holiday pay", L.holPay, [holWorkings(L), L.holPayMark || holidayEditMark(L.holPayEdit)].filter(Boolean).join(" · "))
+      : slipLine("Holiday premium", L.holPay, holWorkings(L));
     var earn =
       slipLine("Basic pay", L.basic, (L.days || 0) + " days × " + money(L.daily)) +
       slipLine("Overtime", L.otPay, (L.ot || 0) + " hrs × " + money(L.hourly) + " × " + (L.otMultiplier || OT_MULTIPLIER)) +
-      slipLine("Holiday premium", L.holPay, holWorkings(L)) +
+      holidayLine +
       slipLine("Allowance", L.allowance) +
       slipLine("Incentive", L.incentive);
     var ded =
@@ -1449,6 +1799,19 @@
     maybeSnapPayWindow: maybeSnapPayWindow,
     statusAbbr: statusAbbr,
     holWorkings: holWorkings,
+    holidayPayOpen: holidayPayOpen,
+    holidayManilaStamp: holidayManilaStamp,
+    holidayEditMark: holidayEditMark,
+    holidayBannerModel: holidayBannerModel,
+    personWorkedHoliday: personWorkedHoliday,
+    holidayPrefillRows: holidayPrefillRows,
+    editHolidayPay: editHolidayPay,
+    applyHolidayPayEdit: applyHolidayPayEdit,
+    holidayWorkGaps: holidayWorkGaps,
+    outstandingHolidayGaps: outstandingHolidayGaps,
+    acknowledgeHolidayAsIs: acknowledgeHolidayAsIs,
+    holidaySubmitGate: holidaySubmitGate,
+    specialHolidayUnpaid: specialHolidayUnpaid,
     validateTimes: validateTimes,
     caDueForPeriod: caDueForPeriod,
     caBalance: caBalance,
@@ -1794,6 +2157,7 @@
           return left;
         })())
       : 0;
+    if (prev && prev.holPayEdit) applyHolidayPayEdit(L, prev);
     return L;
   }
 

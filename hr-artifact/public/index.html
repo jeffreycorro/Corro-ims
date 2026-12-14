@@ -2321,7 +2321,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-12-14c";
+const BUILD = "2026-12-14d";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -12631,6 +12631,7 @@ function viewDaily(){
    + tile(typeof fmtOtHrs==="function"?fmtOtHrs(otDayTotal):otDayTotal,"OT total hrs","pending hours included","acc")
    + (t.pending?tile(t.pending,STATUS_PENDING,"still to be settled before this day is filed","warn"):"")
    + '</div>';
+  h+=holidayDayBannerHtml(d);
 
   if(!saved){
     const head=groups.reduce((n2,g)=>n2+g.people.length,0);
@@ -12845,8 +12846,9 @@ function viewDaily(){
            const holStyle=covered && holEligible(rec.date,r,e.id)?'background:var(--warn-soft)':'';
            return dmCellOpen(rec, e.id, "hol", holStyle);
          })()
-       + ((covered && (holEligible(rec.date,r,e.id) || holCode(r)))
-          ? holSelect("data-dmhol", e.id, holCode(r))
+       + ((covered && (holEligible(rec.date,r,e.id) || holCode(r) || (S.ui.holPrefill&&S.ui.holPrefill[rec.date]&&S.ui.holPrefill[rec.date][e.id]!=null)))
+          ? holSelect("data-dmhol", e.id, (S.ui.holPrefill&&S.ui.holPrefill[rec.date]&&S.ui.holPrefill[rec.date][e.id]!=null)
+              ? Number(S.ui.holPrefill[rec.date][e.id]) : holCode(r))
           : '<span class="lbl" title="'+(covered?"Not a holiday or Sunday worked":"This holiday does not cover this person — a normal day")+'">—</span>')
        + dmEdited(rec,e.id,"hol")+'</td>'
        + dmCellOpen(rec, e.id, "r")+'<div style="display:flex;gap:4px;align-items:center">'
@@ -12951,6 +12953,7 @@ function dailyCollect(){
     Object.keys(touched).forEach(f=>{
       if(Object.prototype.hasOwnProperty.call(built, f)) next[f]=built[f];
     });
+    if(touched.hol) next.holSet=true;
     /* Status and its reason are one edit. Changing the status pulls the
        reason boxes with it; changing only the time does not. */
     if(touched.s){ next.s=built.s; next.r=built.r; next.rk=built.rk; next.ex=built.ex; }
@@ -13217,10 +13220,17 @@ function printDaily(rec){
        ["Approved by:", rec.approvedBy||(S.settings.hrHead||""), "HR Officer", hrSigSrc(rec,"approved")||leaveCaSig("dept")]])
    + pfISO("daily");
   openModal({ title:"Daily manpower report — "+shortDate(rec.date), wide:true,
-    body:pfWrap(body),
+    body:holidayDayBannerHtml(rec.date)+pfWrap(body),
     foot:'<button class="btn" id="dp-html"><svg><use href="#i-dl"/></svg> Save as PDF</button>'
       + (S.mcpReady?'<button class="btn" id="dp-drive">File it in Drive</button>':"")
       + '<button class="btn pri" id="dp-print">Print / Save as PDF</button>'});
+  const holApply=$("#modal-root .hr-hol-apply");
+  if(holApply) holApply.onclick=()=>{
+    const result=applyHolidayPrefillToSheet(rec.date);
+    toast(result.filled
+      ? "Filled "+result.filled+" premium tick"+(result.filled===1?"":"s")+". Nothing is saved until you press Save."
+      : "Nobody in scope worked this holiday.", result.filled?"ok":undefined);
+  };
   $("#dp-print").onclick=async()=>{ await lockDailyPrint(rec); printDoc(typeof no!=="undefined"?no:"FORM", typeof body!=="undefined"?body:null); };
   $("#dp-html").onclick=async()=>{ await lockDailyPrint(rec); savePDF("Daily Manpower Report", body); };
   const dv=$("#dp-drive"); if(dv) dv.onclick=()=>fileDailyToDrive(rec, body);
@@ -24677,6 +24687,7 @@ function payLine(e, kind, dates, saved, per){
     });
   }
   const priced=payTotals(L);
+  if(sv && sv.holPayEdit) applyHolidayPayEdit(priced, sv);
   if(typeof hrDisburse!=="undefined" && hrDisburse && typeof hrDisburse.applyLine==="function"){
     hrDisburse.applyLine(priced, e, sv);
   }
@@ -24911,6 +24922,397 @@ function payTotals(L){
   L.net     = pesoCeil(L.gross - L.ded);
   return L;
 }
+/* Draft only. Same statuses payRunStatusOf locks. An approved run is not rewritten. */
+function holidayPayOpen(run){
+  const s=String(run&&run.status||"").trim().toLowerCase();
+  if(s==="submitted"||s==="submitted for approval") return false;
+  if(s==="approved"||s==="finalized"||s==="approved/finalized") return false;
+  return true;
+}
+function holidayManilaStamp(now){
+  const d=now instanceof Date ? now : new Date();
+  try{
+    const fmt=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Manila",year:"numeric",month:"short",day:"2-digit",hour:"numeric",minute:"2-digit",hourCycle:"h12"});
+    return fmt.format(d)+" PHT";
+  }catch(e){ return typeof nowStamp==="function" ? nowStamp() : ""; }
+}
+function holidayEditMark(edit){
+  if(!edit) return "";
+  return "edited by "+(edit.by||"HR")+" "+(edit.at||"")+": "+(edit.reason||"");
+}
+function holidayTypeOf(h){
+  return /^r/i.test(String(h&&h.t||"")) ? "Regular" : "Special";
+}
+function holidayBannerModel(holiday){
+  if(!holiday) return null;
+  const type=holidayTypeOf(holiday);
+  const name=String(holiday.n||"Holiday");
+  return { name, type, text:name+" ("+type+"): set holiday status and premium", code:type==="Regular"?2:1 };
+}
+function personWorkedHoliday(row){
+  if(!row||typeof row!=="object") return false;
+  const st=String(row.s||row.status||"");
+  return st==="Present"||st==="Present/Late"||st==="Undertime"||st==="Half Day";
+}
+function holidayPrefillPlan(rec, holiday, date){
+  const model=holidayBannerModel(holiday);
+  const code=model?model.code:1;
+  const out=[];
+  if(!rec) return out;
+  const list=[];
+  if(typeof dailyGroups==="function"){
+    dailyGroups(rec).forEach(g=>g.people.forEach(e=>{
+      const row=typeof dailyRow==="function" ? dailyRow(rec, e) : ((rec.rows||{})[e.id]);
+      const site=typeof dailySiteOf==="function" ? dailySiteOf(rec, e) : ((row&&row.site)||g.site||"");
+      list.push({id:e.id, row, site});
+    }));
+  }else{
+    Object.keys(rec.rows||{}).forEach(id=>{
+      const row=rec.rows[id];
+      list.push({id, row, site:(row&&row.site)||""});
+    });
+  }
+  list.forEach(p=>{
+    if(!personWorkedHoliday(p.row)) return;
+    if(typeof holidayPremiumApplies==="function" && !holidayPremiumApplies(date, p.id, p.row, p.site)) return;
+    out.push({id:p.id, code});
+  });
+  return out;
+}
+/* Changes the open day's boxes only. Nothing is stored until Daily Manpower is saved. */
+function applyHolidayPrefillToSheet(date){
+  const h=typeof holidayOn==="function" ? holidayOn(date) : null;
+  if(!h) return {filled:0, saved:false};
+  const rec=typeof dailyGet==="function" ? dailyGet(date) : null;
+  const plan=holidayPrefillPlan(rec, h, date);
+  const open=typeof dailySheetDate==="function" && dailySheetDate()===String(date).slice(0,10);
+  S.ui=S.ui||{};
+  S.ui.holPrefill=S.ui.holPrefill||{};
+  S.ui.holPrefill[date]=S.ui.holPrefill[date]||{};
+  plan.forEach(p=>{
+    S.ui.holPrefill[date][p.id]=p.code;
+    if(!open || typeof document==="undefined") return;
+    const sel=document.querySelector('#view [data-dmhol="'+p.id+'"]');
+    if(sel){ sel.value=String(p.code); if(typeof markDailyTouch==="function") markDailyTouch(p.id, ["hol"]); }
+  });
+  return {filled:plan.length, saved:false};
+}
+function holidayDayBannerHtml(date){
+  const h=typeof holidayOn==="function" ? holidayOn(date) : null;
+  const model=holidayBannerModel(h);
+  if(!model) return "";
+  let scope="";
+  if(typeof holidayScopeLabel==="function"){
+    const label=holidayScopeLabel(h);
+    if(label && label!=="All employees") scope=" Covers "+label+".";
+  }
+  return '<div class="note hr-hol-banner" id="hr-hol-day-banner" data-hol-date="'+esc(date)+'" style="border-left-color:var(--warn);margin:12px 0">'
+    + "<b>"+esc(model.text)+"</b>"+esc(scope)+" "
+    + '<button type="button" class="btn sm hr-hol-apply" data-hol-apply="'+esc(date)+'">Apply holiday to this day</button>'
+    + '<div class="lbl" style="margin-top:4px;text-transform:none;letter-spacing:0">Fills +100% on a regular holiday and +30% on a special holiday, for people in scope who worked. Change any row. Nothing is saved until you press Save.</div></div>';
+}
+function cloneHolidayRun(run){
+  const next={};
+  Object.keys(run||{}).forEach(k=>{ next[k]=run[k]; });
+  next.lines={};
+  Object.keys((run&&run.lines)||{}).forEach(id=>{
+    const line=run.lines[id]||{};
+    next.lines[id]=Object.assign({}, line);
+    if(line.holPayEdit){
+      next.lines[id].holPayEdit=Object.assign({}, line.holPayEdit);
+      next.lines[id].holPayEdit.days=Object.assign({}, line.holPayEdit.days||{});
+    }
+  });
+  next.holidayAudit=((run&&run.holidayAudit)||[]).map(row=>Object.assign({}, row));
+  if(run&&run.holidayAsIs){
+    next.holidayAsIs=Object.assign({}, run.holidayAsIs);
+    next.holidayAsIs.keys=(run.holidayAsIs.keys||[]).slice();
+  }
+  return next;
+}
+function holidayPremiumCodeOf(raw){
+  const n=Number(raw);
+  if(n===2) return 2;
+  if(n===1) return 1;
+  return 0;
+}
+function editHolidayPay(run, input){
+  input=input||{};
+  const empId=String(input.empId||"");
+  if(!empId) return {ok:false, error:"Choose a person.", run:run||null};
+  if(!holidayPayOpen(run)) return {ok:false, error:"Holiday pay is locked once the run is submitted or approved.", run:run||null};
+  let reason=String(input.reason||"").trim();
+  if(!reason) return {ok:false, error:"A short reason is required.", run:run||null};
+  if(reason.length>200) reason=reason.slice(0,200);
+  const prevLine=(run&&run.lines&&run.lines[empId])||{};
+  const prevEdit=prevLine.holPayEdit||null;
+  const oldAmount=prevEdit&&prevEdit.amount!=null&&prevEdit.amount!==""
+    ? Number(prevEdit.amount)
+    : (input.computed!=null&&input.computed!=="" ? Number(input.computed) : (Number(prevLine.holPay)||0));
+  const oldDays=Object.assign({}, (prevEdit&&prevEdit.days)||{});
+  let amount=prevEdit&&prevEdit.amount!=null&&prevEdit.amount!=="" ? Number(prevEdit.amount) : null;
+  if(input.amountTouched || (input.amount!=null && String(input.amount).trim()!=="")){
+    const parsed=Number(input.amount);
+    if(!isFinite(parsed)) return {ok:false, error:"Holiday pay must be a number of pesos.", run:run||null};
+    if(parsed<0) return {ok:false, error:"Holiday pay cannot be negative.", run:run||null};
+    amount=Math.round(parsed*100)/100;
+  }
+  const days=Object.assign({}, oldDays);
+  if(input.days && typeof input.days==="object"){
+    Object.keys(input.days).forEach(d=>{ days[String(d).slice(0,10)]=holidayPremiumCodeOf(input.days[d]); });
+  }
+  const at=input.at ? String(input.at) : holidayManilaStamp(input.now);
+  const by=String(input.by||"HR").slice(0,40);
+  const next=cloneHolidayRun(run||{lines:{}, holidayAudit:[]});
+  const stored=Object.assign({}, prevLine, {
+    holPayTouched:true,
+    holPayEdit:{ amount, reason, by, at, days }
+  });
+  if(amount!=null) stored.holPay=amount;
+  next.lines[empId]=stored;
+  next.holidayAudit=(next.holidayAudit||[]).concat([{
+    empId, who:by, when:at,
+    oldValue:{amount:oldAmount, days:oldDays},
+    newValue:{amount, days:Object.assign({}, days)},
+    reason
+  }]);
+  return {ok:true, error:"", run:next};
+}
+function applyHolidayPayEdit(L, saved){
+  if(!L) return L;
+  const edit=(saved&&saved.holPayEdit)||L.holPayEdit;
+  if(!edit) return L;
+  const days=edit.days||{};
+  const dayKeys=Object.keys(days);
+  if(dayKeys.length && Array.isArray(L.rows)){
+    let hol=0, factor=0, h30=0, h100=0;
+    L.rows.forEach(row=>{
+      if(!row) return;
+      const date=String(row.date||"").slice(0,10);
+      let code, rate;
+      if(Object.prototype.hasOwnProperty.call(days, date)){
+        code=holidayPremiumCodeOf(days[date]);
+        rate=code===2 ? 1 : code===1 ? (typeof HOL_PREMIUM==="number"?HOL_PREMIUM:0.3) : 0;
+        row.hol=code; row.holRate=rate;
+      }else{
+        code=typeof holCode==="function" ? holCode(row) : (Number(row.hol)||0);
+        rate=Number(row.holRate);
+        if(!isFinite(rate)) rate=code===2 ? 1 : code===1 ? 0.3 : 0;
+      }
+      if(rate){
+        hol++; factor+=rate;
+        if(code===2 || rate>=1) h100++; else h30++;
+      }
+    });
+    L.hol=hol; L.holFactor=factor; L.hol30=h30; L.hol100=h100;
+    L.holPay=factor*(Number(L.daily)||0);
+  }
+  if(edit.amount!=null && edit.amount!=="") L.holPay=Number(edit.amount)||0;
+  L.holPayEdit=edit;
+  L.holPayEdited=true;
+  L.holPayMark=holidayEditMark(edit);
+  L.src=L.src||[];
+  L.src.push({
+    date:"", item:"Holiday pay", qty:"", amount:L.holPay,
+    source_collection:"payrun", source_id:edit.by||"",
+    exception:L.holPayMark, form_url:"", balance_after:""
+  });
+  L.gross=(Number(L.basic)||0)+(Number(L.otPay)||0)+(Number(L.holPay)||0)+(Number(L.allowance)||0)+(Number(L.incentive)||0);
+  L.net=pesoCeil(L.gross-(Number(L.ded)||0));
+  return L;
+}
+function holidayDayDecided(row, run, empId, date){
+  const line=run&&run.lines&&run.lines[empId];
+  const edit=line&&line.holPayEdit;
+  if(edit&&edit.days&&Object.prototype.hasOwnProperty.call(edit.days, date)) return true;
+  if(line&&line.holPayTouched&&edit&&edit.amount!=null&&edit.amount!=="") return true;
+  if(!row) return false;
+  if(row.holSet===true||row.holSet===1||row.holSet==="1"||row.holAsIs===true) return true;
+  return (typeof holCode==="function" ? holCode(row) : 0)>0;
+}
+function holidayGapKey(date, empId){ return String(date||"").slice(0,10)+"|"+String(empId||""); }
+function holidayWorkGaps(from, to, run){
+  const out=[];
+  const dates=typeof payDates==="function" ? payDates(from, to) : [];
+  dates.forEach(d=>{
+    const h=typeof holidayOn==="function" ? holidayOn(d) : null;
+    if(!h) return;
+    const rec=typeof dailyGet==="function" ? dailyGet(d) : null;
+    if(!rec||!rec.rows) return;
+    const empIds=[];
+    Object.keys(rec.rows).forEach(id=>{
+      const row=rec.rows[id];
+      if(!personWorkedHoliday(row)) return;
+      if(typeof holidayPremiumApplies==="function" && !holidayPremiumApplies(d, id, row, (row&&row.site)||"")) return;
+      if(holidayDayDecided(row, run, id, d)) return;
+      empIds.push(id);
+    });
+    if(!empIds.length) return;
+    out.push({date:d, name:h.n||"Holiday", type:holidayTypeOf(h), empIds, count:empIds.length});
+  });
+  return out;
+}
+function outstandingHolidayGaps(gaps, run){
+  const keys={};
+  (((run&&run.holidayAsIs)||{}).keys||[]).forEach(k=>{ keys[k]=1; });
+  return (gaps||[]).map(g=>{
+    const left=(g.empIds||[]).filter(id=>!keys[holidayGapKey(g.date, id)]);
+    return {date:g.date, name:g.name, type:g.type, empIds:left, count:left.length};
+  }).filter(g=>g.count>0);
+}
+function acknowledgeHolidayAsIs(run, gaps, ctx){
+  ctx=ctx||{};
+  if(!holidayPayOpen(run)) return {ok:false, error:"Holiday pay is locked once the run is submitted or approved.", run:run||null};
+  const next=cloneHolidayRun(run||{lines:{}, holidayAudit:[]});
+  const prev=((run&&run.holidayAsIs)||{}).keys||[];
+  const keys=prev.slice();
+  (gaps||[]).forEach(g=>{
+    (g.empIds||[]).forEach(id=>{
+      const k=holidayGapKey(g.date, id);
+      if(keys.indexOf(k)<0) keys.push(k);
+    });
+  });
+  const at=ctx.at ? String(ctx.at) : holidayManilaStamp(ctx.now);
+  const by=String(ctx.by||"HR").slice(0,40);
+  next.holidayAsIs={by, at, keys};
+  next.holidayAudit=(next.holidayAudit||[]).concat([{
+    empId:"", who:by, when:at, oldValue:prev.slice(), newValue:keys.slice(), reason:"leave as is"
+  }]);
+  return {ok:true, error:"", run:next};
+}
+function holidaySubmitGate(gaps, run){
+  const open=outstandingHolidayGaps(gaps, run);
+  return {ok:true, hardBlock:false, needsAck:open.length>0, gaps:open};
+}
+function specialHolidayUnpaid(lines){
+  const out=[];
+  (lines||[]).forEach(L=>{
+    if(!L||!L.monthly) return;
+    const dates=[];
+    (L.rows||[]).forEach(r=>{
+      if(r && String(r.s||r.status||"")==="Special Holiday") dates.push(String(r.date||"").slice(0,10));
+    });
+    if(dates.length) out.push({empId:L.empId||"", name:L.name||"", dates});
+  });
+  return out;
+}
+function holidayGapWarnHtml(gaps){
+  const open=gaps||[];
+  if(!open.length) return "";
+  let h='<div class="note" id="hr-hol-gap-warn" style="border-left-color:var(--crit);margin-bottom:12px">'
+    + "<b>Holiday pay is not set.</b> These calendar holidays have people in scope who worked, with no premium and no as-is decision:"
+    + "<ul>";
+  open.forEach(g=>{
+    h+="<li>"+esc(g.date)+" — "+esc(g.name)+" ("+esc(g.type)+") — "+g.count+" "+(g.count===1?"person":"people")+"</li>";
+  });
+  h+='</ul><label style="display:inline-flex;align-items:center;gap:6px;margin-right:8px"><input type="checkbox" id="hr-hol-asis"> Leave as is</label>'
+    + '<button type="button" class="btn sm" id="hr-hol-asis-save">Record leave as is</button>'
+    + '<div class="lbl" style="margin-top:4px;text-transform:none;letter-spacing:0">This is a warning. Submitting is not blocked. Tick leave as is to record the decision on this run.</div></div>';
+  return h;
+}
+function specialHolidayUnpaidHtml(rows){
+  const list=rows||[];
+  if(!list.length) return "";
+  return '<div class="note" id="hr-hol-unpaid-warn" style="border-left-color:var(--warn);margin-bottom:12px">'
+    + "<b>Special Holiday days count as unpaid</b> for monthly staff (day credit is 0). Edit holiday pay on this draft if they should be paid. "
+    + list.map(r=>"<b>"+esc(typeof flipName==="function"?flipName(r.name):r.name)+"</b> — "+esc((r.dates||[]).join(", "))).join("; ")
+    + ".</div>";
+}
+function holidayPayCardHtml(lines, saved, per, locked){
+  const holidays=typeof payDates==="function" ? payDates(per.from, per.to).map(d=>{
+    const h=typeof holidayOn==="function" ? holidayOn(d) : null;
+    return h ? {date:d, name:h.n||"Holiday", type:holidayTypeOf(h), holiday:h} : null;
+  }).filter(Boolean) : [];
+  const people=(lines||[]).filter(L=>{
+    if(!L) return false;
+    if(L.holPayEdited || (saved&&saved.lines&&saved.lines[L.empId]&&saved.lines[L.empId].holPayEdit)) return true;
+    return holidays.some(h=>{
+      if(typeof holidayPremiumApplies==="function" && !holidayPremiumApplies(h.date, L.empId, {site:L.site}, L.site)) return false;
+      return (L.rows||[]).some(r=>String(r.date||"").slice(0,10)===h.date);
+    });
+  });
+  if(!people.length && !holidays.length) return "";
+  const money='width:100%;min-width:72px;padding:4px 6px;border:1px solid var(--line2);border-radius:4px;background:var(--surface);font-size:12px;text-align:right;font-family:var(--f-mono)';
+  let h='<div class="card" id="hr-hol-pay-edit" style="margin:0 0 12px"><div class="card-h"><h3>Holiday pay</h3>'
+    + '<span class="lbl">'+(locked?"locked":"draft — HR can edit")+'</span></div><div class="card-b">';
+  h+='<div class="note" style="margin-bottom:8px">Set each holiday day to <b>As is</b>, <b>+30%</b>, or <b>+100%</b>, or type a holiday pay amount in pesos. A short reason is required. Gross, net, site totals, the payslip, and the payrun PDF use the edited amount. '
+    + (locked?"This run is submitted or approved, so holiday pay stays as it was saved.":"Nothing here is paid from the calendar by itself.")+'</div>';
+  if(!people.length){
+    h+='<div class="lbl">No one on this run has a calendar holiday in the period.</div></div></div>';
+    return h;
+  }
+  h+='<div class="tw"><table><thead><tr><th>Name</th><th>Holiday days</th><th class="num">Holiday pay (₱)</th><th>Reason</th></tr></thead><tbody>';
+  people.forEach(L=>{
+    const edit=(saved&&saved.lines&&saved.lines[L.empId]&&saved.lines[L.empId].holPayEdit)||L.holPayEdit||null;
+    const dayCells=holidays.filter(h=>{
+      if(typeof holidayPremiumApplies==="function" && !holidayPremiumApplies(h.date, L.empId, {site:L.site}, L.site)) return false;
+      return true;
+    }).map(h=>{
+      const cur=edit&&edit.days&&Object.prototype.hasOwnProperty.call(edit.days, h.date)
+        ? holidayPremiumCodeOf(edit.days[h.date])
+        : (function(){
+            const row=(L.rows||[]).find(r=>String(r.date||"").slice(0,10)===h.date);
+            return row ? (typeof holCode==="function"?holCode(row):0) : 0;
+          })();
+      return '<label style="display:flex;gap:6px;align-items:center;margin:2px 0"><span class="mono">'+esc(h.date.slice(5))+'</span> '
+        + esc(h.name)+' ('+esc(h.type)+') '
+        + '<select data-holday="'+esc(L.empId)+'" data-date="'+esc(h.date)+'"'+(locked?" disabled":"")+' style="min-height:36px">'
+        + '<option value="0"'+(cur===0?" selected":"")+'>As is</option>'
+        + '<option value="1"'+(cur===1?" selected":"")+">+30%</option>"
+        + '<option value="2"'+(cur===2?" selected":"")+">+100%</option>"
+        + "</select></label>";
+    }).join("");
+    const shown=edit&&edit.amount!=null&&edit.amount!=="" ? edit.amount : (L.holPay||"");
+    h+='<tr data-holperson="'+esc(L.empId)+'"><td><b>'+esc(typeof flipName==="function"?flipName(L.name):L.name)+'</b>'
+      + (L.empNo?' <span class="mono">'+esc(L.empNo)+'</span>':"")
+      + (L.holPayEdited||edit?'<div class="lbl" style="text-transform:none;letter-spacing:0;color:var(--warn)">Holiday pay — '+esc(L.holPayMark||holidayEditMark(edit))+'</div>':"")
+      + '</td><td>'+(dayCells||'<span class="lbl">—</span>')+'</td>'
+      + '<td><input data-holamt="'+esc(L.empId)+'" data-holcomputed="'+esc(L.holPayEdited?"":String(L.holPay||0))+'" type="number" step="0.01" min="0" '
+      + (locked?"disabled ":"")+'value="'+esc(shown==null?"":shown)+'" style="'+money+'"></td>'
+      + '<td><input data-holwhy="'+esc(L.empId)+'" '+(locked?"disabled ":"")+'value="'+esc(edit&&edit.reason||"")+'" placeholder="Short reason" style="width:100%;min-width:140px;padding:4px 6px"></td></tr>';
+  });
+  h+="</tbody></table></div></div></div>";
+  return h;
+}
+function collectHolidayPayEdits(run, lines){
+  if(typeof document==="undefined" || !document.querySelectorAll) return "";
+  if(!holidayPayOpen(run)) return "";
+  const nodes=document.querySelectorAll("[data-holamt]");
+  let error="";
+  nodes.forEach(el=>{
+    if(error) return;
+    const id=el.getAttribute("data-holamt");
+    if(!id) return;
+    const whyEl=document.querySelector('[data-holwhy="'+id+'"]');
+    const reason=whyEl?String(whyEl.value||"").trim():"";
+    const prev=(run.lines&&run.lines[id]&&run.lines[id].holPayEdit)||null;
+    const days={};
+    let daysChanged=false;
+    document.querySelectorAll('[data-holday="'+id+'"]').forEach(sel=>{
+      if(sel.dataset.touched!=="1") return;
+      const d=sel.getAttribute("data-date");
+      if(!d) return;
+      days[d]=holidayPremiumCodeOf(sel.value);
+      daysChanged=true;
+    });
+    const amountTouched=el.dataset.touched==="1";
+    if(!daysChanged && !amountTouched) return;
+    if(!reason){ error="Holiday pay needs a short reason."; return; }
+    const line=(lines||[]).find(L=>L&&L.empId===id);
+    const result=editHolidayPay(run, {
+      empId:id,
+      amount:amountTouched ? el.value : (prev&&prev.amount!=null ? prev.amount : ""),
+      amountTouched:amountTouched,
+      reason, days, by:typeof whoEdits==="function"?whoEdits():"HR",
+      at:holidayManilaStamp(),
+      computed:line && !line.holPayEdited ? line.holPay : el.getAttribute("data-holcomputed")
+    });
+    if(!result.ok){ error=result.error; return; }
+    run.lines=result.run.lines;
+    run.holidayAudit=result.run.holidayAudit;
+  });
+  return error;
+}
 /* A Daily Manpower row that did not attach to one 201 record. Group the
    week by employee number, or by the same word key used for name matching. */
 function payLooseKey(key, row){
@@ -25039,7 +25441,8 @@ function payFilterLines(lines, site){
 }
 function payHasTime(L){
   return (Number(L&&L.days)||0)>0 || (Number(L&&L.ot)||0)>0
-    || (Number(L&&L.otPending)||0)>0 || (Number(L&&L.otNoForm)||0)>0;
+    || (Number(L&&L.otPending)||0)>0 || (Number(L&&L.otNoForm)||0)>0
+    || (Number(L&&L.holPay)||0)>0 || !!(L&&L.holPayEdited);
 }
 function payLineSum(lines){
   return (lines||[]).reduce((a,L)=>({
@@ -25659,6 +26062,13 @@ function viewPayrollRun(){
      + '<button class="btn sm" id="pay-holcal">Holiday calendar</button>'
      + '<div class="lbl" style="margin-top:4px;text-transform:none;letter-spacing:0">One person’s days: the Days button on their row.</div></div>';
   }
+  const holLocked=!!(saved && typeof holidayPayOpen==="function" && !holidayPayOpen(saved));
+  const holGaps=typeof holidaySubmitGate==="function"
+    ? holidaySubmitGate(holidayWorkGaps(per.from, per.to, saved||{}), saved||{})
+    : {gaps:[]};
+  if(holGaps.gaps && holGaps.gaps.length) h+=holidayGapWarnHtml(holGaps.gaps);
+  if(kind==="semi") h+=specialHolidayUnpaidHtml(specialHolidayUnpaid(lines));
+  h+=holidayPayCardHtml(lines, saved, per, holLocked);
   h+=payAttendanceCard(kind, per, worked);
   if(typeof hrOtZeroDmWarningHtml==="function") h+=hrOtZeroDmWarningHtml(per.from, per.to);
   if(typeof payRunFlowHtml==="function" && typeof payOpenAuditFlags==="function"){
@@ -27901,8 +28311,9 @@ async function payHolAll(code){
     const rec0=dailyGet(d); if(!rec0) continue;
     const rec=clone(rec0); let moved=0;
     Object.entries(rec.rows||{}).forEach(([id,r])=>{
-      if(!who.has(id) || !holEligible(d, r, id) || holCode(r)===code) return;
-      r.hol=code; moved++;
+      if(!who.has(id) || !holEligible(d, r, id)) return;
+      if(holCode(r)===code && r.holSet) return;
+      r.hol=code; r.holSet=true; moved++;
     });
     if(moved){
       await dailySave(rec, (code ? "holiday premium "+holLabel(code) : "holiday premium cleared")
@@ -29023,6 +29434,9 @@ function wire(){
       }
       run.lines[id].payTouched=true;
     });
+    const holLines=typeof payRunLines==="function" ? payRunLines(kind, per, payDates(per.from, per.to), run) : [];
+    const holErr=collectHolidayPayEdits(run, holLines);
+    if(holErr){ toast(holErr,"err"); return false; }
     S.payruns=S.payruns||{}; S.payruns[key]=run;
     if(commit){
       run.savedOn=TODAY;
@@ -29034,6 +29448,29 @@ function wire(){
     render();
   };
   $$("[data-payf]").forEach(el=>el.onchange=()=>payEdit(false));
+  $$("[data-holamt]").forEach(el=>{
+    el.addEventListener("input", ()=>{ el.dataset.touched="1"; });
+    el.onchange=()=>payEdit(false);
+  });
+  $$("[data-holday]").forEach(el=>{ el.onchange=()=>{ el.dataset.touched="1"; payEdit(false); }; });
+  const holAsIsBtn=$("#hr-hol-asis-save",v); if(holAsIsBtn) holAsIsBtn.onclick=async()=>{
+    const kind=S.ui.payKind||"weekly";
+    const per=payCur().per;
+    const key=payRunKey(kind, per.from, per.to);
+    const existing=payRunGet(kind, per.from, per.to);
+    if(existing && !holidayPayOpen(existing)){ toast("Holiday pay is locked once the run is submitted or approved.","err"); return; }
+    const box=$("#hr-hol-asis", v);
+    if(!box || !box.checked){ toast("Tick leave as is first.","err"); return; }
+    const run=clone(existing || {id:key, kind, from:per.from, to:per.to, lines:{}});
+    const gate=holidaySubmitGate(holidayWorkGaps(per.from, per.to, run), run);
+    const acked=acknowledgeHolidayAsIs(run, gate.gaps, {by:whoEdits(), at:holidayManilaStamp()});
+    if(!acked.ok){ toast(acked.error,"err"); return; }
+    S.payruns=S.payruns||{};
+    S.payruns[key]=acked.run;
+    await put("payruns", key, acked.run);
+    toast("Leave as is recorded. Pay was not changed.","ok");
+    render();
+  };
   $$("[data-paym]").forEach(el=>el.onchange=()=>payEdit(false));
   const psv=$("#pay-save",v); if(psv) psv.onclick=()=>payEdit(true);
   const payRfdBtn=$("#pay-rfd",v); if(payRfdBtn) payRfdBtn.onclick=()=>{
@@ -29158,7 +29595,25 @@ function wire(){
   };
   const paySubBtn=$("#pay-submit",v); if(paySubBtn) paySubBtn.onclick=async()=>{
     const openRun=payRunGet(S.ui.payKind||"weekly", payCur().per.from, payCur().per.to);
-    if(!openRun || typeof payRunAllowsEdit!=="function" || payRunAllowsEdit(openRun)) await payEdit(false);
+    if(!openRun || typeof payRunAllowsEdit!=="function" || payRunAllowsEdit(openRun)){
+      if(await payEdit(false)===false) return;
+    }
+    (function(){
+      const kind=S.ui.payKind||"weekly";
+      const per=payCur().per;
+      const key=payRunKey(kind, per.from, per.to);
+      const current=payRunGet(kind, per.from, per.to);
+      if(current && !holidayPayOpen(current)) return;
+      const box=$("#hr-hol-asis");
+      if(!box || !box.checked) return;
+      const run=clone(current || {id:key, kind, from:per.from, to:per.to, lines:{}});
+      const gate=holidaySubmitGate(holidayWorkGaps(per.from, per.to, run), run);
+      if(!gate.needsAck) return;
+      const acked=acknowledgeHolidayAsIs(run, gate.gaps, {by:whoEdits(), at:holidayManilaStamp()});
+      if(!acked.ok) return;
+      S.payruns=S.payruns||{};
+      S.payruns[key]=acked.run;
+    })();
     const b=payBuild();
     if(!b.lines.length){ toast("Nobody has a day recorded in this period.","err"); return; }
     const key=payRunKey(b.kind, b.per.from, b.per.to);
@@ -29243,7 +29698,8 @@ function wire(){
     if(typeof payRunAllowsEdit==="function" && saved && !payRunAllowsEdit(saved)){
       $$("[data-payf]", v).forEach(el=>{ el.readOnly=true; });
       $$("[data-paym]", v).forEach(el=>{ el.disabled=true; });
-      ["pay-save","pay-recompute"].forEach(id=>{ const el=$("#"+id, v); if(el) el.disabled=true; });
+      $$("[data-holamt],[data-holwhy],[data-holday]", v).forEach(el=>{ el.disabled=true; });
+      ["pay-save","pay-recompute","hr-hol-asis","hr-hol-asis-save"].forEach(id=>{ const el=$("#"+id, v); if(el) el.disabled=true; });
     }
   })();
   const payAckBtn=$("#pay-ack",v); if(payAckBtn) payAckBtn.onclick=async()=>{
@@ -29504,7 +29960,7 @@ function wire(){
     els.forEach(el=>{ el.value=String(code); });
     const rec=dailyCollect();
     /* 2026-12-09f: on a view-only day the boxes are not read, so set it on the rows */
-    els.forEach(el=>{ const id=el.dataset.dmhol; if(rec.rows && rec.rows[id]) rec.rows[id].hol=code; });
+    els.forEach(el=>{ const id=el.dataset.dmhol; if(rec.rows && rec.rows[id]){ rec.rows[id].hol=code; rec.rows[id].holSet=true; } });
     await dailySave(rec, code ? "holiday premium "+holLabel(code)+" for everyone eligible" : "holiday premium cleared for the day");
     toast(code ? holLabel(code)+" given to all "+els.length+" — change anyone who should not have it"
                : "Premium cleared for all "+els.length, "ok");
@@ -29552,6 +30008,24 @@ function wire(){
   });
   const dhs=$("#dm-hrsig",v); if(dhs) dhs.onclick=pickHrSig;
   const dmo=$("#dm-ot-overrides",v); if(dmo) dmo.onclick=()=>openOtOverrideExport();
+  on(".hr-hol-apply","click", e=>{
+    e.preventDefault();
+    const date=e.currentTarget.getAttribute("data-hol-apply")||dailySheetDate();
+    const result=applyHolidayPrefillToSheet(date);
+    toast(result.filled
+      ? "Filled "+result.filled+" premium tick"+(result.filled===1?"":"s")+". Nothing is saved until you press Save."
+      : "Nobody in scope worked this holiday.", result.filled?"ok":undefined);
+  });
+  (function(){
+    const d=typeof dailySheetDate==="function" ? dailySheetDate() : "";
+    const pend=S.ui&&S.ui.holPrefill&&S.ui.holPrefill[d];
+    if(!pend) return;
+    Object.keys(pend).forEach(id=>{
+      const sel=document.querySelector('#view [data-dmhol="'+id+'"]');
+      if(sel){ sel.value=String(pend[id]); markDailyTouch(id, ["hol"]); }
+    });
+    delete S.ui.holPrefill[d];
+  })();
   const dms=$("#dm-save",v); if(dms) dms.onclick=async()=>{
     if(DM_AUTOSAVE_T){ clearTimeout(DM_AUTOSAVE_T); DM_AUTOSAVE_T=null; }
     const rec=dailyCollect();
