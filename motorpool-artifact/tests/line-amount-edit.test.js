@@ -97,8 +97,8 @@ function apply(api, row, spec) {
 }
 
 describe("edit quantity and amount before approval", () => {
-  it("is build 2026-12-11 a", () => {
-    assert.match(html, /var BUILD = "2026-12-11 a"/);
+  it("is build 2026-12-14 a", () => {
+    assert.match(html, /var BUILD = "2026-12-14 a"/);
   });
 
   it("offers Edit amount on a VRF that is still for approval", () => {
