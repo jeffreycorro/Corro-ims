@@ -114,7 +114,7 @@ describe("Manila audit timestamps", () => {
     assert.match(html, /paintAuditTrail\(d, entry\)/);
     assert.match(html, /paintAuditTrail\(b, r\)/);
     assert.match(html, /createdAt:stamped, createdBy:creator, submittedAt:stamped/);
-    assert.match(html, /var BUILD = "2026-12-14 a"/);
+    assert.match(html, /var BUILD = "2026-12-14 b"/);
   });
 
   it("does not let the new time fields change print or variance gates", () => {
