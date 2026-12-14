@@ -485,7 +485,7 @@ var CONTAINER_L = 20, REORDER_L = 200, CRITICAL_L = 80;
    This label is inside the page function. The shim reads window.BUILD when it
    sends a save. Without that copy every save goes out with an empty build and
    the server answers "Reload the page". */
-var BUILD = "2026-12-11 a";
+var BUILD = "2026-12-14 a";
 try { window.BUILD = BUILD; } catch (e) {}
 var DAY = 86400000, MO = 30.44;
 
@@ -16164,6 +16164,35 @@ function dedupeSlipPhotos(list){
   });
   return out;
 }
+var SLIP_NO_NUMBER="This approved fuel reserve has no withdrawal slip number yet, so the slip was not opened. Press Refresh data and open it again.";
+/* An open (Approved) fuel reserve must carry its WS number before its slip
+   opens. Closed and legacy slips print as they are. */
+function slipNeedsNumber(subject){
+  var ws=window.WsNumber;
+  if(!subject||!ws) return false;
+  if(ws.canonicalWsNo(subject.wsNo)) return false;
+  if(ws.isVoidStatus(subject.status)||ws.isVoidStatus(subject.reserveStatus)) return false;
+  return String(subject.reserveStatus||"")==="Approved";
+}
+/* 14 Dec 2026: VRF 6544 and 6545 were stored Approved without their lines
+   posted, so no WS number was taken and the slip read "No slip no.".
+   Post the lines (the server numbers the slip on that save), or save the
+   reserve once when only the number is missing, then read it back. */
+async function ensureSlipNumber(entry){
+  var ws=window.WsNumber;
+  if(!ws||!entry) return entry;
+  var isReserveDoc=!!(entry.vrfNo&&!entry.vrf&&(entry.no!=null||entry.kind||entry.draftLines));
+  var r=isReserveDoc?entry:reserveForVrf(entry);
+  if(!r||String(r.status||"")!=="Approved"||r.liquidatedAt) return entry;
+  var no=String(r.vrfNo||entry.vrf||"").trim();
+  if(!no) return entry;
+  if(!vrfPostedInLedger(no)) await materializeApprovedVrf(isReserveDoc?{vrf:no}:entry);
+  r=reserveBy(r.no)||r;
+  if(!ws.readWsNo(r)) await saveReserves(r.no);
+  _vrfs=null;
+  if(isReserveDoc) return reserveBy(r.no)||entry;
+  return vrfByNo(no)||entry;
+}
 function openWithdrawalSlip(entry){
   var api=withdrawalSlipApi();
   if(!api) return;
@@ -16175,6 +16204,18 @@ function openWithdrawalSlip(entry){
   var gate=api.mayPrintSlip(subject);
   if(!gate.ok){
     showSlipBlocked(gate.message||api.BLOCKED);
+    return;
+  }
+  if(slipNeedsNumber(subject)){
+    toast("Getting the withdrawal slip number…");
+    ensureSlipNumber(entry).then(function(fresh){
+      var live=fresh||entry;
+      var again=withdrawalSlipSubject(live);
+      if(slipNeedsNumber(again)){ showSlipBlocked(SLIP_NO_NUMBER); return; }
+      showWithdrawalSlipSheet(live, again, api.slipModel(again));
+    }, function(err){
+      showSlipBlocked(SLIP_NO_NUMBER+" ("+((err&&err.message)||"save failed")+")");
+    });
     return;
   }
   showWithdrawalSlipSheet(entry, subject, api.slipModel(subject));
