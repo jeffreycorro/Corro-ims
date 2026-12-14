@@ -82,8 +82,8 @@ function pdfPageCount(buf) {
 }
 
 describe("2026-12-11h approved payroll layout", function () {
-  it("is build 2026-12-14a", function () {
-    assert.match(html, /const BUILD = "2026-12-14a"/);
+  it("is build 2026-12-14b", function () {
+    assert.match(html, /const BUILD = "2026-12-14b"/);
   });
 
   it("groups sites, and subtotals add up to the grand total", function () {

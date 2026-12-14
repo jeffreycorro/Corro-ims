@@ -111,7 +111,10 @@ function findSite(sites, name) {
 /* Who the filer sees ticked for a site: the people Daily Manpower has there
    on the latest day it has (a person moved to another site stays where HR
    put them), else their 201 project; plus anyone who timed in today with the
-   phone clock at that site. Only an opaque id and the name go to the phone. */
+   phone clock at that site. Only an opaque id and the name go to the phone.
+   2026-12-14b: someone with no Daily Manpower site and no 201 project is on
+   no site's list (the filer can still add them by name); they used to land
+   on the CORCONDEV Office list, ~112 names with most unticked. */
 function crewOf(o) {
   const site = siteKey(o.site);
   const dayRows = (o.day && o.day.rows) || {};
@@ -128,9 +131,9 @@ function crewOf(o) {
   (o.list || []).forEach(function (r) {
     const e = emps[r.empId] || {};
     const row = dayRows[r.empId];
-    const where = (row && row.site) || e.project || OFFICE;
+    const where = (row && row.site) || e.project || "";
     /* 08o: "ADMINS" is CORCONDEV Office, "Tawason" is Tawason Yard 2 (the alias list) */
-    const here = siteKey(clock.sitePin(where)) === siteKey(clock.sitePin(o.site));
+    const here = !!where && siteKey(clock.sitePin(where)) === siteKey(clock.sitePin(o.site));
     if (!here && !punchedHere[r.empId]) return;
     out.push({ id: r.id, name: r.name, timedIn: !!punchedIn[r.empId], fromElsewhere: !here });
   });
