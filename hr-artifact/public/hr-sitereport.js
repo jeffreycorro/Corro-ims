@@ -114,7 +114,9 @@
       g.waiting = live.filter(function (r) { return r.status === "New"; });
       g.status = g.waiting.length ? "New" : live.some(function (r) { return r.status === "Accepted"; }) ? "Accepted" : "Rejected";
       return g;
-    }).sort(function (a, b) { return b.date.localeCompare(a.date) || a.site.localeCompare(b.site); });
+    /* 2026-12-14c: oldest day first, so a day's afternoon (its overtime plan)
+       is accepted before the next morning's report */
+    }).sort(function (a, b) { return a.date.localeCompare(b.date) || a.site.localeCompare(b.site); });
   }
 
   /* Everyone on the site's reports that day: here in the morning, the
@@ -138,7 +140,22 @@
   }
 
   /* What Accept writes on Daily Manpower. dmOf(empId) → {onDay, s, site}. */
-  function planAccept(g, dmOf, choice) {
+  /* 2026-12-14c: "ADMINS" and "Admins 2" on Daily Manpower are the CORCONDEV
+     Office the report names (Jeffrey's alias list, hr-project-pay
+     paySiteForPin), so they are not a disagreement HR has to settle. */
+  function samePlace(a, b, pin) {
+    if (siteKey(a) === siteKey(b)) return true;
+    if (typeof pin !== "function") return false;
+    try {
+      var pa = siteKey(pin(a));
+      return !!pa && pa === siteKey(pin(b));
+    } catch (e) { return false; }
+  }
+  function pinOf(host) {
+    if (host && typeof host.paySiteForPin === "function") return host.paySiteForPin;
+    return typeof paySiteForPin === "function" ? paySiteForPin : null; // eslint-disable-line no-undef
+  }
+  function planAccept(g, dmOf, choice, pin) {
     var ch = choice || {};
     var out = { set: {}, conflicts: [], notOnDay: [], changes: [], kept: [] };
     /* 09g: what an earlier Accept of this site and day wrote. The morning
@@ -169,7 +186,7 @@
         else if (!PRESENT_OK.test(have)) push("s", have, "Present");
         var at = str(dm.site).trim();
         if (!at) set.site = g.site;
-        else if (siteKey(at) !== siteKey(g.site)) push("site", at, g.site);
+        else if (!samePlace(at, g.site, pin)) push("site", at, g.site);
       } else {
         if (PENDING.test(have) || /^present$/i.test(have)) set.s = "Absent";
         else if (!AWAY_OK.test(have)) push("s", have, "Absent");
@@ -282,7 +299,7 @@
   }
   function state(S) {
     S.ui = S.ui || {};
-    if (!S.ui.sr) S.ui.sr = { date: "", rows: [], photos: {}, files: {}, loadedFor: "", loading: false, error: "", show: "waiting", choice: {}, prev: [], edit: null, summary: null };
+    if (!S.ui.sr) S.ui.sr = { date: "", rows: [], photos: {}, files: {}, loadedFor: "", loading: false, error: "", show: "waiting", choice: {}, prev: [], edit: null, summary: null, want: "", waitingTotal: null, countAt: 0 };
     return S.ui.sr;
   }
   function toast(host, msg, kind) {
@@ -307,30 +324,51 @@
       });
     });
   }
+  /* 2026-12-14c: "Waiting" is every waiting report, all days, oldest first;
+     "One day" (show "all") is one day's reports, any status. */
+  function wantOf(sr) { return sr.show === "all" ? (sr.date || todayManila()) : "waiting"; }
+  function waitingGroups(rows) {
+    return groupReports(rows).filter(function (g) { return g.status === "New"; }).length;
+  }
   function load(host, date) {
     var S = bindStore(host);
     var sr = state(S);
-    sr.date = date;
+    sr.date = date || sr.date || todayManila();
+    var want = wantOf(sr);
+    sr.want = want;
     sr.loading = true;
     sr.error = "";
     rerender(host);
     sr.edit = null;
-    return api({ action: "list", from: date, to: date, withPrev: true }).then(function (j) {
-      if (sr.date !== date) return;
+    var body = want === "waiting" ? { action: "list", waiting: true, withPrev: true } : { action: "list", from: want, to: want, withPrev: true };
+    return api(body).then(function (j) {
+      if (sr.want !== want) return;
       sr.rows = j.rows || [];
       sr.photos = j.photos || {};
       sr.files = j.files || {};
       /* 09g: undefined = an older server that does not send them */
       sr.prev = Array.isArray(j.prev) ? j.prev : undefined;
-      sr.loadedFor = date;
+      sr.loadedFor = want;
+      if (want === "waiting") sr.waitingTotal = waitingGroups(sr.rows);
       sr.loading = false;
       rerender(host);
     }).catch(function (err) {
-      if (sr.date !== date) return;
+      if (sr.want !== want) return;
       sr.loading = false;
       sr.error = err.message;
       rerender(host);
     });
+  }
+  /* 14c: the menu count is every site and day still waiting, not one day's */
+  function refreshCount(host) {
+    var S = bindStore(host);
+    var sr = state(S);
+    sr.countAt = Date.now();
+    return api({ action: "list", waiting: true, count: true }).then(function (j) {
+      if (typeof j.count !== "number") return;
+      sr.waitingTotal = j.count;
+      if (typeof host.renderNav === "function") host.renderNav();
+    }).catch(function () { /* signed out or offline: the next menu redraw after 5 minutes asks again */ });
   }
 
   /* Daily Manpower as it stands for one person that day. */
@@ -356,7 +394,7 @@
       var dm = dmReader(host, S, g.date);
       g.dmExists = !!dm.rec;
       g.dmOf = dm.of;
-      g.plan = planAccept(g, dm.of, sr.choice);
+      g.plan = planAccept(g, dm.of, sr.choice, pinOf(host));
       g.prevPm = sr.prev === undefined ? undefined : prevPmFor(g, (sr.prev || []).concat(sr.rows || []));
       g.flags = flagsFor(g, { today: todayManila(), hour: hour, prevPm: g.prevPm });
       return g;
@@ -640,7 +678,7 @@
     var lastAccepted = g.reports.filter(function (r) { return r.status === "Accepted" && r.applied && Array.isArray(r.applied.todo); }).pop();
     var todo = g.status === "Accepted" && lastAccepted
       ? '<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--bg2,#f5f6f8)"><b>Left for HR on Daily Manpower</b>' + todoHtml(lastAccepted.applied.todo, []) + "</div>" : "";
-    return '<div class="card" style="margin-bottom:14px"><div class="card-h"><h3>' + esc(g.site) + "</h3>"
+    return '<div class="card" style="margin-bottom:14px"><div class="card-h"><h3>' + esc(g.site) + "</h3>" + '<span class="sub">' + esc(shortDate(g.date)) + "</span>"
       + '<span class="pill ' + (g.status === "New" ? "warn" : g.status === "Accepted" ? "ok" : "mut") + '">' + esc(g.status === "New" ? "waiting" : g.status.toLowerCase()) + "</span>"
       + '<div style="margin-left:auto">' + actions + "</div></div><div class=\"card-b\">"
       + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">'
@@ -659,24 +697,49 @@
     var qr = host.hrQr;
     var link = reportLink(host);
     var qrBox = qr && typeof qr.svg === "function" ? qr.svg(link, { px: 132, title: "QR code: " + link }) : "";
+    var want = wantOf(sr);
+    var oneDay = want !== "waiting";
     var h = '<div class="card" style="margin-bottom:14px"><div class="card-h"><h3>Site Reports</h3><span class="sub">morning and afternoon, from the sites</span></div><div class="card-b">'
-      + '<div class="note" style="margin-bottom:10px">One person per site (the office too) opens <b>' + esc(link) + "</b> on their phone, picks the site and their name, ticks who is at the site, writes the work done and adds photos — once in the morning and once in the afternoon. "
-      + "<b>Nothing reaches Daily Manpower until you Accept.</b> Accept marks the people not ticked Absent and the ones ticked Present where the day still has the default; anything you set yourself (late, undertime, half day, leave) is kept, and where the report disagrees you pick. Print the day's site report for the file."
-      + "<br><b>Overtime:</b> the afternoon report ticks who will work overtime tonight; its Accept makes the Afternoon OT Plan. The next morning's report says who really did it and until when; its Accept makes the Morning OT Report and the OT sync puts the hours on Daily Manpower. Accept the afternoon first."
-      + "<br><b>Matching:</b> each morning report is checked against the site's last afternoon report, and the names that differ are flagged. A report sent for an earlier day (up to 2 days) is marked <i>filed late</i>, with the reason and who filed it. Overtime on that report is kept. If the overtime date is already in a submitted or approved payroll, Accept will not change that payroll. If a report is wrong, press <b>Edit who is here</b> before Accept: tick, untick, add or remove names. The phone's list stays with the report. After Accept you see what is left to add or check on Daily Manpower by hand.</div>"
+      /* 2026-12-14c: three steps; the rest folded away */
+      + '<div class="note" style="margin-bottom:10px"><b>Nothing goes on Daily Manpower until you press Accept.</b> Each site\'s reporter files at <b>' + esc(link) + "</b>, morning and afternoon. The reports wait here for you."
+      + '<ol style="margin:8px 0 4px 20px;padding:0">'
+      + "<li><b>Start at the top.</b> The oldest day is first. Keep that order: a day's afternoon (its overtime plan) has to be accepted before the next morning.</li>"
+      + "<li><b>Check the yellow lines and the last column.</b> <i>On Accept</i> shows what will change on Daily Manpower. A dropdown means the report and Daily Manpower disagree: pick one. Names wrong? Press <b>Edit who is here</b>.</li>"
+      + "<li><b>Press Accept — fill Daily Manpower.</b> Afterwards the screen lists anything you still do by hand.</li></ol>"
+      + '<details><summary style="cursor:pointer">More: overtime, late reports, payroll</summary><div style="margin-top:6px">'
+      + "Accept marks the people not ticked Absent and the ones ticked Present where the day still has the default. Anything you set yourself (late, undertime, half day, leave) is kept. "
+      + "<b>Overtime:</b> the afternoon report ticks who will work overtime tonight; its Accept makes the Afternoon OT Plan. The next morning's report says who really did it and until when; its Accept makes the Morning OT Report, and the OT sync puts the hours on Daily Manpower. "
+      + "<b>Matching:</b> each morning report is checked against the site's last afternoon report, and names that differ are flagged in yellow. "
+      + "<b>Late:</b> a report sent for an earlier day (up to 2 days) is marked <i>filed late</i>, with the reason and who filed it. If its overtime date is already in a submitted or approved payroll, Accept will not change that payroll. "
+      + "<b>Printed days:</b> on a Daily Manpower day already printed, Accept still saves, and the change is listed under Edits after the first print.</div></details></div>"
       + '<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">' + (qrBox ? '<div style="width:132px">' + qrBox + "</div>" : "")
       + '<div><button class="btn sm" data-sr-copy="' + esc(link) + '">Copy the site report link</button> <a class="btn sm" href="' + esc(link) + '" target="_blank" rel="noopener">Open it</a>'
-      + '<div style="margin-top:8px"><button class="btn sm pri" data-sr-poster>Print the QR poster</button> <button class="btn sm" data-sr-print>Print the day\'s site report</button></div></div></div>'
-      + '<div style="display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap"><button class="btn sm" data-sr-day="-1">◀</button><input type="date" data-sr-date value="' + esc(date) + '" max="' + esc(todayManila()) + '"><button class="btn sm" data-sr-day="1"' + (date >= todayManila() ? " disabled" : "") + ">▶</button>"
-      + '<select data-sr-show><option value="waiting"' + (sr.show !== "all" ? " selected" : "") + '>Waiting</option><option value="all"' + (sr.show === "all" ? " selected" : "") + ">All</option></select>"
+      + '<div style="margin-top:8px"><button class="btn sm pri" data-sr-poster>Print the QR poster</button></div></div></div>'
+      + '<div style="display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap">'
+      + '<select data-sr-show><option value="waiting"' + (oneDay ? "" : " selected") + '>Waiting — all days</option><option value="all"' + (oneDay ? " selected" : "") + ">One day</option></select>"
+      + (oneDay
+        ? '<button class="btn sm" data-sr-day="-1">◀</button><input type="date" data-sr-date value="' + esc(date) + '" max="' + esc(todayManila()) + '"><button class="btn sm" data-sr-day="1"' + (date >= todayManila() ? " disabled" : "") + ">▶</button>"
+          + '<button class="btn sm" data-sr-print>Print the day\'s site report</button>'
+        : '<span class="hint" style="font-size:12px">To see or print one day, pick <b>One day</b>.</span>')
       + '<button class="btn sm" data-sr-refresh>Refresh</button></div></div></div>';
     if (sr.error) return h + '<div class="card"><div class="card-b" style="color:var(--err,#a33)">' + esc(sr.error) + "</div></div>";
-    if (sr.loading && sr.loadedFor !== date) return h + '<div class="card"><div class="card-b">Loading…</div></div>';
-    var groups = groupsFor(host, S, sr).filter(function (g) { return sr.show === "all" || g.status === "New"; });
+    if (sr.loadedFor !== want) return h + '<div class="card"><div class="card-b">Loading…</div></div>';
+    var groups = groupsFor(host, S, sr).filter(function (g) { return oneDay || g.status === "New"; });
     /* 09g: after Accept, what HR still does on Daily Manpower by hand */
-    if (sr.summary && sr.summary.date === date) h += summaryHtml(sr.summary);
-    if (!groups.length) return h + '<div class="card"><div class="card-b">' + (sr.show === "all" ? "No site reports for " + esc(longDate(date)) + "." : "Nothing waiting for " + esc(longDate(date)) + ".") + "</div></div>";
-    groups.forEach(function (g) { h += siteCard(host, S, sr, g); });
+    if (sr.summary && (!oneDay || sr.summary.date === date)) h += summaryHtml(sr.summary);
+    if (!groups.length) return h + '<div class="card"><div class="card-b">' + (oneDay ? "No site reports for " + esc(longDate(date)) + "." : "Nothing waiting. Every site report so far is accepted or rejected.") + "</div></div>";
+    if (!oneDay) {
+      h += '<div class="lbl" style="margin:0 0 10px">' + groups.length + " site report" + (groups.length === 1 ? "" : "s") + " waiting, oldest first.</div>";
+    }
+    var day = "";
+    groups.forEach(function (g) {
+      if (!oneDay && g.date !== day) {
+        day = g.date;
+        var n = groups.filter(function (x) { return x.date === day; }).length;
+        h += '<h4 style="margin:18px 0 8px">' + esc(longDate(day)) + ' <span class="lbl" style="font-weight:400">· ' + n + " site" + (n === 1 ? "" : "s") + "</span></h4>";
+      }
+      h += siteCard(host, S, sr, g);
+    });
     return h;
   }
 
@@ -731,6 +794,7 @@
     var S = bindStore(host);
     var sr = state(S);
     var date = sr.date || todayManila();
+    if (sr.show !== "all") { toast(host, "Pick One day to print a day's site report.", "err"); return Promise.resolve(false); }
     if (sr.loadedFor !== date) { toast(host, "Wait for the day to load, then print.", "err"); return Promise.resolve(false); }
     var groups = groupsFor(host, S, sr);
     var head = typeof host.pfHead === "function" ? host.pfHead() : "";
@@ -851,6 +915,7 @@
       });
     }).then(function (j) {
       mergeRows(f.sr, j.rows || []);
+      if (f.sr.loadedFor !== "waiting") refreshCount(host);
       var n = Object.keys(g.plan.set).length;
       f.sr.summary = { site: g.site, date: g.date, items: todo, notes: otDone.notes.slice(), changes: n };
       if (f.sr.edit && f.sr.edit.key === g.key) f.sr.edit = null;
@@ -1099,6 +1164,7 @@
     if (!ids.length) return Promise.resolve(false);
     return api({ action: "decide", ids: ids, status: status }).then(function (j) {
       mergeRows(f.sr, j.rows || []);
+      if (f.sr.loadedFor !== "waiting") refreshCount(host);
       toast(host, f.g.site + ": " + (status === "Rejected" ? "rejected — nothing goes to Daily Manpower" : "back to waiting"), "ok");
       rerender(host);
       return true;
@@ -1114,8 +1180,9 @@
   }
   function waitingCount(S) {
     var sr = S.ui && S.ui.sr;
-    if (!sr || !sr.rows || sr.loadedFor !== sr.date) return 0;
-    return groupReports(sr.rows).filter(function (g) { return g.status === "New"; }).length;
+    if (!sr) return 0;
+    if (sr.loadedFor === "waiting" && sr.rows) return waitingGroups(sr.rows);
+    return typeof sr.waitingTotal === "number" ? sr.waitingTotal : 0;
   }
 
   function ensureNav(host) {
@@ -1132,6 +1199,10 @@
       if (after && after.parentNode) after.parentNode.insertBefore(btn, after.nextSibling);
       else nav.appendChild(btn);
     }
+    /* 14c: ask the server at most every 5 minutes while the list is not loaded */
+    var sr0 = state(S);
+    var origin = host.location && host.location.protocol;
+    if (sr0.loadedFor !== "waiting" && /^https?:$/.test(str(origin)) && Date.now() - (sr0.countAt || 0) > 300000) refreshCount(host);
     var n = waitingCount(S);
     btn.className = "nav-i" + (S.ui && S.ui.view === VIEW ? " on" : "");
     btn.innerHTML = '<svg><use href="#i-doc"/></svg><span>Site Reports</span>' + (n ? '<span class="cnt">' + n + "</span>" : "");
@@ -1184,8 +1255,8 @@
         var d = str(t.value).slice(0, 10);
         if (/^\d{4}-\d{2}-\d{2}$/.test(d)) load(host, d);
       } else if (t.hasAttribute("data-sr-show")) {
-        sr.show = t.value;
-        rerender(host);
+        sr.show = t.value === "all" ? "all" : "waiting";
+        load(host, sr.date || todayManila());
       } else if (t.hasAttribute("data-sr-choice")) {
         sr.choice[t.getAttribute("data-sr-choice")] = t.value;
         rerender(host);
@@ -1277,6 +1348,9 @@
     saveOt: saveOt,
     peopleOf: peopleOf,
     planAccept: planAccept,
+    samePlace: samePlace,
+    waitingCount: waitingCount,
+    load: load,
     posterHtml: posterHtml,
     printHtml: printHtml,
     reportLink: reportLink,
