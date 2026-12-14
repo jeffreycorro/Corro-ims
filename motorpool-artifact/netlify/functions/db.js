@@ -15,6 +15,7 @@ const {
   listPhotoMeta,
   listPhotoData,
   putReserveRecord,
+  readRecord,
   recordsAvailable,
   saveLedgerVrf,
   setDoc,
@@ -29,6 +30,29 @@ const { gateWrite, mergeAppConfig, screenClientSet } = require("../lib/vrf-issue
 const { formatManilaIso } = require("../lib/manila");
 const { financeLiquidationForVrf } = require("../lib/finance-link");
 const { assignSlipOnSpec } = require("../lib/ws-number");
+const { approvalCandidate, finishApproval } = require("../lib/approval-heal");
+const { approvePendingVrf, createSupabaseStore } = require("../lib/approve-from-hold");
+
+/* A save that turned a Requested reserve into Approved without posting its
+   lines (Grok, 12 and 14 Dec 2026) is finished here: lines posted, fuel WS
+   numbered, audit line added. A failure is reported and never fails the save. */
+async function postMissedApproval(reserveNo, before) {
+  if (!reserveNo || !before) return null;
+  try {
+    const out = await finishApproval(reserveNo, before, {
+      readRecord,
+      approve: (body) => approvePendingVrf(createSupabaseStore(), body),
+    });
+    if (out && out.posted) {
+      console.log("[db] approval posted after save", JSON.stringify(out));
+      return out;
+    }
+    return null;
+  } catch (err) {
+    console.warn("[db] approval saved but its lines were not posted", reserveNo, err && err.message);
+    return { posted: false, reserve: String(reserveNo), error: (err && err.message) || "post failed" };
+  }
+}
 
 function snapshotFromRow(id, row) {
   if (!row) {
@@ -154,6 +178,15 @@ exports.handler = async (event) => {
         Object.assign(spec, normalized);
       }
       if (await recordsAvailable()) {
+        const approvingNo = approvalCandidate(spec);
+        let approvalBefore = null;
+        if (approvingNo) {
+          try {
+            approvalBefore = await readRecord("reserve:" + approvingNo);
+          } catch (readErr) {
+            approvalBefore = null;
+          }
+        }
         /* The live issue function numbers a new reserve and patches an existing
            one. It has no ledger branch: a kind "ledger" call falls through and
            inserts another reserve. Reserve patches also drop fields the SQL
@@ -196,7 +229,8 @@ exports.handler = async (event) => {
           if (!result || result.reserveNo == null || String(result.reserveNo) === "") {
             return json(409, { error: "Reserve number is required", code: "vrf_mismatch" });
           }
-          return json(200, Object.assign({ ok: true }, slipFields, result, tz));
+          const approvalPosted = await postMissedApproval(approvingNo, approvalBefore);
+          return json(200, Object.assign({ ok: true }, slipFields, result, approvalPosted ? { approvalPosted } : {}, tz));
         }
         try {
           const result = await issueRecord(spec, spec.build || body.build || "");
@@ -216,7 +250,8 @@ exports.handler = async (event) => {
               /* The numbers are on the ledger rows and in this response. */
             }
           }
-          return json(200, Object.assign({ ok: true }, slipFields, result || {}, tz));
+          const approvalPosted = await postMissedApproval(approvingNo, approvalBefore);
+          return json(200, Object.assign({ ok: true }, slipFields, result || {}, approvalPosted ? { approvalPosted } : {}, tz));
         } catch (err) {
           if (isReloadPage(err)) {
             return json(409, { error: "Reload the page", code: "stale_client" });

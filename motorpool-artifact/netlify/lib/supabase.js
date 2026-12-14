@@ -1303,6 +1303,7 @@ module.exports = {
   putLedgerRecord,
   putReserveRecord,
   readApproveSlice,
+  readRecord,
   saveLedgerVrf,
   recordsAvailable,
   recordsPrimary,
