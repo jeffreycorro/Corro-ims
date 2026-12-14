@@ -1690,80 +1690,24 @@
   /* Official stamp for an approved pay run. The image is the stored
      signatory e-signature (hrSigs.signatory / jeffrey.png). A missing image
      still prints the stamp, the name, and the Manila time. */
+  /* Green stamp at the top of an approved sheet. The e-signature sits in the
+     Approved by column, not inside this box. */
   function approvalStampHtml(run) {
     if (!payRunApproved(run)) return "";
-    var name = String(run.signatoryName || run.signatory || SIGN_APPR).trim() || SIGN_APPR;
-    var title = String(run.signatoryTitle || "CEO / President").trim() || "CEO / President";
-    var label = name + ", " + title;
-    var src = String(run.signatorySrc || run.signatureSrc || "").trim();
     var when = manilaApprovalWhen(run.approvedAt);
-    var img = src
-      ? '<img class="pay-approval-sig" src="' + esc(src) + '" alt="E-signature of ' + esc(name) + '" style="max-height:36px;max-width:140px;display:block;margin:4px auto 2px;background:#fff">'
-      : "";
-    return '<div class="pay-approval-stamp" data-pay-approval="approved"'
+    var stampWhen = when ? (when.day + (when.clockShort ? ", " + when.clockShort : "")) : "";
+    return '<div class="pay-approval-stamp" data-pay-pill="approved" data-pay-approval="approved"'
       + (when ? ' data-approved-pht="' + esc(when.iso) + '"' : "")
-      + ' style="margin:0;display:block;width:100%;box-sizing:border-box;border:3px double #1b4d2e;color:#1b4d2e;padding:4px 6px 6px;text-align:center;background:#fff">'
-      + '<div class="pay-approval-mark" style="font-weight:800;letter-spacing:.04em;font-size:9px;line-height:1.25">APPROVED BY JEFFREY JAMES CORRO</div>'
-      + img
-      + '<div class="pay-approval-who" style="font-weight:700;font-size:12px;margin-top:2px">' + esc(label) + "</div>"
-      + (when ? '<div class="pay-approval-when" style="font-size:11px;margin-top:2px">' + esc(when.text) + "</div>" : "")
+      + ">APPROVED by Jeffrey James Corro"
+      + (stampWhen ? ", " + esc(stampWhen) : "")
       + "</div>";
   }
 
   var MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  var MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-  var REPORT_HEADS = ["Name", "Site", "Rate", "Days", "OT hours", "OT pay", "Other earnings", "Gross", "SSS", "PhilHealth", "Pag-IBIG", "Cash advance", "Uniform", "Late / undertime", "Net"];
-  var NOTE_TITLES = {
-    note: "Note",
-    notes: "Note",
-    caNote: "Cash advance",
-    uniformNote: "Uniform",
-    lateNote: "Late / undertime",
-    sssNote: "SSS",
-    phicNote: "PhilHealth",
-    hdmfNote: "Pag-IBIG",
-    govNote: "Government contributions",
-    govtNote: "Government contributions",
-    govtNotes: "Government contributions",
-    allowanceNote: "Allowance",
-    incentiveNote: "Other earnings",
-    otNote: "Overtime",
-    holNote: "Holiday pay",
-    otherNote: "Other earnings"
-  };
-
   function ymdParts(iso) {
     var m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
     if (!m) return null;
     return { y: Number(m[1]), m: Number(m[2]), d: Number(m[3]) };
-  }
-
-  function shortRange(from, to) {
-    var a = ymdParts(from);
-    var b = ymdParts(to);
-    if (!a || !b) return "";
-    var as = MONTHS_SHORT[a.m - 1] || "";
-    var bs = MONTHS_SHORT[b.m - 1] || "";
-    if (a.y === b.y && a.m === b.m) return as + " " + a.d + "–" + b.d + ", " + b.y;
-    if (a.y === b.y) return as + " " + a.d + "–" + bs + " " + b.d + ", " + b.y;
-    return as + " " + a.d + ", " + a.y + "–" + bs + " " + b.d + ", " + b.y;
-  }
-
-  function longRange(from, to) {
-    var a = ymdParts(from);
-    var b = ymdParts(to);
-    if (!a || !b) return "";
-    var al = MONTHS_LONG[a.m - 1] || "";
-    var bl = MONTHS_LONG[b.m - 1] || "";
-    if (a.y === b.y && a.m === b.m) return a.d + "–" + b.d + " " + al + " " + a.y;
-    if (a.y === b.y) return a.d + " " + al + "–" + b.d + " " + bl + " " + a.y;
-    return a.d + " " + al + " " + a.y + "–" + b.d + " " + bl + " " + b.y;
-  }
-
-  function longDay(iso) {
-    var a = ymdParts(iso);
-    if (!a) return "";
-    return a.d + " " + (MONTHS_LONG[a.m - 1] || "") + " " + a.y;
   }
 
   function reportStatus(run) {
@@ -1791,15 +1735,17 @@
     return (neg ? "-" : "") + parts[0] + "." + parts[1];
   }
 
-  function pesoCell(n) {
-    var c = moneyCents(n);
-    if (!c) return "—";
-    return "₱" + moneyAmount(c);
+  function amountAttr(n) {
+    return (moneyCents(n) / 100).toFixed(2);
   }
 
-  function qtyCell(n) {
+  function moneyText(n) {
+    return moneyAmount(moneyCents(n));
+  }
+
+  function qtyText(n) {
     var x = Number(n);
-    if (!isFinite(x) || moneyCents(x) === 0) return "—";
+    if (!isFinite(x)) x = 0;
     var rounded = Math.round(x * 100) / 100;
     if (Math.abs(rounded - Math.round(rounded)) < 0.001) return String(Math.round(rounded));
     return String(rounded);
@@ -1810,37 +1756,26 @@
     return (Number(L && L.allowance) || 0) + (Number(L && L.incentive) || 0) + (Number(L && L.holPay) || 0) + (Number(L && L.addl) || 0);
   }
 
-  /* SSS loan and Pag-IBIG loan are part of the deduction total. The table
-     keeps its columns; the summary is the figure that has to match net. */
+  /* Late, uniform, and the two loans share the reference's Other ded. column. */
+  function otherDed(L) {
+    return (Number(L && L.late) || 0) + (Number(L && L.uniform) || 0)
+      + (Number(L && L.sssLoan) || 0) + (Number(L && L.hdmfLoan) || 0);
+  }
+
   function shownDeductions(L) {
-    return (Number(L.sss) || 0) + (Number(L.phic) || 0) + (Number(L.hdmf) || 0)
-      + (Number(L.ca) || 0) + (Number(L.uniform) || 0) + (Number(L.late) || 0)
-      + (Number(L.sssLoan) || 0) + (Number(L.hdmfLoan) || 0);
+    return (Number(L && L.sss) || 0) + (Number(L && L.phic) || 0) + (Number(L && L.hdmf) || 0)
+      + (Number(L && L.ca) || 0) + otherDed(L);
   }
 
-  function isDraftDisclaimer(text) {
-    var t = String(text || "").replace(/\s+/g, " ").trim();
-    if (!t) return false;
-    var low = t.toLowerCase();
-    if (low.length > 220) return false;
-    return /this is a draft\b/.test(low)
-      || /\bdraft (?:copy|only|payroll|report)\b/.test(low)
-      || /figures may change/.test(low)
-      || /not yet approved/.test(low)
-      || /subject to change/.test(low)
-      || /\bdo not pay\b/.test(low)
-      || /hr can still change/.test(low)
-      || /for review only/.test(low)
-      || /pending approval/.test(low)
-      || /not an official/.test(low)
-      || /not the official/.test(low);
+  function basicOf(L) {
+    if (L && L.basic != null && L.basic !== "") return Number(L.basic) || 0;
+    return (Number(L && L.days) || 0) * (Number(L && L.daily) || 0);
   }
 
-  function reportName(name) {
-    var s = String(name || "").trim();
-    var p = s.split(",");
-    if (p.length > 1 && p[0].trim() && p[1].trim()) return (p.slice(1).join(",").trim() + " " + p[0].trim()).replace(/\s+/g, " ");
-    return s;
+  function fieldAmount(L, key) {
+    if (key === "basic") return basicOf(L);
+    if (key === "other") return otherDed(L);
+    return Number(L && L[key]) || 0;
   }
 
   function includedLines(run) {
@@ -1849,372 +1784,38 @@
     });
   }
 
-  function noteTitle(key) {
-    if (NOTE_TITLES[key]) return NOTE_TITLES[key];
-    var raw = String(key || "").replace(/Notes?$/, "").replace(/([a-z])([A-Z])/g, "$1 $2");
-    raw = raw.replace(/[_-]+/g, " ").trim();
-    if (!raw) return "Note";
-    return raw.charAt(0).toUpperCase() + raw.slice(1);
-  }
-
-  function lineNotes(L) {
-    var found = [];
-    var seen = {};
-    function take(key) {
-      if (!key || seen[key] || !L || !Object.prototype.hasOwnProperty.call(L, key)) return;
-      seen[key] = true;
-      var v = L[key];
-      if (v == null) return;
-      if (typeof v !== "string" && typeof v !== "number") return;
-      var text = String(v).trim();
-      if (!text) return;
-      if (typeof v === "number") return;
-      found.push({ key: key, title: noteTitle(key), text: text });
-    }
-    ["caNote", "uniformNote", "lateNote", "sssNote", "phicNote", "hdmfNote", "govNote", "govtNote", "govtNotes", "allowanceNote", "incentiveNote", "otNote", "holNote", "otherNote", "note", "notes"].forEach(take);
-    Object.keys(L || {}).forEach(function (k) {
-      if (/Note$/.test(k) || k === "govtNotes") take(k);
-    });
-    return found;
-  }
-
-  function decisionItems(run, lines) {
-    var items = [];
-    var runNote = String((run && (run.note || run.notes)) || "").trim();
-    if (runNote) items.push({ who: "", title: "Payrun note", text: runNote });
-    (lines || []).forEach(function (L) {
-      var who = reportName(L.name) || "Employee";
-      lineNotes(L).forEach(function (n) {
-        if (n.key === "note" || n.key === "notes") items.push({ who: who, title: who, text: n.text });
-        else items.push({ who: who, title: who + " — " + n.title, text: n.text });
-      });
-    });
-    return items;
-  }
-
-  function noteChars(items) {
-    var n = 0;
-    (items || []).forEach(function (it) {
-      n += String(it.title || "").length + String(it.text || "").length;
-    });
-    return n;
-  }
-
-  /* Notes that do not fit under the employee rows get their own pages, so the
-     footer count matches the pages Chromium actually prints. */
-  function chunkNotes(items) {
-    var pages = [];
-    var cur = [];
-    var n = 0;
-    var budget = 620;
-    (items || []).forEach(function (it) {
-      var add = String(it.title || "").length + String(it.text || "").length + 24;
-      if (cur.length && n + add > budget) {
-        pages.push(cur);
-        cur = [];
-        n = 0;
-      }
-      cur.push(it);
-      n += add;
-    });
-    if (cur.length) pages.push(cur);
-    if (!pages.length) pages.push([]);
-    return pages;
-  }
-
-  /* reserved is how many row-slots the last page keeps for the total, the
-     payment block, the notes, and the sign-off. 0 packs employee rows only. */
-  function paginateReport(rows, reserved) {
-    var FIRST = 8;
-    var MID = 10;
-    var PAGE = 10;
-    reserved = Number(reserved) || 0;
-    if (reserved < 0) reserved = 0;
-    if (reserved > PAGE) reserved = PAGE;
-    var withRows = PAGE - reserved;
-    rows = rows || [];
-    if (!rows.length) return [[]];
-    if (!reserved) {
-      if (rows.length <= FIRST) return [rows.slice()];
-      var packed = [];
-      var p = 0;
-      packed.push(rows.slice(0, FIRST));
-      p = FIRST;
-      while (p < rows.length) {
-        packed.push(rows.slice(p, p + MID));
-        p += MID;
-      }
-      return packed;
-    }
-    if (rows.length <= Math.min(FIRST, withRows)) return [rows.slice()];
-    var pages = [];
-    var i = 0;
-    var firstTake = Math.min(FIRST, Math.max(1, rows.length - withRows));
-    pages.push(rows.slice(0, firstTake));
-    i = firstTake;
-    while (rows.length - i > withRows) {
-      var room = rows.length - i - withRows;
-      var take = Math.min(MID, room);
-      if (take < 1) break;
-      pages.push(rows.slice(i, i + take));
-      i += take;
-    }
-    pages.push(rows.slice(i));
-    return pages;
-  }
-
-  function cssUrl(value) {
-    return String(value || "").replace(/\\/g, "\\\\").replace(/"/g, "\\\"");
-  }
-
-  /* The logo and ISO badge used to be a data URL on every page. Sixty pages
-     made two copies each and the HTML was about 5 MB. Each image is written
-     once, as a CSS background, and every page only names the class. */
-  function reportCss(run) {
-    var logo = String((run && run.logo) || "").trim();
-    var iso = String((run && run.isoBadge) || "").trim();
-    return "<style>"
-      + "@page{size:A4 landscape;margin:10mm 12mm 12mm}"
-      + ".pay-rpt,.pay-rpt *{font-family:\"Segoe UI\",Calibri,Arial,sans-serif;box-sizing:border-box}"
-      + ".pay-rpt{color:#1c1c1c}"
-      + ".pay-rpt-page{position:relative;background:#fff;min-height:160mm;page-break-after:always;break-after:page;break-inside:avoid;page-break-inside:avoid}"
-      + ".pay-rpt-page:last-child{page-break-after:auto;break-after:auto}"
-      + ".pay-rpt-watermark{position:absolute;left:12%;top:34%;font-size:78px;font-weight:800;letter-spacing:.18em;color:rgba(196,107,42,.16);transform:rotate(-28deg);pointer-events:none;z-index:0}"
-      + ".pay-rpt-head,.pay-rpt-foot,.pay-rpt-body{position:relative;z-index:1}"
-      + ".pay-rpt-head{display:flex;gap:12px;align-items:flex-start;padding-bottom:6px;border-bottom:2px solid #1f3a5f;margin-bottom:8px}"
-      + ".pay-rpt-logo{height:36px;width:150px;max-width:150px;object-fit:contain;display:block"
-      + (logo ? ";background:url(\"" + cssUrl(logo) + "\") center/contain no-repeat" : "")
-      + "}"
-      + ".pay-rpt-iso{height:36px;width:72px;flex:0 0 auto;object-fit:contain;display:block"
-      + (iso ? ";background:url(\"" + cssUrl(iso) + "\") center/contain no-repeat" : "")
-      + "}"
-      + ".pay-rpt-head-main{flex:1;min-width:0}"
-      + ".pay-rpt-title{font-size:16px;font-weight:800;color:#1f3a5f;line-height:1.2}"
-      + ".pay-rpt-sub{font-size:10px;margin-top:2px;color:#243044}"
-      + ".pay-rpt-meta{font-size:9px;color:#6b7280;margin-top:2px}"
-      + ".pay-rpt-pill{display:inline-block;border-radius:999px;padding:5px 10px;font-size:11px;font-weight:700;color:#fff;background:#1e6b4f;white-space:nowrap}"
-      + ".pay-rpt-pill.draft{background:#9c3131;border:2px solid #9c3131;border-radius:2px}"
-      + ".pay-rpt-pill[data-pay-pill='approved']{background:#ECFDF5;color:#0F6C5A;border:2px solid #0F6C5A;border-radius:2px;padding:4px 8px;font-size:12px;letter-spacing:.01em}"
-      + ".pay-rpt-pill.other{background:#6e6a64}"
-      + ".pay-rpt-kpis{display:flex;gap:4px;margin:0 0 8px}"
-      + ".pay-rpt-kpi{flex:1;border:1px solid #d5dbe3;min-width:0;background:#fff}"
-      + ".pay-rpt-kpi-l{background:#1f3a5f;color:#fff;font-size:8px;letter-spacing:.04em;text-transform:uppercase;padding:3px 4px;text-align:center}"
-      + ".pay-rpt-kpi-v{padding:6px 3px;text-align:center;font-size:12px}"
-      + ".pay-rpt-kpi[data-kpi='gross']{background:#e7f2fb}"
-      + ".pay-rpt-kpi[data-kpi='net']{background:#eaf7ef}"
-      + ".pay-rpt-kpi[data-kpi='gross'] .pay-rpt-kpi-v,.pay-rpt-kpi[data-kpi='net'] .pay-rpt-kpi-v{font-weight:800}"
-      + ".pay-rpt-intro{font-size:11px;line-height:1.4;margin:0 0 8px}"
-      + ".pay-rpt-loans{font-size:9px;color:#243044;margin:-4px 0 8px}"
-      + ".pay-rpt-table{width:100%;border-collapse:collapse;font-size:8.5px}"
-      + ".pay-rpt-table th{background:#1f3a5f;color:#fff;font-weight:700;text-align:right;padding:4px 3px;border:1px solid #1f3a5f}"
-      + ".pay-rpt-table th:first-child,.pay-rpt-table td:first-child{text-align:left}"
-      + ".pay-rpt-table td{padding:3px;border:1px solid #e1e6ee;vertical-align:top}"
-      + ".pay-rpt-table tbody tr:nth-child(even) td{background:#f6f8fb}"
-      + ".pay-rpt-table td.pay-rpt-net,.pay-rpt-table tr.pay-rpt-total td.pay-rpt-net{background:#eaf7ef;font-weight:700}"
-      + ".pay-rpt-name{font-weight:700}"
-      + ".pay-rpt-subname{display:block;color:#6b7280;font-weight:400;font-size:8px}"
-      + ".pay-rpt-total td{font-weight:800;background:#eef2f7;border-top:2px solid #1f3a5f}"
-      + ".pay-rpt-row{break-inside:avoid;page-break-inside:avoid}"
-      + ".pay-rpt-decisions{margin-top:10px;background:#eaf7ef;border:1.5px solid #1e6b4f;padding:8px 10px}"
-      + ".pay-rpt-decisions h3{margin:0 0 6px;color:#1e6b4f;font-size:12px}"
-      + ".pay-rpt-decisions ol{margin:0;padding-left:18px}"
-      + ".pay-rpt-decisions li{margin:0 0 6px}"
-      + ".pay-rpt-sign{display:flex;gap:12px;margin-top:12px;align-items:stretch}"
-      + ".pay-rpt-sign-col{flex:1;min-width:0}"
-      + ".pay-rpt-sign-who{font-weight:700;font-size:11px;margin-bottom:4px}"
-      + ".pay-rpt-sign-line{border-bottom:1px solid #1f3a5f;height:36px;margin-bottom:3px}"
-      + ".pay-rpt-sign-cap{font-size:9px;color:#6b7280}"
-      + ".pay-rpt-stamp-slot{flex:0 1 210px;width:210px;max-width:28%;box-sizing:border-box;border:1.5px solid #1f3a5f;background:#fff;display:flex;align-items:center;justify-content:center;padding:6px;min-height:78px}"
-      + ".pay-rpt-paid{font-size:9px;color:#6b7280;margin-top:8px}"
-      + ".pay-rpt-foot{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:8px;padding-top:4px;border-top:1px solid #d5dbe3;font-size:9px;color:#6b7280}"
-      + ".pay-rpt-foot-ok{color:#1e6b4f;font-weight:800}"
-      + ".pay-rpt-ctl{font-size:7.5px;color:#374151;margin-top:1px;letter-spacing:.02em}"
-      + ".pay-rpt-methods{margin-top:10px}"
-      + ".pay-rpt-methods h3{margin:0 0 4px;font-size:12px;color:#1f3a5f}"
-      + ".pay-rpt-methods table{max-width:320px}"
-      + "</style>";
-  }
-
-  function reportHeader(run, approved, status, when, printed) {
-    var kindWord = reportKindWord(run);
-    var titleKind = kindWord === "semi-monthly" ? "Semi-monthly Payroll Report" : "Weekly Payroll Report";
-    var range = shortRange(run.from, run.to);
-    var period = longRange(run.from, run.to);
-    var release = longDay(run.release);
-    var id = run.runId || ((run.kind || "weekly") + "|" + (run.from || ""));
-    var statusWord = status.toUpperCase();
-    var meta = "Payrun " + id + " · Status: " + statusWord;
-    if (approved && when) meta += " · Approved " + when.text;
-    if (printed) meta += " · Printed " + printed.day + ", " + printed.clockShort + " Asia/Manila";
-    var pill;
-    if (approved) {
-      var stampWhen = when ? when.day + (when.clockShort ? ", " + when.clockShort : "") : "";
-      pill = '<span class="pay-rpt-pill" data-pay-pill="approved">APPROVED by Jeffrey James Corro'
-        + (stampWhen ? ", " + esc(stampWhen) : "") + "</span>";
-    } else if (status === "draft") {
-      pill = '<span class="pay-rpt-pill draft" data-pay-pill="draft">DRAFT</span>';
-    } else {
-      pill = '<span class="pay-rpt-pill other" data-pay-pill="' + esc(status) + '">' + esc(statusWord) + "</span>";
-    }
-    return '<header class="pay-rpt-head">'
-      + '<div class="pay-rpt-logo" role="img" aria-label="CorConDev"></div>'
-      + '<div class="pay-rpt-head-main">'
-      + '<div class="pay-rpt-title">' + esc(titleKind + (range ? ", " + range : "")) + "</div>"
-      + '<div class="pay-rpt-sub">Corcondev · Corro Const. Development and Trade Corporation · Period '
-      + esc(period || "—") + " · Release " + esc(release || "—") + "</div>"
-      + '<div class="pay-rpt-meta">' + esc(meta) + "</div>"
-      + "</div>"
-      + "<div>" + pill + "</div>"
-      + (run.isoBadge ? '<div class="pay-rpt-iso" role="img" aria-label="ISO 9001:2015 certified, QAS International Cert. PH1504"></div>' : "")
-      + "</header>";
-  }
-
-  /* The controlled-form facts for the footer. The page passes them from its
-     form master (R72 weekly, R73 semi-monthly); a caller that does not still
-     prints the right number. */
-  var CONTROL_LINE = "Controlled form \u00b7 Corro Const. Development & Trade Corporation \u00b7 ISO 9001:2015 Cert. PH1504";
-  function reportControl(run) {
-    var c = (run && run.control) || {};
-    var semi = reportKindWord(run) === "semi-monthly";
-    return {
-      no: String(c.no || "").trim() || (semi ? "R73" : "R72"),
-      rev: String(c.rev || "").trim() || "1.0",
-      eff: String(c.eff || "").trim() || "December 7, 2026",
-      line: String(c.line || "").trim() || CONTROL_LINE
-    };
-  }
-
-  function reportFooter(run, approved, status, when, pageNo, pageCount) {
-    var kindWord = reportKindWord(run);
-    var ctl = reportControl(run);
-    var left = (approved ? "Approved " : status === "submitted" ? "Submitted " : "Draft ")
-      + kindWord + " payroll report · Confidential";
-    var mid = approved
-      ? '<span class="pay-rpt-foot-ok">APPROVED by Jeffrey James Corro' + (when ? ", " + esc(when.day) : "") + "</span>"
-      : "<span></span>";
-    return '<footer class="pay-rpt-foot"><span>' + esc(left)
-      + '<span class="pay-rpt-ctl" data-pay-control="1" style="display:block">Form No. ' + esc(ctl.no)
-      + " \u00b7 Rev. " + esc(ctl.rev) + " \u00b7 Effective " + esc(ctl.eff) + " \u00b7 " + esc(ctl.line) + "</span>"
-      + "</span>" + mid
-      + "<span>Page " + pageNo + " of " + pageCount + "</span></footer>";
-  }
-
-  function sumCents(lines, pick) {
+  function sumField(lines, pick) {
     var c = 0;
-    lines.forEach(function (L) { c += moneyCents(pick(L)); });
-    return c;
+    (lines || []).forEach(function (L) { c += moneyCents(pick(L)); });
+    return c / 100;
   }
 
-  function kpiStrip(lines) {
-    var people = lines.length;
-    var days = sumCents(lines, function (L) { return L.days; });
-    var ot = sumCents(lines, function (L) { return L.ot; });
-    var otPay = sumCents(lines, function (L) { return L.otPay; });
-    var other = sumCents(lines, otherEarnings);
-    var gross = sumCents(lines, function (L) { return L.gross; });
-    var ded = sumCents(lines, shownDeductions);
-    var net = sumCents(lines, function (L) { return L.net; });
-    var boxes = [
-      ["people", "People", String(people), String(people)],
-      ["days", "Days", qtyCell(days / 100), moneyAmount(days)],
-      ["ot", "OT hours", qtyCell(ot / 100), moneyAmount(ot)],
-      ["otPay", "OT pay", pesoCell(otPay / 100), moneyAmount(otPay)],
-      ["other", "Other earnings", pesoCell(other / 100), moneyAmount(other)],
-      ["gross", "GROSS", pesoCell(gross / 100), moneyAmount(gross)],
-      ["deductions", "Deductions", pesoCell(ded / 100), moneyAmount(ded)],
-      ["net", "NET", pesoCell(net / 100), moneyAmount(net)]
-    ];
-    return '<div class="pay-rpt-kpis">' + boxes.map(function (b) {
-      return '<div class="pay-rpt-kpi" data-kpi="' + b[0] + '" data-amount="' + esc(b[3]) + '">'
-        + '<div class="pay-rpt-kpi-l">' + esc(b[1]) + "</div>"
-        + '<div class="pay-rpt-kpi-v">' + esc(b[2]) + "</div></div>";
-    }).join("") + "</div>";
+  function sumKey(lines, key) {
+    return sumField(lines, function (L) { return fieldAmount(L, key); });
   }
 
-  function loanNote(lines) {
-    var sssLoan = sumCents(lines, function (L) { return L.sssLoan; });
-    var hdmfLoan = sumCents(lines, function (L) { return L.hdmfLoan; });
-    if (!sssLoan && !hdmfLoan) return "";
-    var bits = [];
-    if (sssLoan) bits.push("SSS loan " + pesoCell(sssLoan / 100));
-    if (hdmfLoan) bits.push("Pag-IBIG loan " + pesoCell(hdmfLoan / 100));
-    return '<p class="pay-rpt-loans" data-pay-loans="1">Deductions include ' + bits.join(" and ") + ".</p>";
+  function calDow(iso) {
+    var p = ymdParts(iso);
+    if (!p) return "";
+    var dt = new Date(Date.UTC(p.y, p.m - 1, p.d));
+    return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dt.getUTCDay()];
   }
 
-  function introHtml(run, status) {
-    /* Approved copies drop this disclaimer. The stamp, the header, and the
-       decisions list already say the run is approved. */
-    if (status === "approved") return "";
-    var id = run.runId || ((run.kind || "weekly") + "|" + (run.from || ""));
-    var kindWord = reportKindWord(run);
-    var text = "This is the " + status + " " + kindWord + " payroll report. Figures come from the live HR portal payrun "
-      + id + " (status " + status + ").";
-    var note = String(run.note || run.notes || "").trim();
-    if (note && !isDraftDisclaimer(note)) text += " " + note;
-    return '<p class="pay-rpt-intro">' + esc(text) + "</p>";
+  function refRange(from, to) {
+    var a = ymdParts(from);
+    var b = ymdParts(to);
+    if (!a || !b) return "";
+    var as = MONTHS_SHORT[a.m - 1] || "";
+    var bs = MONTHS_SHORT[b.m - 1] || "";
+    if (a.y === b.y && a.m === b.m) return as + " " + a.d + "-" + b.d + ", " + b.y;
+    if (a.y === b.y) return as + " " + a.d + "-" + bs + " " + b.d + ", " + b.y;
+    return as + " " + a.d + ", " + a.y + "-" + bs + " " + b.d + ", " + b.y;
   }
 
-  function tableHead() {
-    return "<thead><tr>" + REPORT_HEADS.map(function (name) {
-      return "<th>" + esc(name) + "</th>";
-    }).join("") + "</tr></thead>";
-  }
-
-  function moneyTd(key, n, net, total) {
-    var amount = moneyAmount(moneyCents(n));
-    var shown = key === "days" || key === "ot" ? qtyCell(n) : pesoCell(n);
-    return '<td class="' + (net ? "pay-rpt-net" : "num") + '"'
-      + (total ? ' data-total="' + key + '" data-amount="' + esc(amount) + '"' : "")
-      + ">" + esc(shown) + "</td>";
-  }
-
-  function rowHtml(L) {
-    var subBits = [];
-    if (L.empNo) subBits.push("#" + L.empNo);
-    if (L.position) subBits.push(L.position);
-    var sub = subBits.join(" · ");
-    var other = otherEarnings(L);
-    return '<tr class="pay-rpt-row">'
-      + "<td><span class=\"pay-rpt-name\">" + esc(reportName(L.name) || "—") + "</span>"
-      + (sub ? '<span class="pay-rpt-subname">' + esc(sub) + "</span>" : "") + "</td>"
-      + "<td>" + esc(L.site || "—") + "</td>"
-      + moneyTd("rate", L.daily)
-      + moneyTd("days", L.days)
-      + moneyTd("ot", L.ot)
-      + moneyTd("otPay", L.otPay)
-      + moneyTd("other", other)
-      + moneyTd("gross", L.gross)
-      + moneyTd("sss", L.sss)
-      + moneyTd("phic", L.phic)
-      + moneyTd("hdmf", L.hdmf)
-      + moneyTd("ca", L.ca)
-      + moneyTd("uniform", L.uniform)
-      + moneyTd("late", L.late)
-      + moneyTd("net", L.net, true, false)
-      + "</tr>";
-  }
-
-  function totalRow(lines) {
-    function sum(pick) {
-      var c = 0;
-      lines.forEach(function (L) { c += moneyCents(pick(L)); });
-      return c / 100;
-    }
-    return '<tr class="pay-rpt-total"><td>TOTAL</td><td></td>'
-      + moneyTd("rate", 0, false, true)
-      + moneyTd("days", sum(function (L) { return L.days; }), false, true)
-      + moneyTd("ot", sum(function (L) { return L.ot; }), false, true)
-      + moneyTd("otPay", sum(function (L) { return L.otPay; }), false, true)
-      + moneyTd("other", sum(otherEarnings), false, true)
-      + moneyTd("gross", sum(function (L) { return L.gross; }), false, true)
-      + moneyTd("sss", sum(function (L) { return L.sss; }), false, true)
-      + moneyTd("phic", sum(function (L) { return L.phic; }), false, true)
-      + moneyTd("hdmf", sum(function (L) { return L.hdmf; }), false, true)
-      + moneyTd("ca", sum(function (L) { return L.ca; }), false, true)
-      + moneyTd("uniform", sum(function (L) { return L.uniform; }), false, true)
-      + moneyTd("late", sum(function (L) { return L.late; }), false, true)
-      + moneyTd("net", sum(function (L) { return L.net; }), true, true)
-      + "</tr>";
+  function releasePhrase(iso) {
+    var p = ymdParts(iso);
+    if (!p) return "";
+    return calDow(iso) + " " + (MONTHS_SHORT[p.m - 1] || "") + " " + p.d;
   }
 
   function payPartsOf(L) {
@@ -2231,88 +1832,357 @@
     return { cash: net, bdo: 0, other: 0, bank: "" };
   }
 
-  function paymentReportHtml(lines) {
+  function payBuckets(lines) {
     var cash = 0;
     var bdo = 0;
     var other = 0;
-    var banks = {};
     (lines || []).forEach(function (L) {
       var p = payPartsOf(L);
       cash += moneyCents(p.cash);
       bdo += moneyCents(p.bdo);
       other += moneyCents(p.other);
-      if (moneyCents(p.other)) {
-        var bank = p.bank || "Other bank";
-        banks[bank] = (banks[bank] || 0) + moneyCents(p.other);
-      }
     });
-    function row(label, c) {
-      return "<tr><td>" + esc(label) + "</td><td class=\"pay-rpt-net\">" + esc(pesoCell(c / 100)) + "</td></tr>";
-    }
-    var h = '<section class="pay-rpt-methods" data-pay-methods="1"><h3>Payment method</h3>'
-      + '<table class="pay-rpt-table"><tbody>';
-    h += row("Cash", cash);
-    h += row("BDO (ATM)", bdo);
-    h += row("Other banks", other);
-    Object.keys(banks).sort().forEach(function (bank) { h += row(bank, banks[bank]); });
-    h += "</tbody></table></section>";
-    return h;
+    return { cash: cash / 100, bdo: bdo / 100, other: other / 100 };
   }
 
-  function reportDecisions(run, lines, status) {
-    return decisionItems(run, lines).filter(function (item) {
-      if (status !== "approved") return true;
-      return !isDraftDisclaimer(item.text) && !isDraftDisclaimer(item.title);
+  /* File paths, SQL, and bot remarks stay off the printed sheet. The payrun
+     note and per-person decision notes are not copied onto the page. */
+  function internalRemark(text) {
+    var t = String(text || "");
+    if (/(\.xlsx|\.xls|\.sql|\.py|\.json|\/workspace|\/cursor\/|otr_|supabase|\bbot remark\b)/i.test(t)) return true;
+    if (/\b(select|insert|update|delete)\b[\s\S]{0,80}\bfrom\b/i.test(t)) return true;
+    return false;
+  }
+
+  function runIdOf(run) {
+    return run.runId || ((run.kind || "weekly") + "|" + (run.from || ""));
+  }
+
+  var NUM_COLS = [
+    ["days", "qty"],
+    ["basic", "money"],
+    ["ot", "qty"],
+    ["otPay", "money"],
+    ["gross", "money"],
+    ["sss", "money"],
+    ["phic", "money"],
+    ["hdmf", "money"],
+    ["ca", "money"],
+    ["other", "money"],
+    ["net", "money"]
+  ];
+
+  function cssUrl(value) {
+    return String(value || "").replace(/\\/g, "\\\\").replace(/"/g, "\\\"");
+  }
+
+  /* The logo and ISO badge are each a data URL written once, as a CSS
+     background. Pages only name the class. */
+  function reportCss(run) {
+    var logo = String((run && run.logo) || "").trim();
+    var iso = String((run && run.isoBadge) || "").trim();
+    return "<style>"
+      + "@page{size:A4 landscape;margin:10mm 9mm 12mm}"
+      + ".pay-rpt,.pay-rpt *{font-family:Arial,Helvetica,sans-serif;box-sizing:border-box}"
+      + ".pay-rpt{font-size:8pt;color:#1f2937}"
+      + ".pay-rpt table{break-inside:auto!important;page-break-inside:auto!important}"
+      + ".pay-rpt tr{break-inside:avoid!important;page-break-inside:avoid!important}"
+      + ".pay-rpt-page{position:relative;background:#fff}"
+      + ".pay-rpt-watermark{position:fixed;left:18%;top:36%;font-size:72px;font-weight:800;letter-spacing:.18em;color:rgba(155,28,28,.12);transform:rotate(-24deg);pointer-events:none;z-index:0}"
+      + ".pay-rpt-head,.pay-rpt-foot,.pay-rpt-body{position:relative;z-index:1}"
+      + ".pay-rpt-head{display:flex;gap:10px;align-items:flex-start}"
+      + ".pay-rpt-logo{height:42px;width:132px;flex:0 0 auto"
+      + (logo ? ";background:url(\"" + cssUrl(logo) + "\") center/contain no-repeat" : "")
+      + "}"
+      + ".pay-rpt-iso{height:42px;width:78px;flex:0 0 auto"
+      + (iso ? ";background:url(\"" + cssUrl(iso) + "\") center/contain no-repeat" : "")
+      + "}"
+      + ".pay-rpt-head-main{flex:1;min-width:0}"
+      + ".pay-rpt h1{font-size:14pt;color:#1B365D;margin:6px 0 2px;font-weight:700;line-height:1.2}"
+      + ".pay-rpt .sub2{color:#444;margin-bottom:4px;font-size:8pt}"
+      + ".pay-rpt-meta{color:#555;font-size:7.6pt;margin:0 0 4px}"
+      + ".pay-approval-stamp,.appr{color:#0F6C5A;font-weight:bold;font-size:13pt;border:2px solid #0F6C5A;background:#ECFDF5;display:inline-block;padding:2px 8px}"
+      + ".draft{color:#9B1C1C;font-weight:bold;font-size:13pt;border:2px solid #9B1C1C;background:#fff;display:inline-block;padding:2px 8px}"
+      + ".subm{color:#1B365D;font-weight:bold;font-size:13pt;border:2px solid #1B365D;background:#fff;display:inline-block;padding:2px 8px}"
+      + ".pay-rpt table.grid{border-collapse:collapse;width:100%}"
+      + ".pay-rpt table.grid th{background:#1B365D;color:#fff;font-size:7.6pt;padding:3px;border:1px solid #94a3b8;font-weight:700;text-align:right}"
+      + ".pay-rpt table.grid th:first-child,.pay-rpt table.grid th:nth-child(2){text-align:left}"
+      + ".pay-rpt table.grid td{padding:2px 3px;border:1px solid #e2e8f0;font-size:7.6pt;vertical-align:top}"
+      + ".pay-rpt td.n{text-align:right;white-space:nowrap}"
+      + ".pay-rpt thead{display:table-header-group}"
+      + ".pay-rpt tr.site td{background:#e8eef6;font-weight:bold;color:#1B365D}"
+      + ".pay-rpt tr.sub td{background:#f8fafc;font-weight:bold}"
+      + ".pay-rpt tr.grand td{background:#1B365D;color:#fff;font-weight:bold;font-size:8.2pt}"
+      + ".pay-rpt table.sum{margin:4px 0 8px;width:auto;border-collapse:collapse}"
+      + ".pay-rpt table.sum td{border:1px solid #cbd5e1;padding:3px 8px;font-size:9pt}"
+      + ".pay-rpt .notes{margin-top:10px;page-break-inside:avoid;break-inside:avoid}"
+      + ".pay-rpt .notes li{margin-bottom:3px;font-size:8.2pt}"
+      + ".signoff{margin-top:14px;page-break-inside:avoid;break-inside:avoid}"
+      + ".signoff table{width:100%;border-collapse:collapse}"
+      + ".signoff td{border:none!important;vertical-align:bottom;width:33%;padding:0 18px;font-size:8.2pt;background:transparent!important;color:#1f2937!important}"
+      + ".signoff .who{font-weight:bold;color:#1B365D;margin-bottom:4px}"
+      + ".signoff .line{border-top:1px solid #334155;padding-top:2px;color:#444}"
+      + ".signoff img{height:62px;display:block;margin:0 0 -8px 10px;background:#fff}"
+      + ".signoff .blank{height:54px}"
+      + ".fine{color:#555;font-size:7.6pt;margin-top:6px}"
+      + ".pay-rpt-foot{margin-top:8px;padding-top:4px;border-top:1px solid #e2e8f0;font-size:7.6pt;color:#555}"
+      + ".pay-rpt-ctl{display:block;margin-top:2px}"
+      + "</style>";
+  }
+
+  function reportTitle(run) {
+    var kind = reportKindWord(run) === "semi-monthly" ? "Semi-monthly Payroll" : "Weekly Payroll";
+    var range = refRange(run.from, run.to);
+    var a = calDow(run.from);
+    var b = calDow(run.to);
+    var span = a && b ? " (" + a + "-" + b + ")" : "";
+    return "Corro Construction Development and Trade Corp. (Corcondev) - " + kind + (range ? " " + range : "") + span;
+  }
+
+  function reportSubtitle(run, status, when, lines) {
+    var bits = [];
+    if (status === "approved" && when) {
+      var dow = calDow(String(when.iso || "").slice(0, 10));
+      bits.push("Approved " + (dow ? dow + " " : "") + when.day + ", " + when.clockShort + " (Asia/Manila).");
+    } else if (status === "submitted") bits.push("Submitted.");
+    else bits.push("Draft.");
+    var rel = releasePhrase(run.release);
+    if (rel) bits.push("Release " + rel + ".");
+    bits.push("Portal payrun " + runIdOf(run) + ".");
+    var pay = payBuckets(lines);
+    if (!moneyCents(pay.bdo) && !moneyCents(pay.other)) bits.push("All paid in cash.");
+    else bits.push("Paid by cash, BDO, and other banks.");
+    bits.push("Amounts in PHP. Net per person rounded up to the peso (portal rule).");
+    return bits.join(" ");
+  }
+
+  function reportHeader(run, approved, status, when, printed, lines) {
+    var pill;
+    if (approved) pill = approvalStampHtml(run);
+    else if (status === "draft") pill = '<div class="draft pay-rpt-pill" data-pay-pill="draft">DRAFT</div>';
+    else pill = '<div class="subm pay-rpt-pill" data-pay-pill="' + esc(status) + '">' + esc(status.toUpperCase()) + "</div>";
+    var meta = "Payrun " + runIdOf(run) + " · Status: " + status.toUpperCase();
+    if (approved && when) meta += " · Approved " + when.text;
+    if (printed) meta += " · Printed " + printed.day + ", " + printed.clockShort + " Asia/Manila";
+    return '<header class="pay-rpt-head">'
+      + '<div class="pay-rpt-logo" role="img" aria-label="CorConDev"></div>'
+      + '<div class="pay-rpt-head-main">'
+      + pill
+      + "<h1>" + esc(reportTitle(run)) + "</h1>"
+      + '<div class="sub2">' + esc(reportSubtitle(run, status, when, lines)) + "</div>"
+      + '<div class="pay-rpt-meta">' + esc(meta) + "</div>"
+      + "</div>"
+      + (run.isoBadge ? '<div class="pay-rpt-iso" role="img" aria-label="ISO 9001:2015 certified, QAS International Cert. PH1504"></div>' : "")
+      + "</header>";
+  }
+
+  var CONTROL_LINE = "Controlled form \u00b7 Corro Const. Development & Trade Corporation \u00b7 ISO 9001:2015 Cert. PH1504";
+  function reportControl(run) {
+    var c = (run && run.control) || {};
+    var semi = reportKindWord(run) === "semi-monthly";
+    return {
+      no: String(c.no || "").trim() || (semi ? "R73" : "R72"),
+      rev: String(c.rev || "").trim() || "1.0",
+      eff: String(c.eff || "").trim() || "December 7, 2026",
+      line: String(c.line || "").trim() || CONTROL_LINE
+    };
+  }
+
+  function reportFooter(run, approved, status) {
+    var kindWord = reportKindWord(run);
+    var ctl = reportControl(run);
+    var left = (approved ? "Approved " : status === "submitted" ? "Submitted " : "Draft ")
+      + kindWord + " payroll report · Confidential";
+    return '<footer class="pay-rpt-foot"><span>' + esc(left)
+      + '<span class="pay-rpt-ctl" data-pay-control="1" style="display:block">Form No. ' + esc(ctl.no)
+      + " \u00b7 Rev. " + esc(ctl.rev) + " \u00b7 Effective " + esc(ctl.eff) + " \u00b7 " + esc(ctl.line) + "</span>"
+      + "</span></footer>";
+  }
+
+  function kpiCell(label, key, display, attr) {
+    return "<td>" + esc(label) + '</td><td class="n" data-kpi="' + esc(key) + '" data-amount="' + esc(attr) + '">'
+      + esc(display) + "</td>";
+  }
+
+  function sumStrip(lines) {
+    var people = lines.length;
+    var days = sumKey(lines, "days");
+    var ot = sumKey(lines, "ot");
+    var gross = sumKey(lines, "gross");
+    var ded = sumField(lines, shownDeductions);
+    var net = sumKey(lines, "net");
+    var pay = payBuckets(lines);
+    return '<table class="sum" data-pay-kpis="1"><tr>'
+      + kpiCell("People", "people", String(people), String(people))
+      + kpiCell("Days", "days", qtyText(days), amountAttr(days))
+      + kpiCell("OT hrs", "ot", qtyText(ot), amountAttr(ot))
+      + kpiCell("Gross", "gross", moneyText(gross), amountAttr(gross))
+      + kpiCell("Deductions", "deductions", moneyText(ded), amountAttr(ded))
+      + kpiCell("Net", "net", moneyText(net), amountAttr(net))
+      + kpiCell("Cash", "cash", moneyText(pay.cash), amountAttr(pay.cash))
+      + kpiCell("BDO", "bdo", moneyText(pay.bdo), amountAttr(pay.bdo))
+      + kpiCell("Other", "otherPay", moneyText(pay.other), amountAttr(pay.other))
+      + "</tr></table>";
+  }
+
+  function siteGroups(lines) {
+    var map = {};
+    (lines || []).forEach(function (L) {
+      var site = String(L && L.site || "").trim() || "ADMINS";
+      if (!map[site]) map[site] = [];
+      map[site].push(L);
+    });
+    var names = Object.keys(map);
+    names.sort(function (a, b) {
+      var diff = moneyCents(sumKey(map[b], "gross")) - moneyCents(sumKey(map[a], "gross"));
+      if (diff) return diff;
+      return a.localeCompare(b);
+    });
+    return names.map(function (site) {
+      var ls = map[site].slice().sort(function (a, b) {
+        return String(a.name || "").localeCompare(String(b.name || ""));
+      });
+      return { site: site, lines: ls };
     });
   }
 
-  function decisionsHtml(run, lines, status, items) {
-    if (!items) items = reportDecisions(run, lines, status);
-    if (!items.length) return "";
-    var title = status === "approved" ? "Decisions on this approved run" : "Notes on this draft run";
-    if (status === "submitted") title = "Notes on this submitted run";
-    return '<section class="pay-rpt-decisions"><h3>' + esc(title) + "</h3><ol>"
-      + items.map(function (item) {
-        return "<li><div class=\"pay-rpt-dec-title\"><b>" + esc(item.title) + "</b></div><div>" + esc(item.text) + "</div></li>";
+  function numCell(kind, value, totalKey) {
+    var shown = kind === "qty" ? qtyText(value) : moneyText(value);
+    var attr = totalKey
+      ? ' data-total="' + esc(totalKey) + '" data-amount="' + esc(amountAttr(value)) + '"'
+      : "";
+    return '<td class="n"' + attr + ">" + esc(shown) + "</td>";
+  }
+
+  function numCells(lines, withTotal) {
+    return NUM_COLS.map(function (pair) {
+      return numCell(pair[1], sumKey(lines, pair[0]), withTotal ? pair[0] : "");
+    }).join("");
+  }
+
+  function personRow(L) {
+    return '<tr class="pay-rpt-row">'
+      + "<td>" + esc(String(L.name || "").trim() || "—") + "</td>"
+      + "<td>" + esc(L.empNo == null ? "" : L.empNo) + "</td>"
+      + numCell("money", L.daily, "")
+      + NUM_COLS.map(function (pair) {
+        return numCell(pair[1], fieldAmount(L, pair[0]), "");
       }).join("")
-      + "</ol></section>";
+      + "</tr>";
+  }
+
+  function subtotalRow(site, lines) {
+    var attrs = "";
+    ["days", "ot", "otPay", "gross", "net"].forEach(function (key) {
+      attrs += " data-" + key + '="' + esc(amountAttr(sumKey(lines, key))) + '"';
+    });
+    attrs += ' data-ded="' + esc(amountAttr(sumField(lines, shownDeductions))) + '"';
+    return '<tr class="sub" data-pay-subtotal="' + esc(site) + '"' + attrs + ">"
+      + "<td>Subtotal " + esc(site) + "</td><td></td><td></td>"
+      + numCells(lines, false)
+      + "</tr>";
+  }
+
+  function grandRow(lines) {
+    var word = lines.length === 1 ? "person" : "people";
+    return '<tr class="pay-rpt-total grand" data-pay-grand="' + lines.length + '">'
+      + "<td>GRAND TOTAL (" + lines.length + " " + word + ")</td><td></td><td></td>"
+      + numCells(lines, true)
+      + "</tr>";
+  }
+
+  function conciseNotes(run, lines, status, when) {
+    var notes = [];
+    var kindWord = reportKindWord(run);
+    var id = runIdOf(run);
+    if (status === "approved" && when) {
+      var who = String(run.signatoryName || run.signatory || SIGN_APPR).trim() || SIGN_APPR;
+      notes.push("APPROVED — payrun " + id + " approved by " + who + " on " + when.text + ". Amounts were not changed at approval.");
+    } else if (status === "submitted") {
+      notes.push("This is the submitted " + kindWord + " payroll report. Payrun " + id + " is waiting for approval.");
+    } else {
+      notes.push("This is the draft " + kindWord + " payroll report.");
+    }
+    var pay = payBuckets(lines);
+    var rel = releasePhrase(run.release);
+    var payWord = lines.length === 1 ? "person" : "people";
+    var payLine = "Payment: " + lines.length + " " + payWord + ", net " + moneyText(sumKey(lines, "net"))
+      + ". Cash " + moneyText(pay.cash) + ", BDO (ATM) " + moneyText(pay.bdo) + ", other banks " + moneyText(pay.other) + ".";
+    if (rel) payLine += " Release " + rel + ".";
+    payLine += " Net per person rounded up to the peso (portal rule).";
+    notes.push(payLine);
+    var mult = run.otMultiplier != null ? Number(run.otMultiplier) : 1;
+    if (!isFinite(mult) || mult <= 0) mult = 1;
+    var multText = (Math.round(mult * 10) / 10).toFixed(1);
+    notes.push("OT at " + multText + "x hourly (daily rate / 8): " + qtyText(sumKey(lines, "ot")) + " h, pay " + moneyText(sumKey(lines, "otPay")) + ".");
+    if (kindWord === "weekly") notes.push("Semi-monthly staff are excluded from this weekly run.");
+    var dedLine = "Deductions total " + moneyText(sumField(lines, shownDeductions))
+      + ": SSS " + moneyText(sumKey(lines, "sss"))
+      + ", PhilHealth " + moneyText(sumKey(lines, "phic"))
+      + ", Pag-IBIG " + moneyText(sumKey(lines, "hdmf"))
+      + ", cash advance " + moneyText(sumKey(lines, "ca"))
+      + ", other " + moneyText(sumKey(lines, "other")) + ".";
+    var sssLoan = sumField(lines, function (L) { return L.sssLoan; });
+    var hdmfLoan = sumField(lines, function (L) { return L.hdmfLoan; });
+    if (moneyCents(sssLoan) || moneyCents(hdmfLoan)) {
+      var bits = [];
+      if (moneyCents(sssLoan)) bits.push("SSS loan " + moneyText(sssLoan));
+      if (moneyCents(hdmfLoan)) bits.push("Pag-IBIG loan " + moneyText(hdmfLoan));
+      dedLine += " Other deductions include " + bits.join(" and ") + ".";
+    }
+    notes.push(dedLine);
+    var earn = sumField(lines, otherEarnings);
+    if (moneyCents(earn)) {
+      notes.push("Other earnings (allowance, holiday, incentive) are included in gross: " + moneyText(earn) + ".");
+    }
+    var absent = 0;
+    var half = 0;
+    lines.forEach(function (L) {
+      (L.rows || []).forEach(function (r) {
+        if (!r) return;
+        if (String(r.s || "") === "Absent") absent += 1;
+        else if (Number(r.day) === 0.5) half += 1;
+      });
+    });
+    if (absent || half) {
+      notes.push("Daily Manpower on this run: " + absent + " absent day" + (absent === 1 ? "" : "s")
+        + ", " + half + " half day" + (half === 1 ? "" : "s") + ".");
+    }
+    return notes.filter(function (n) { return n && !internalRemark(n); });
+  }
+
+  function notesHtml(run, lines, status, when) {
+    var items = conciseNotes(run, lines, status, when);
+    if (!items.length) return "";
+    var title = status === "approved" ? "Notes and decisions on this approved run"
+      : status === "submitted" ? "Notes on this submitted run"
+      : "Notes on this draft run";
+    var loans = sumField(lines, function (L) { return (Number(L.sssLoan) || 0) + (Number(L.hdmfLoan) || 0); });
+    return '<div class="notes"' + (moneyCents(loans) ? ' data-pay-loans="1"' : "") + "><b>" + esc(title) + "</b><ol>"
+      + items.map(function (n) { return "<li>" + esc(n) + "</li>"; }).join("")
+      + "</ol></div>";
   }
 
   function signOffHtml(run, approved, when) {
     var name = String(run.signatoryName || run.signatory || SIGN_APPR).trim() || SIGN_APPR;
     var title = String(run.signatoryTitle || "CEO / President").trim() || "CEO / President";
-    var label = name + ", " + title;
     var src = approved ? String(run.signatorySrc || run.signatureSrc || "").trim() : "";
     var img = src
-      ? '<img class="pay-approval-sig" src="' + esc(src) + '" alt="E-signature of ' + esc(name) + '" style="max-height:48px;max-width:168px;display:block;margin:0 auto 4px;background:#fff">'
-      : "";
-    var approvedCol = '<div class="pay-rpt-sign-col"><div class="pay-rpt-sign-who">Approved by</div>'
-      + img
-      + '<div class="pay-rpt-sign-line"></div>'
-      + (approved
-        ? '<div class="pay-rpt-sign-cap">' + esc(label) + (when ? "<br>" + esc(when.text) : "") + "</div>"
-        : '<div class="pay-rpt-sign-cap">Name and date</div>')
-      + "</div>";
-    var blank = function (who) {
-      return '<div class="pay-rpt-sign-col"><div class="pay-rpt-sign-who">' + esc(who) + "</div>"
-        + '<div class="pay-rpt-sign-line"></div><div class="pay-rpt-sign-cap">Name and date</div></div>';
-    };
-    var stamp = approved ? approvalStampHtml(run) : "";
-    var kindWord = reportKindWord(run);
+      ? '<img class="pay-approval-sig" src="' + esc(src) + '" alt="E-signature of ' + esc(name) + '">'
+      : '<div class="blank"></div>';
+    var cap = approved
+      ? "<b>" + esc(name) + ", " + esc(title) + "</b>" + (when ? "<br>" + esc(when.text) + ", e-signature" : "")
+      : "Name and date";
     var paid = "";
     if (approved && when) {
-      paid = '<p class="pay-rpt-paid">This ' + esc(kindWord) + " payroll has been approved by Jeffrey James Corro on "
-        + esc(when.day) + " and may be paid. Amounts were not changed at approval.</p>";
+      paid = '<div class="fine pay-rpt-paid">This ' + esc(reportKindWord(run)) + " payroll has been approved by Jeffrey James Corro on "
+        + esc(when.day) + " and may be paid. Amounts were not changed at approval.</div>";
     }
-    /* The slot is the rectangle beside the signature block. The stamp sits
-       inside it. A draft has no slot, so the page does not keep an empty box. */
-    var slot = stamp
-      ? '<div class="pay-rpt-stamp-slot" data-pay-stamp-slot="approved">' + stamp + "</div>"
-      : "";
-    return '<section class="pay-rpt-signoff"><div class="pay-rpt-sign">'
-      + blank("Prepared by") + blank("Checked by") + approvedCol
-      + slot
-      + "</div>" + paid + "</section>";
+    return '<div class="signoff"><table><tr>'
+      + '<td><div class="who">Prepared by</div><div class="blank"></div><div class="line">Name and date</div></td>'
+      + '<td><div class="who">Checked by</div><div class="blank"></div><div class="line">Name and date</div></td>'
+      + '<td><div class="who">Approved by</div>' + img + '<div class="line">' + cap + "</div></td>"
+      + "</tr></table>" + paid + "</div>";
   }
 
   function printHTML(run) {
@@ -2322,66 +2192,183 @@
     var when = approved ? manilaApprovalWhen(run.approvedAt) : null;
     var printed = manilaApprovalWhen(run.printedAt || new Date().toISOString());
     var lines = includedLines(run);
-    var decisions = reportDecisions(run, lines, status);
-    var chars = noteChars(decisions);
-    var extra = chars <= 80 ? 0 : Math.ceil((chars - 80) / 90);
-    var separate = chars > 400 || (5 + extra) > 8;
-    var dataPages = paginateReport(lines, separate ? 0 : (5 + extra));
-    var notePages = separate ? chunkNotes(decisions) : [decisions];
-    if (!dataPages.length) dataPages = [[]];
-    var sheets = [];
-    dataPages.forEach(function (chunk, idx) {
-      var lastData = idx === dataPages.length - 1;
-      sheets.push({
-        rows: chunk,
-        kpi: idx === 0,
-        total: !separate && lastData,
-        payment: !separate && lastData,
-        notes: !separate && lastData ? notePages[0] : null,
-        sign: !separate && lastData
-      });
-    });
-    if (separate) {
-      notePages.forEach(function (items, idx) {
-        var last = idx === notePages.length - 1;
-        sheets.push({
-          rows: [],
-          kpi: false,
-          total: idx === 0,
-          payment: last,
-          notes: items,
-          sign: last
-        });
-      });
-    }
-    var pageCount = sheets.length;
+    var groups = siteGroups(lines);
     var h = reportCss(run) + '<div class="pay-rpt" data-pay-report="1">';
-    sheets.forEach(function (sheet, idx) {
-      h += '<section class="pay-rpt-page" data-page="' + (idx + 1) + '">';
-      if (status === "draft") h += '<div class="pay-rpt-watermark" aria-hidden="true">DRAFT</div>';
-      h += reportHeader(run, approved, status, when, printed);
-      h += '<div class="pay-rpt-body">';
-      if (sheet.kpi) {
-        h += kpiStrip(lines);
-        h += loanNote(lines);
-        h += introHtml(run, status);
-      }
-      if (sheet.rows.length || sheet.total) {
-        h += '<table class="pay-rpt-table">' + tableHead() + "<tbody>";
-        sheet.rows.forEach(function (L) { h += rowHtml(L); });
-        if (sheet.total) h += totalRow(lines);
-        h += "</tbody></table>";
-      }
-      if (sheet.payment) h += paymentReportHtml(lines);
-      if (sheet.notes) h += decisionsHtml(run, lines, status, sheet.notes);
-      if (sheet.sign) h += signOffHtml(run, approved, when);
-      h += "</div>";
-      h += reportFooter(run, approved, status, when, idx + 1, pageCount);
-      h += "</section>";
+    h += '<section class="pay-rpt-page" data-page="1">';
+    if (status === "draft") h += '<div class="pay-rpt-watermark" aria-hidden="true">DRAFT</div>';
+    h += reportHeader(run, approved, status, when, printed, lines);
+    h += '<div class="pay-rpt-body">';
+    h += sumStrip(lines);
+    h += '<table class="grid"><thead><tr>'
+      + ["Name", "Emp no", "Daily rate", "Days", "Basic", "OT hrs", "OT pay", "Gross", "SSS", "PhilHealth", "Pag-IBIG", "CA", "Other ded.", "Net"].map(function (name) {
+        return "<th>" + esc(name) + "</th>";
+      }).join("")
+      + "</tr></thead><tbody>";
+    groups.forEach(function (g) {
+      h += '<tr class="site" data-pay-site="' + esc(g.site) + '"><td colspan="14">'
+        + esc(g.site) + " (" + g.lines.length + ")</td></tr>";
+      g.lines.forEach(function (L) { h += personRow(L); });
+      h += subtotalRow(g.site, g.lines);
     });
+    h += grandRow(lines);
+    h += "</tbody></table>";
+    h += notesHtml(run, lines, status, when);
+    h += signOffHtml(run, approved, when);
+    h += "</div>";
+    h += reportFooter(run, approved, status);
+    h += "</section></div>";
+    return h;
+  }
+
+  function slipName(name) {
+    var s = String(name || "").trim();
+    var c = s.indexOf(",");
+    if (c > 0) {
+      var last = s.slice(0, c).trim();
+      var rest = s.slice(c + 1).trim();
+      s = (rest + " " + last).replace(/\s+/g, " ").trim();
+    }
+    return s.toUpperCase();
+  }
+
+  function slipPeriod(from, to) {
+    var a = ymdParts(from);
+    var b = ymdParts(to);
+    if (!a || !b) return "";
+    function mon(m) { return (MONTHS_SHORT[m - 1] || "") + "."; }
+    if (a.y === b.y && a.m === b.m) return mon(a.m) + " " + a.d + "-" + b.d + ", " + b.y;
+    if (a.y === b.y) return mon(a.m) + " " + a.d + "-" + mon(b.m) + " " + b.d + ", " + b.y;
+    return mon(a.m) + " " + a.d + ", " + a.y + "-" + mon(b.m) + " " + b.d + ", " + b.y;
+  }
+
+  function govShare(L, amount, label) {
+    if (moneyCents(amount)) return { text: moneyText(amount), italic: false, align: "right" };
+    if (L && L.refusedContrib && /SSS contribution|PhilHealth|Pag-IBIG contribution|HMIC/.test(label)) {
+      return { text: "Voluntary Contribution", italic: true, align: "left" };
+    }
+    return { text: "Voluntary Contribution", italic: true, align: "left" };
+  }
+
+  function payslipCss(run) {
+    var logo = String((run && run.logo) || "").trim();
+    var iso = String((run && run.isoBadge) || "").trim();
+    return "<style>"
+      + "@page{size:A4 portrait;margin:8mm}"
+      + ".ps4,.ps4 *{box-sizing:border-box;font-family:Helvetica,Arial,sans-serif;color:#000}"
+      + ".ps4-page{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:3.5mm;height:273mm;page-break-after:always;break-after:page}"
+      + ".ps4-page:last-child{page-break-after:auto;break-after:auto}"
+      + ".ps4-cell{border:1px dashed #7f7f7f;padding:1.4mm;min-width:0;min-height:0;overflow:hidden}"
+      + ".ps4-slip table{width:100%;border-collapse:collapse;table-layout:fixed}"
+      + ".ps4-slip td{border:1px solid #000;padding:1px 2px;font-size:7.4pt;line-height:1.15;height:13px;vertical-align:middle}"
+      + ".ps4-marks{width:34%;border:none!important;padding:1px 2px 2px 0!important}"
+      + ".ps4-co{border:none!important;text-align:center;font-weight:700;font-size:7.2pt;line-height:1.15;padding:2px 2px 2px 4px!important}"
+      + ".ps4-logo{display:inline-block;width:48px;height:26px;vertical-align:middle"
+      + (logo ? ";background:url(\"" + cssUrl(logo) + "\") center/contain no-repeat" : "")
+      + "}"
+      + ".ps4-iso{display:inline-block;width:34px;height:26px;vertical-align:middle;margin-right:3px"
+      + (iso ? ";background:url(\"" + cssUrl(iso) + "\") center/contain no-repeat" : "")
+      + "}"
+      + ".ps4-ban{background:#9DC3E6;text-align:center;font-weight:700}"
+      + ".ps4-lab{background:#DDEBF8}"
+      + ".ps4-dlab{background:#DCE3F0}"
+      + ".ps4-r{text-align:right}"
+      + ".ps4-c{text-align:center}"
+      + ".ps4-i{font-style:italic;font-size:6.6pt}"
+      + ".ps4-net td{height:18px;font-weight:700;font-size:10pt;background:#DDEBF8;text-align:center}"
+      + "</style>";
+  }
+
+  function payslipCardInner(L, run) {
+    L = L || {};
+    var gov = function (amount, label) { return govShare(L, amount, label); };
+    var sss = gov(L.sss, "SSS contribution");
+    var hdmf = gov(L.hdmf, "Pag-IBIG contribution");
+    var phic = gov(L.phic, "PhilHealth");
+    var incentive = Number(L.incentive) || 0;
+    var otherEarn = otherEarnings(L) - incentive;
+    if (otherEarn < 0) otherEarn = 0;
+    var others = (Number(L.uniform) || 0) + (Number(L.sssLoan) || 0) + (Number(L.hdmfLoan) || 0);
+    var ded = (L.ded != null && L.ded !== "") ? (Number(L.ded) || 0) : shownDeductions(L);
+    function earn(label, days, total) {
+      return '<tr><td class="ps4-lab">' + esc(label) + "</td>"
+        + '<td class="ps4-c">' + esc(days) + "</td>"
+        + '<td class="ps4-r">' + esc(total) + "</td>";
+    }
+    function dedCell(label, share) {
+      var val = share.text
+        ? (share.italic
+          ? '<span class="ps4-i">' + esc(share.text) + "</span>"
+          : esc(share.text))
+        : "";
+      var align = share.align === "left" ? "" : " ps4-r";
+      return '<td class="ps4-dlab">' + esc(label) + '</td><td class="' + align + '">' + val + "</td></tr>";
+    }
+    function opt(n) { return moneyCents(n) ? moneyText(n) : ""; }
+    var rows = [
+      earn("DAILY", qtyText(L.days), moneyText(basicOf(L))) + dedCell("SSS", sss),
+      earn("OVERTIME", Number(L.ot) ? qtyText(L.ot) : "", Number(L.ot) ? moneyText(L.otPay) : "") + dedCell("Pag-IBIG", hdmf),
+      earn("13TH MONTH", "", "0.00") + dedCell("PHILHEALTH", phic),
+      earn("ADDT'L HRS", "", "") + dedCell("Cash Advance", { text: opt(L.ca), italic: false, align: "right" }),
+      earn("CASH INCENTIVES", "", opt(incentive)) + dedCell("Late/Undertime", { text: opt(L.late), italic: false, align: "right" }),
+      earn("OTHERS", "", opt(otherEarn)) + dedCell("Others", { text: opt(others), italic: false, align: "right" })
+    ];
+    var project = String(L.site || "ADMINS").toUpperCase();
+    var designation = String(L.position || "").toUpperCase();
+    return '<div class="ps4-slip">'
+      + '<table class="ps4-top"><tr>'
+      + '<td class="ps4-marks"><span class="ps4-iso" role="img" aria-label="QAS"></span><span class="ps4-logo" role="img" aria-label="CorConDev"></span></td>'
+      + '<td class="ps4-co">CORRO CONSTRUCTION, DEVELOPMENT<br>AND TRADE CORPORATION</td>'
+      + "</tr></table>"
+      + "<table>"
+      + '<tr><td class="ps4-ban" colspan="2">PAYSLIP</td></tr>'
+      + '<tr><td class="ps4-lab">EMPLOYEE</td><td>' + esc(slipName(L.name)) + "</td></tr>"
+      + '<tr><td class="ps4-lab">ID NUMBER</td><td>' + esc(L.empNo == null ? "" : L.empNo) + "</td></tr>"
+      + '<tr><td class="ps4-lab">PROJECT</td><td>' + esc(project) + "</td></tr>"
+      + '<tr><td class="ps4-lab">DESIGNATION</td><td>' + esc(designation) + "</td></tr>"
+      + '<tr><td class="ps4-lab">DATE</td><td>' + esc(slipPeriod(run && run.from, run && run.to)) + "</td></tr>"
+      + "</table>"
+      + '<table class="ps4-grid"><colgroup><col style="width:24%"><col style="width:11%"><col style="width:19%"><col style="width:19%"><col style="width:27%"></colgroup>'
+      + '<tr><td class="ps4-ban">EARNINGS</td><td class="ps4-ban ps4-c">DAYS</td><td class="ps4-ban ps4-c">Total</td>'
+      + '<td class="ps4-ban ps4-c" colspan="2">DEDUCTIONS</td></tr>'
+      + rows.join("")
+      + '<tr><td class="ps4-lab">TOTAL</td><td></td><td class="ps4-r">' + esc(moneyText(L.gross)) + "</td>"
+      + '<td class="ps4-lab">TOTAL</td><td class="ps4-r">' + esc(moneyText(ded)) + "</td></tr>"
+      + "</table>"
+      + '<table class="ps4-net"><tr><td style="width:54%">NET TOTAL</td><td>' + esc(moneyText(L.net)) + "</td></tr></table>"
+      + "</div>";
+  }
+
+  function payslipCard(L, run) {
+    return payslipCss(run) + '<div class="ps4">' + payslipCardInner(L, run) + "</div>";
+  }
+
+  function payslipsSheetHTML(lines, run) {
+    var list = (lines || []).slice().sort(function (a, b) {
+      var pa = String((a && a.site) || "ADMINS").toUpperCase();
+      var pb = String((b && b.site) || "ADMINS").toUpperCase();
+      if (pa !== pb) return pa.localeCompare(pb);
+      return String(a && a.name || "").localeCompare(String(b && b.name || ""));
+    });
+    var h = payslipCss(run) + '<div class="ps4" data-payslips="4">';
+    var i;
+    if (!list.length) {
+      h += '<section class="ps4-page" data-payslip-page="1"></section>';
+    }
+    for (i = 0; i < list.length; i += 4) {
+      var chunk = list.slice(i, i + 4);
+      h += '<section class="ps4-page" data-payslip-page="' + (i / 4 + 1) + '">';
+      var j;
+      for (j = 0; j < 4; j++) {
+        h += '<div class="ps4-cell">';
+        if (chunk[j]) h += payslipCardInner(chunk[j], run);
+        h += "</div>";
+      }
+      h += "</section>";
+    }
     h += "</div>";
     return h;
   }
+
 
   /**
    * Read-only explanation of a payroll line. Does not reprice the line.
@@ -2846,6 +2833,8 @@
     screenHTML: screenHTML,
     auditHTML: auditHTML,
     printHTML: printHTML,
+    payslipCard: payslipCard,
+    payslipsSheetHTML: payslipsSheetHTML,
     payRunApproved: payRunApproved,
     manilaApprovalWhen: manilaApprovalWhen,
     approvalStampHtml: approvalStampHtml,

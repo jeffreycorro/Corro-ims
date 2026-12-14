@@ -92,7 +92,7 @@ function footerPairs(printed) {
 
 describe("2026-12-01a approved payroll print", function () {
   it("is build 2026-12-02a and renders the approved HTML with Chromium", function () {
-    assert.match(html, /const BUILD = "2026-12-11g"/);
+    assert.match(html, /const BUILD = "2026-12-11h"/);
     assert.match(printPdfSrc, /@sparticuz\/chromium/);
     assert.match(printPdfSrc, /puppeteer-core/);
     assert.match(printPdfSrc, /pdfLibPdf/);
@@ -144,43 +144,36 @@ describe("2026-12-01a approved payroll print", function () {
     const printed = P.printHTML(approvedRun([person(1)], { note: "Release on Monday." }));
     assert.match(printed, /data-pay-pill="approved"/);
     assert.match(printed, /APPROVED by Jeffrey James Corro, 30 Nov 2026, 3:58 PM/);
-    assert.match(printed, /APPROVED BY JEFFREY JAMES CORRO/);
     assert.match(printed, /class="pay-approval-sig"/);
     assert.match(printed, new RegExp('src="' + PNG.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + '"'));
     assert.match(printed, /Approved by/);
     assert.match(printed, /Jeffrey James M\. Corro, CEO \/ President/);
     assert.match(printed, /may be paid/);
-    assert.match(printed, /Release on Monday\./);
+    assert.doesNotMatch(printed, /Release on Monday\./);
   });
 
-  it("numbers Page X of Y for every section, including a long closing block", function () {
+  it("keeps a long payrun note and per-person notes off the sheet", function () {
     const lines = [];
     for (let i = 0; i < 23; i += 1) {
       lines.push(person(i, i < 3 ? { caNote: LONG } : {}));
     }
     const printed = P.printHTML(approvedRun(lines, { note: LONG + " " + LONG }));
-    const sections = printed.match(/class="pay-rpt-page"/g) || [];
-    const feet = footerPairs(printed);
-    assert.ok(sections.length > 1);
-    assert.equal(feet.length, sections.length);
-    feet.forEach(function (f, idx) {
-      assert.equal(f.n, idx + 1);
-      assert.equal(f.of, sections.length);
-    });
-    assert.match(printed, /Page 1 of /);
-    assert.match(printed, new RegExp("Page " + sections.length + " of " + sections.length));
+    assert.equal((printed.match(/class="pay-rpt-page"/g) || []).length, 1);
+    assert.doesNotMatch(printed, /A decision note that is fairly long/);
+    assert.match(printed, /Notes and decisions on this approved run/);
+    assert.match(printed, /class="pay-approval-sig"/);
   });
 
-  it("prints that HTML to a PDF whose page count matches the footer", async function () {
+  it("prints that HTML to a PDF of a few pages, not a note dump", async function () {
     const lines = [];
     for (let i = 0; i < 23; i += 1) {
       lines.push(person(i, i < 3 ? { note: LONG } : {}));
     }
     const printed = P.printHTML(approvedRun(lines, { note: LONG }));
-    const sections = (printed.match(/class="pay-rpt-page"/g) || []).length;
     const bytes = await renderPrintPdf(printed);
     assert.equal(Buffer.from(bytes).slice(0, 4).toString(), "%PDF");
-    assert.equal(pdfPageCount(bytes), sections);
+    const pages = pdfPageCount(bytes);
+    assert.ok(pages >= 1 && pages <= 4, "pages " + pages);
   });
 });
 

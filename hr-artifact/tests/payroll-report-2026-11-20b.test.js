@@ -34,7 +34,7 @@ function loadSheet() {
 }
 
 const P = loadSheet();
-const HEADS = ["Name", "Site", "Rate", "Days", "OT hours", "OT pay", "Other earnings", "Gross", "SSS", "PhilHealth", "Pag-IBIG", "Cash advance", "Uniform", "Late / undertime", "Net"];
+const HEADS = ["Name", "Emp no", "Daily rate", "Days", "Basic", "OT hrs", "OT pay", "Gross", "SSS", "PhilHealth", "Pag-IBIG", "CA", "Other ded.", "Net"];
 
 function line(over) {
   return Object.assign({
@@ -70,7 +70,7 @@ function amount(html, attr, key) {
 
 describe("2026-11-23a payroll report layout", () => {
   it("is build 2026-11-23a and prints landscape from the same sheet", () => {
-    assert.match(html, /const BUILD = "2026-12-11g"/);
+    assert.match(html, /const BUILD = "2026-12-11h"/);
     assert.match(extractFunction(html, "savePDF"), /pay-rpt-page/);
     assert.match(extractFunction(html, "savePDF"), /orientation:"landscape"/);
     assert.match(html, /pfWrap\(body,\{land:true\}\)/);
@@ -126,9 +126,10 @@ describe("2026-11-23a payroll report layout", () => {
         })
       ]
     });
-    assert.match(printed, /@page\{size:A4 landscape;margin:10mm 12mm 12mm\}/);
-    assert.match(printed, /Weekly Payroll Report, Nov 5–11, 2026/);
-    assert.match(printed, /Corcondev · Corro Const\. Development and Trade Corporation · Period 5–11 November 2026 · Release 14 November 2026/);
+    assert.match(printed, /@page\{size:A4 landscape;margin:10mm 9mm 12mm\}/);
+    assert.match(printed, /Weekly Payroll Nov 5-11, 2026 \(Thu-Wed\)/);
+    assert.match(printed, /Approved Fri 20 Nov 2026, 6:15 AM \(Asia\/Manila\)/);
+    assert.match(printed, /Release Sat Nov 14/);
     assert.match(printed, /Payrun weekly\|2026-11-05 · Status: APPROVED · Approved 20 Nov 2026, 6:15:30 AM Asia\/Manila · Printed 20 Nov 2026, 9:00 AM Asia\/Manila/);
     assert.match(printed, /data-pay-pill="approved"/);
     assert.match(printed, /APPROVED by Jeffrey James Corro, 20 Nov 2026/);
@@ -138,33 +139,37 @@ describe("2026-11-23a payroll report layout", () => {
     assert.doesNotMatch(printed, /Nada, Zero/);
     assert.doesNotMatch(printed, /Should not appear/);
     assert.equal(amount(printed, "kpi", "people"), "2");
-    ["days", "ot", "otPay", "other", "gross", "net"].forEach(function (key) {
+    ["days", "ot", "gross", "net"].forEach(function (key) {
       assert.equal(amount(printed, "kpi", key), amount(printed, "total", key), key);
     });
-    const dedKeys = ["sss", "phic", "hdmf", "ca", "uniform", "late"];
+    assert.equal(amount(printed, "total", "otPay"), "125.00");
+    const dedKeys = ["sss", "phic", "hdmf", "ca", "other"];
     const ded = dedKeys.reduce(function (n, key) {
       return n + Math.round(Number(amount(printed, "total", key)) * 100);
     }, 0);
     assert.equal(amount(printed, "kpi", "deductions"), (ded / 100).toFixed(2));
-    assert.match(printed, /₱2,786\.88/);
-    assert.match(printed, /—/);
+    assert.match(printed, /2,786\.88/);
+    assert.match(printed, /data-pay-site="Tawason"/);
+    assert.match(printed, /data-pay-site="Banawa"/);
+    assert.match(printed, /Subtotal Tawason/);
+    assert.match(printed, /Subtotal Banawa/);
+    assert.match(printed, /GRAND TOTAL \(2 people\)/);
     const heads = printed.match(/<th>[^<]+<\/th>/g);
     assert.deepEqual(heads.map(function (h) { return h.replace(/<\/?th>/g, ""); }), HEADS);
-    assert.match(printed, /#10 · Laborer/);
-    assert.match(printed, /Ben Santos/);
-    assert.match(printed, /Decisions on this approved run/);
-    assert.match(printed, /Release on Saturday\./);
-    assert.match(printed, /Ben Santos — Cash advance/);
-    assert.match(printed, /Held the November installment\./);
-    assert.match(printed, /Ana Cruz — Uniform/);
-    assert.match(printed, /One shirt\./);
-    assert.match(printed, /APPROVED BY JEFFREY JAMES CORRO/);
+    assert.match(printed, />10</);
+    assert.match(printed, /Santos, Ben/);
+    assert.match(printed, /Notes and decisions on this approved run/);
+    assert.doesNotMatch(printed, /Release on Saturday\./);
+    assert.doesNotMatch(printed, /Held the November installment\./);
+    assert.doesNotMatch(printed, /One shirt\./);
+    assert.doesNotMatch(printed, /Ben Santos/);
+    assert.match(printed, /APPROVED by Jeffrey James Corro/);
     assert.match(printed, /class="pay-approval-sig"/);
     assert.match(printed, /Jeffrey James M\. Corro, CEO \/ President/);
     assert.match(printed, /This weekly payroll has been approved by Jeffrey James Corro on 20 Nov 2026/);
     assert.match(printed, /Amounts were not changed at approval/);
     assert.match(printed, /Approved weekly payroll report · Confidential/);
-    assert.match(printed, /Page 1 of 1/);
+    assert.match(printed, /Form No\. R72/);
     assert.doesNotMatch(printed, /class="pay-rpt-watermark"/);
   });
 
@@ -180,8 +185,8 @@ describe("2026-11-23a payroll report layout", () => {
       signatorySrc: "data:image/png;base64,JEFFREY",
       lines: [line({ net: 100, gross: 100, days: 1, ot: 0, otPay: 0, allowance: 0, incentive: 0, sss: 0, phic: 0, hdmf: 0, ca: 0, late: 0 })]
     });
-    assert.match(printed, /Semi-monthly Payroll Report, Oct 28–Nov 12, 2026/);
-    assert.match(printed, /Period 28 October–12 November 2026 · Release 15 November 2026/);
+    assert.match(printed, /Semi-monthly Payroll Oct 28-Nov 12, 2026/);
+    assert.match(printed, /Release Sun Nov 15/);
     assert.match(printed, /data-pay-pill="draft"/);
     assert.match(printed, />DRAFT</);
     assert.match(printed, /pay-rpt-watermark/);
@@ -197,8 +202,8 @@ describe("2026-11-23a payroll report layout", () => {
       lines: [line({ lateNote: "Excused the gate delay." })]
     });
     assert.match(noted, /Notes on this draft run/);
-    assert.match(noted, /Ben Santos — Late \/ undertime/);
-    assert.match(noted, /Excused the gate delay\./);
+    assert.doesNotMatch(noted, /Excused the gate delay\./);
+    assert.doesNotMatch(noted, /Ben Santos/);
     assert.doesNotMatch(printed, /APPROVED BY JEFFREY JAMES CORRO/);
     assert.doesNotMatch(printed, /pay-approval-sig/);
     assert.doesNotMatch(printed, /data:image\/png;base64,JEFFREY/);
@@ -227,12 +232,11 @@ describe("2026-11-23a payroll report layout", () => {
       lines: lines
     });
     const pages = printed.match(/class="pay-rpt-page"/g);
-    assert.ok(pages && pages.length > 1);
-    assert.equal(printed.split("Weekly Payroll Report").length - 1, pages.length);
-    assert.match(printed, /Page 1 of /);
-    assert.match(printed, new RegExp("Page " + pages.length + " of " + pages.length));
+    assert.equal(pages && pages.length, 1);
+    assert.equal(printed.split("Weekly Payroll Nov").length - 1, 1);
     assert.equal(printed.split("<tr class=\"pay-rpt-row\">").length - 1, 16);
-    assert.equal(printed.split('<tr class="pay-rpt-total">').length - 1, 1);
+    assert.equal(printed.split('class="pay-rpt-total').length - 1, 1);
+    assert.equal(printed.split('class="site"').length - 1, 1);
   });
 
   it("copies stored line notes onto the print without changing the saved run", () => {
@@ -259,8 +263,9 @@ describe("2026-11-23a payroll report layout", () => {
     assert.equal(opts.logo, "data:image/jpeg;base64,LOGO");
     assert.equal(opts.signatorySrc, "data:image/png;base64,JEFFREY");
     const printed = P.printHTML(opts);
-    assert.match(printed, /From the saved run\./);
-    assert.match(printed, /Pay on Saturday\./);
-    assert.match(printed, /Decisions on this approved run/);
+    assert.equal(opts.lines[0].caNote, "From the saved run.");
+    assert.doesNotMatch(printed, /From the saved run\./);
+    assert.doesNotMatch(printed, /Pay on Saturday\./);
+    assert.match(printed, /Notes and decisions on this approved run/);
   });
 });

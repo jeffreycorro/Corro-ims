@@ -78,7 +78,7 @@ describe("approved RFD print layout", function () {
   it("is build 2026-12-09j and draws the portal print with Chromium", function () {
     const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
     const printPdf = fs.readFileSync(path.join(__dirname, "../netlify/lib/print-pdf.js"), "utf8");
-    assert.match(html, /const BUILD = "2026-12-11g"/);
+    assert.match(html, /const BUILD = "2026-12-11h"/);
     assert.match(printPdf, /puppeteer-core/);
     assert.match(printPdf, /@sparticuz\/chromium/);
     assert.match(printPdf, /data-rfd-print="portal"/);

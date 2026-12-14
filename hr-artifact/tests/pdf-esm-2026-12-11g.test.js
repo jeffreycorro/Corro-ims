@@ -9,11 +9,11 @@ const path = require("path");
 const root = path.join(__dirname, "..");
 
 describe("ESM browser packages under a CommonJS bundle", function () {
-  it("is build 2026-12-11g and keeps puppeteer and chromium external", function () {
+  it("is build 2026-12-11h and keeps puppeteer and chromium external", function () {
     const html = fs.readFileSync(path.join(root, "public/index.html"), "utf8");
     const toml = fs.readFileSync(path.join(root, "netlify.toml"), "utf8");
     const src = fs.readFileSync(path.join(root, "netlify/lib/print-pdf.js"), "utf8");
-    assert.match(html, /const BUILD = "2026-12-11g"/);
+    assert.match(html, /const BUILD = "2026-12-11h"/);
     assert.match(toml, /node_bundler = "esbuild"/);
     assert.match(toml, /external_node_modules = \["@netlify\/blobs", "@sparticuz\/chromium", "puppeteer-core", "modern-tar"\]/);
     assert.match(toml, /!node_modules\/@sparticuz\/chromium\/bin\/\*\*/);

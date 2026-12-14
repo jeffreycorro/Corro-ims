@@ -82,7 +82,7 @@ function approved(kind, extra) {
 
 describe("2026-11-23a approved payroll print stamp", () => {
   it("is build 2026-11-23a", () => {
-    assert.match(html, /const BUILD = "2026-12-11g"/);
+    assert.match(html, /const BUILD = "2026-12-11h"/);
     assert.match(html, /function payPrintOptions\(/);
     assert.match(html, /signatorySig\(\)/);
     assert.match(html, /hrPaySheet\.printHTML\(payPrintOptions\(/);
@@ -92,7 +92,7 @@ describe("2026-11-23a approved payroll print stamp", () => {
 
   it("stamps an approved weekly print with the signature, title, and Manila time", () => {
     const printed = P.printHTML(approved("weekly"));
-    assert.match(printed, /APPROVED BY JEFFREY JAMES CORRO/);
+    assert.match(printed, /APPROVED by Jeffrey James Corro/);
     assert.match(printed, /class="pay-approval-stamp"/);
     assert.match(printed, /data-pay-approval="approved"/);
     assert.match(printed, /data-approved-pht="2026-11-20T06:15:30\+08:00"/);
@@ -100,22 +100,22 @@ describe("2026-11-23a approved payroll print stamp", () => {
     assert.match(printed, new RegExp('src="' + SIG.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + '"'));
     assert.match(printed, /Jeffrey James M\. Corro, CEO \/ President/);
     assert.match(printed, /20 Nov 2026, 6:15:30 AM Asia\/Manila/);
-    assert.equal(printed.split("APPROVED BY JEFFREY JAMES CORRO").length - 1, 1);
+    assert.equal(printed.split("APPROVED by Jeffrey James Corro").length - 1, 1);
     assert.doesNotMatch(printed, /Approved by:/);
   });
 
   it("stamps an approved semi-monthly print and drops the plain Approved by line", () => {
     const printed = P.printHTML(approved("semi"));
-    assert.match(printed, /APPROVED BY JEFFREY JAMES CORRO/);
+    assert.match(printed, /APPROVED by Jeffrey James Corro/);
     assert.match(printed, /class="pay-approval-sig"/);
     assert.match(printed, new RegExp('src="' + SIG.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + '"'));
     assert.match(printed, /Jeffrey James M\. Corro, CEO \/ President/);
     assert.ok(printed.includes(MANILA_TEXT), printed.slice(printed.indexOf("pay-approval")));
     assert.match(printed, /data-approved-pht="2026-11-20T06:15:30\+08:00"/);
-    assert.match(printed, /Semi-monthly Payroll Report/);
+    assert.match(printed, /Semi-monthly Payroll /);
     assert.match(printed, /class="pay-approval-sig"/);
     assert.doesNotMatch(printed, /<b>Approved by:<\/b> Jeffrey James M\. Corro, CEO</);
-    assert.equal(printed.split("APPROVED BY JEFFREY JAMES CORRO").length - 1, 1);
+    assert.equal(printed.split("APPROVED by Jeffrey James Corro").length - 1, 1);
   });
 
   it("uses the configured signatory label and still stamps when the image is missing", () => {
@@ -124,7 +124,7 @@ describe("2026-11-23a approved payroll print stamp", () => {
       signatoryName: "Jeffrey James M. Corro",
       signatoryTitle: "President"
     }));
-    assert.match(printed, /APPROVED BY JEFFREY JAMES CORRO/);
+    assert.match(printed, /APPROVED by Jeffrey James Corro/);
     assert.match(printed, /Jeffrey James M\. Corro, President/);
     assert.ok(printed.includes(MANILA_ISO));
     assert.doesNotMatch(printed, /<img /);
@@ -143,8 +143,8 @@ describe("2026-11-23a approved payroll print stamp", () => {
 
   it("leaves a draft weekly print without the stamp or the e-signature", () => {
     const printed = P.printHTML(run("weekly", { status: "draft", approvedAt: APPROVED_AT, signatorySrc: SIG }));
-    assert.doesNotMatch(printed, /APPROVED BY JEFFREY JAMES CORRO/);
-    assert.doesNotMatch(printed, /pay-approval-stamp/);
+    assert.doesNotMatch(printed, /APPROVED by Jeffrey James Corro/);
+    assert.doesNotMatch(printed, /class="pay-approval-stamp"/);
     assert.doesNotMatch(printed, /pay-approval-sig/);
     assert.doesNotMatch(printed, /JEFFREY/);
     assert.doesNotMatch(printed, /PHT/);
@@ -155,7 +155,7 @@ describe("2026-11-23a approved payroll print stamp", () => {
       const printed = P.printHTML(run("semi", { status: status, approvedAt: APPROVED_AT, signatorySrc: SIG, printedAt: "2026-11-20T01:00:00.000Z" }));
       assert.match(printed, /Approved by/);
       assert.match(printed, /Name and date/);
-      assert.doesNotMatch(printed, /APPROVED BY JEFFREY JAMES CORRO/);
+      assert.doesNotMatch(printed, /APPROVED by Jeffrey James Corro/);
       assert.doesNotMatch(printed, /pay-approval-sig/);
       assert.doesNotMatch(printed, /data:image\/png;base64,JEFFREY/);
       assert.doesNotMatch(printed, /Jeffrey James M\. Corro, CEO/);
@@ -207,7 +207,7 @@ describe("2026-11-23a approved payroll print stamp", () => {
     assert.equal(ok.runId, "semi|2026-10-28");
     assert.equal(ctx.calls, 1);
     const stamped = P.printHTML(ok);
-    assert.match(stamped, /APPROVED BY JEFFREY JAMES CORRO/);
+    assert.match(stamped, /APPROVED by Jeffrey James Corro/);
     assert.match(stamped, /src="data:image\/png;base64,JEFFREY"/);
     assert.match(stamped, /Jeffrey James M\. Corro, CEO \/ President/);
     assert.match(stamped, /6:15:30 AM Asia\/Manila/);

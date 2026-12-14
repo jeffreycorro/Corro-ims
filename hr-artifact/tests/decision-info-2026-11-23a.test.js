@@ -60,7 +60,7 @@ function baseStore() {
 
 describe("2026-11-23a decision info", () => {
   it("is build 2026-11-23a and the panel is on the filing, evaluation, approver, and print views", () => {
-    assert.match(html, /const BUILD = "2026-12-11g"/);
+    assert.match(html, /const BUILD = "2026-12-11h"/);
     assert.match(html, /function decisionPanel\(/);
     assert.match(html, /decisionPanel\("leave", l\)/);
     assert.match(html, /decisionPanel\("ca", a\)/);
@@ -551,12 +551,11 @@ describe("2026-11-23a decision info", () => {
       signatoryTitle: "CEO / President",
       lines: [line]
     });
-    const slotAt = approved.indexOf('data-pay-stamp-slot="approved"');
-    const stampAt = approved.indexOf("APPROVED BY JEFFREY JAMES CORRO");
-    const slotEnd = approved.indexOf("</section>", slotAt);
-    assert.ok(slotAt > 0 && stampAt > slotAt && stampAt < slotEnd);
-    assert.match(approved.slice(slotAt, slotEnd), /class="pay-approval-stamp"/);
-    assert.equal(approved.split('data-pay-stamp-slot="approved"').length - 1, 1);
+    const stampAt = approved.indexOf("pay-approval-stamp");
+    const signAt = approved.indexOf(">Approved by<");
+    assert.ok(stampAt > 0 && signAt > stampAt);
+    assert.match(approved, /class="pay-approval-sig"/);
+    assert.equal(approved.split('class="pay-approval-stamp"').length - 1, 1);
     const draft = P.printHTML({
       kind: "semi",
       from: "2026-10-28",
@@ -566,10 +565,8 @@ describe("2026-11-23a decision info", () => {
       lines: [line]
     });
     const draftBody = draft.slice(draft.indexOf("</style>"));
-    assert.doesNotMatch(draftBody, /pay-rpt-stamp-slot/);
-    assert.doesNotMatch(draftBody, /data-pay-stamp-slot/);
-    assert.doesNotMatch(draftBody, /APPROVED BY JEFFREY JAMES CORRO/);
-    assert.doesNotMatch(draftBody, /class="pay-approval-stamp"/);
+    assert.doesNotMatch(draftBody, /pay-approval-stamp/);
+    assert.doesNotMatch(draftBody, /APPROVED by Jeffrey James Corro/);
     const many = [];
     for (let i = 0; i < 16; i += 1) {
       many.push(Object.assign({}, line, { empId: "e" + i, empNo: String(100 + i), name: "Worker, " + i, net: 100 + i, gross: 100 + i }));
@@ -578,11 +575,11 @@ describe("2026-11-23a decision info", () => {
       kind: "weekly", from: "2026-11-05", to: "2026-11-11", status: "approved",
       approvedAt: "2026-11-19T22:15:30.000Z", lines: many
     });
-    assert.ok((pages.match(/class="pay-rpt-page"/g) || []).length > 1);
-    assert.equal(pages.split('data-pay-stamp-slot="approved"').length - 1, 1);
+    assert.equal((pages.match(/class="pay-rpt-page"/g) || []).length, 1);
+    assert.equal(pages.split('class="pay-approval-stamp"').length - 1, 1);
     const draftPages = P.printHTML({
       kind: "weekly", from: "2026-11-05", to: "2026-11-11", status: "draft", lines: many
     });
-    assert.doesNotMatch(draftPages.slice(draftPages.indexOf("</style>")), /pay-rpt-stamp-slot/);
+    assert.doesNotMatch(draftPages.slice(draftPages.indexOf("</style>")), /pay-approval-stamp/);
   });
 });
