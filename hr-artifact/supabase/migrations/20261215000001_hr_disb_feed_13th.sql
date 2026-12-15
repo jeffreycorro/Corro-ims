@@ -3,7 +3,7 @@
 -- hr-13th.js) with no payroll run behind it, so the feed, which listed approved payruns only, never sent it to Marian.
 --
 -- Run this in the Supabase SQL editor for the HR project (kfflyzprxcidmsdjhuej). A deploy does not run it. Nothing in HR
--- changes: the function only reads. Run it LAST: the materials portal first needs ops-060-disb-13th-month.sql and the build
+-- changes: the function only reads. Run it LAST: the materials portal first needs ops-061-disb-13th-month.sql and the build
 -- that knows kind '13th' (until then it refuses the request and asks again on its next look; nothing is lost).
 --
 -- Same function as 20261205000001, same columns, weekly and semi-monthly unchanged. Added: an RFD with payKind '13th' that
