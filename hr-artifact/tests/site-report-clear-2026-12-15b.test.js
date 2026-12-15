@@ -100,8 +100,8 @@ function freshMorning() {
 }
 
 describe("2026-12-15b the Site Reports screen is easier to read", () => {
-  it("is build 2026-12-15h", () => {
-    assert.match(html, /const BUILD = "2026-12-15h"/);
+  it("is build 2026-12-15i", () => {
+    assert.match(html, /const BUILD = "2026-12-15i"/);
   });
 
   it("puts each side's help and buttons in that column, and lists only overtime on the morning", () => {

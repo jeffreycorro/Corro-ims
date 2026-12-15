@@ -233,7 +233,7 @@ function makeHandler(deps) {
 
   async function liveRoster(at) {
     const [emps, dead] = await Promise.all([store.employees(), store.tombstones()]);
-    const list = clock.rosterOf(emps, { tombstones: dead, sepRoster: sepRoster(), today: clock.manilaDate(at), secret: secretOf() });
+    const list = clock.rosterOf(emps, { tombstones: dead, sepRoster: sepRoster(), today: clock.manilaDate(at), secret: secretOf(), also: clock.PHONE_ONLY_IDS });
     const byId = {};
     emps.forEach(function (e) { if (e && e.id) byId[e.id] = e; });
     return { list: list, byId: byId };

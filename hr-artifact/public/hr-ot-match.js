@@ -74,7 +74,8 @@
   /* Minutes from midnight (Manila) of `date` to this punch. */
   function punchMin(p, date) {
     var t = Date.parse(str(p && (p.counted_at || p.punched_at)));
-    return isFinite(t) ? (t + MANILA_MS - Date.parse(date + "T00:00:00Z")) / 60000 : null;
+    /* whole minutes, cut like the Phone Time Clock: 6:14:40 is 6:14 PM on both */
+    return isFinite(t) ? Math.floor((t + MANILA_MS - Date.parse(date + "T00:00:00Z")) / 60000) : null;
   }
   function timesOf(list, kind, date) {
     return (list || []).filter(function (p) { return p && p.kind === kind && p.status !== "Rejected"; })
