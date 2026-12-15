@@ -617,6 +617,7 @@
       + 'The employee number fills itself from the 201 file, so <b>check each selfie against the 201 photo</b> before you Accept. '
       + 'A punch needs a location. With no signal it waits on the phone and counts at the time of the picture; a changed phone clock is flagged red. '
       + 'The time is the server\'s, not the phone\'s. <b>Nothing here reaches Daily Manpower or payroll until you press Accept</b>, and Accept fills only an empty time in / time out.</div>'
+      + '<div class="lbl" id="tc-backup">Selfie backup: checking…</div>'
       + '<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center">'
       + (qr ? '<div title="Workers can scan this off the screen" style="line-height:0">' + qr + "</div>" : "")
       + '<div style="display:flex;flex-direction:column;gap:8px;align-items:flex-start">'
@@ -675,7 +676,7 @@
           actions = '<button class="btn sm" data-tc-reopen="' + esc(g.key) + '">Reopen</button>';
         } else {
           var last = g.punches.filter(function (p) { return p.status === "Accepted"; }).pop();
-          actions = '<span class="lbl">Accepted' + (last && last.decided_by ? " by " + esc(last.decided_by) : "") + "</span>";
+          actions = '<span class="lbl">Accepted' + (last && decidedWho(last) ? " by " + esc(decidedWho(last)) : "") + "</span>";
         }
         h += "<tr><td class=\"nm\">" + esc(g.name) + (g.empNo ? '<br><span class="lbl">' + esc(g.empNo) + "</span>" : "") + "</td>"
           + "<td>" + photo201Cell(photo201Of(host, g.ctx.emp)) + "</td>"
@@ -689,6 +690,38 @@
       h += "</tbody></table></div></div>";
     });
     return h;
+  }
+
+  function decidedWho(row) {
+    if (!row) return "";
+    if (row.operator_name && row.login_email) return row.operator_name + " · " + row.login_email;
+    return row.operator_name || row.decided_by || "";
+  }
+
+  function paintBackup(host) {
+    var doc = host && host.document;
+    var el = doc && doc.getElementById("tc-backup");
+    if (!el) return;
+    var fetchFn = host.fetch || (typeof fetch === "function" ? fetch : null);
+    if (!fetchFn) {
+      el.textContent = "Selfie backup: unavailable";
+      return;
+    }
+    fetchFn("/.netlify/functions/time-clock", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ action: "backup-status" }),
+    }).then(function (res) { return res.json(); }).then(function (j) {
+      if (!j || j.degraded || j.configured === false) {
+        el.textContent = "Selfie backup: not running. Photos stay in the time-clock bucket.";
+        return;
+      }
+      var when = j.lastAt ? new Date(j.lastAt).toLocaleString("en-PH", { timeZone: "Asia/Manila" }) : "not yet";
+      el.textContent = "Selfie backup: last " + when + " · " + (j.backedUp || 0) + " backed up / " + (j.total || 0) + " selfies. Nothing is deleted.";
+    }).catch(function () {
+      el.textContent = "Selfie backup: could not check.";
+    });
   }
 
   /* ---- Accept / Reject ---- */
@@ -914,7 +947,7 @@
           if (typeof host.setCrumb === "function") host.setCrumb("Phone Time Clock", "Payroll");
           var view = host.document.getElementById("view");
           if (view) {
-            try { view.innerHTML = viewHtml(host, S); }
+            try { view.innerHTML = viewHtml(host, S); paintBackup(host); }
             catch (err) { view.innerHTML = '<div class="card"><div class="card-b">The time clock screen did not draw: ' + esc(err && err.message) + "</div></div>"; }
           }
           if (typeof host.wire === "function") { try { host.wire(); } catch (e) { /* this screen wires itself */ } }

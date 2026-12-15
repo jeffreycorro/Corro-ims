@@ -1,5 +1,10 @@
 <script>
 (function(){
+  /* The Claude preview has no Netlify login. On the HR site the real
+     sign-in has to run, so the shared desk can ask who is working. */
+  var host = "";
+  try { host = String(location.hostname || ""); } catch (e) {}
+  if (/(^|\.)netlify\.app$/i.test(host) || host === "localhost" || host === "127.0.0.1") return;
   var originalFetch = window.fetch;
   window.fetch = function(url, options) {
     if (url && url.includes('/netlify/functions/auth')) {
@@ -534,6 +539,7 @@ td.num .pay-break-btn{display:inline-flex;align-items:center;justify-content:fle
   <div class="main">
     <header class="topbar">
       <div class="crumb" id="crumb">Dashboard<small>Loading&hellip;</small></div>
+      <div id="hr-operator-slot"></div>
       <div class="search"><svg><use href="#i-search"/></svg><input id="q" type="search" placeholder="Find employee&hellip;" autocomplete="off"></div>
     </header>
     <div class="wrap" id="view"></div>
@@ -547,6 +553,7 @@ td.num .pay-break-btn{display:inline-flex;align-items:center;justify-content:fle
 <script src="/hr-ot-sync.js"></script>
 <script src="/hr-ot-filing.js"></script>
 <script src="/hr-bot-approve.js"></script>
+<script src="/hr-operator.js"></script>
 <script src="/hr-contract-files.js"></script>
 <script>
 "use strict";
@@ -2321,7 +2328,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-12-15d";
+const BUILD = "2026-12-15e";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -27117,7 +27124,14 @@ function nowStamp(){
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())
        + " " + p(d.getHours())+":"+p(d.getMinutes());
 }
-function whoEdits(){ return S.settings.editedBy || S.settings.hrStaff || "HR"; }
+function whoEdits(){
+  try{
+    if(window.__hrOperator && window.__hrOperator.name) return window.__hrOperator.name;
+    const s=hrActor();
+    if(s && s.email && String(s.email).toLowerCase()!=="hr@corroconstruction.com") return s.name || s.email;
+  }catch(e){}
+  return S.settings.editedBy || S.settings.hrStaff || "HR";
+}
 
 /* Daily Manpower time in / time out.
    Admin and HR sessions already edit every attendance field. That stays.
@@ -28135,15 +28149,15 @@ async function restoreDailyOtFromHistory(){
 /* The history panel under a day. */
 function dailyLogCard(rec){
   const log=(rec.log||[]);
-  let h='<div class="card" style="margin-top:14px"><div class="card-h"><h3>Change history</h3>'
-   + '<div class="sp"><span class="lbl">'+(log.length?log.length+" entr"+(log.length===1?"y":"ies"):"nothing recorded yet")+'</span>'
-   + '<button class="btn sm" id="dm-who">Edits logged as '+esc(whoEdits())+'</button></div></div>';
+  let h='<div class="card" id="dm-audit" data-date="'+esc((rec&&rec.date)||"")+'" style="margin-top:14px"><div class="card-h"><h3>Change history</h3>'
+   + '<div class="sp"><span class="lbl" id="dm-audit-count">'+(log.length?log.length+" on this day":"nothing recorded yet")+'</span></div></div>';
+  if(log.length) h+='<div class="card-b" style="padding-bottom:0">'+dailyOtHistoryPanel(rec)+'</div>';
+  h+='<div id="dm-audit-body">';
   if(!log.length){
     h+='<div class="card-b"><div class="empty">Nothing has been changed on this day since it was filed. '
-     + 'Every save from here on is recorded with the time and the name above.</div></div></div>';
+     + 'Every save from here on is recorded with the server time, the login, and who was working.</div></div></div></div>';
     return h;
   }
-  h+='<div class="card-b" style="padding-bottom:0">'+dailyOtHistoryPanel(rec)+'</div>';
   h+='<div class="tw" style="max-height:34vh;overflow:auto"><table><thead><tr>'
    + '<th style="width:130px">When</th><th style="width:150px">Who</th><th>What changed</th>'
    + '</tr></thead><tbody>';
@@ -28160,7 +28174,7 @@ function dailyLogCard(rec){
      + (L.why?'<div class="lbl" style="margin-top:2px">'+esc(L.why)+'</div>':"")
      + '</td></tr>';
   });
-  h+='</tbody></table></div></div>';
+  h+='</tbody></table></div></div></div>';
   return h;
 }
 
@@ -30144,12 +30158,10 @@ function wire(){
                : "Premium cleared for all "+els.length, "ok");
     render();
   };
-  const dmw=$("#dm-who",v); if(dmw) dmw.onclick=async()=>{
-    const r=await askText("Whose edits are these?", [{k:"n", label:"Name", value:whoEdits(),
-      hint:"Every change to a day is stamped with this name and the time. It stays until it is changed."}]);
-    if(!r || !r.n) return;
-    S.settings.editedBy=r.n; await putSettings(); render();
-  };
+  if(window.hrOperator && hrOperator.paintDailyLog){
+    const dmRec=typeof dailyGet==="function" ? dailyGet(S.ui.dailyDate||TODAY) : null;
+    hrOperator.paintDailyLog(dmRec ? Object.assign({ employees:S.employees }, dmRec) : { date:S.ui.dailyDate||TODAY, employees:S.employees });
+  }
   const dhc=$("#dm-holcal",v);  if(dhc) dhc.onclick=holidayEditor;
   const dhm=$("#dm-holmark",v); if(dhm) dhm.onclick=()=>holidayMark(S.ui.dailyDate||TODAY);
   const dha=$("#dm-hol30",v);   if(dha) dha.onclick=()=>holSet(1);

@@ -23,6 +23,8 @@ const { preserveDailyOt, preserveSignedReport } = require("../../public/hr-ot-sy
 const dmLock = require("../../public/hr-dm-lock");
 const dailyMerge = require("../../public/hr-daily-merge");
 const printLock = require("../../public/hr-print-lock");
+const hrOperator = require("../lib/hr-operator");
+const dailyLog = require("../lib/daily-edit-log");
 
 /* Who a reasoned phone-time edit is filed under (2026-12-09f). */
 function sessionName(session) {
@@ -363,6 +365,14 @@ exports.handler = async (event) => {
         const existing = await getDoc("series", "RFD");
         payload = hrDisburse.guardSeriesWrite(existing && existing.data, payload);
       }
+      const tracked = collection === "daily" || collection === "periods" || collection === "payruns";
+      let actor = null;
+      if (tracked) {
+        actor = hrOperator.actorFrom(event, session);
+        if (!actor.ok) return json(actor.status || 401, actor.body);
+      }
+      const whoSession = actor && actor.name ? Object.assign({}, session, { name: actor.name }) : session;
+      let dailyAudit = null;
       if (collection === "daily") {
         const existing = await getDoc(collection, id);
         const stored = existing && existing.data;
@@ -375,7 +385,7 @@ exports.handler = async (event) => {
               code: "print_lock_unsaved",
             });
           }
-          const who = printLock.actorIds(session, payload.by);
+          const who = printLock.actorIds(whoSession, payload.by);
           const locked = printLock.lockDay(stored, {
             by: who.by,
             at: formatManilaIso(),
@@ -407,12 +417,12 @@ exports.handler = async (event) => {
           payload = merged.doc;
           payload = preserveDailySignatures(stored, payload);
           payload = preserveDailyOt(stored, payload);
-          payload = dmLock.preserveDailyClock(stored, payload, { by: sessionName(session) });
+          payload = dmLock.preserveDailyClock(stored, payload, { by: sessionName(whoSession) });
           payload = printLock.preserve(stored, payload);
           payload = dailyMerge.finalizeDailyLog(stored, payload, merged.logEntry);
           payload = printLock.keepOtSyncLog(stored, payload);
           if (printLock.isLocked(stored)) {
-            const who = printLock.actorIds(session, merged.logEntry && merged.logEntry.by);
+            const who = printLock.actorIds(whoSession, merged.logEntry && merged.logEntry.by);
             payload = printLock.recordEdits(stored, payload, {
               by: who.by,
               at: formatManilaIso(),
@@ -428,7 +438,7 @@ exports.handler = async (event) => {
           payload = preserveDailyOt(stored, payload);
           /* 2026-12-09f: a time from the phone clock changes only with a reason. */
           payload = dmLock.preserveDailyPhoneEdits(stored, payload);
-          payload = dmLock.preserveDailyClock(stored, payload, { by: sessionName(session) });
+          payload = dmLock.preserveDailyClock(stored, payload, { by: sessionName(whoSession) });
           /* A locked day changes attendance only through a patch that carries
              a reason. Filing the scan and other whole-document saves keep
              the printed rows. */
@@ -436,6 +446,8 @@ exports.handler = async (event) => {
           payload = printLock.keepOtSyncLog(stored, payload);
           payload = printLock.preserve(stored, payload);
         }
+        dailyAudit = dailyLog.plan(stored, payload, actor);
+        payload = dailyLog.stampDoc(payload, stored, actor);
       }
       if (collection === "otreps") {
         const existing = await getDoc(collection, id);
@@ -459,9 +471,23 @@ exports.handler = async (event) => {
           }
         }
       }
+      if ((collection === "periods" || collection === "payruns") && actor && actor.ok && payload && typeof payload === "object" && !Array.isArray(payload)) {
+        payload.operator = {
+          email: actor.email || "",
+          empId: actor.shared ? actor.empId || "" : "",
+          name: actor.name || "",
+        };
+        if (actor.name) payload.editorName = actor.name;
+      }
       const row = await setDoc(collection, id, payload, {
         merge: Boolean(body.merge),
       });
+      if (dailyAudit && dailyAudit.rows && dailyAudit.rows.length) {
+        try { await dailyLog.insertRows(dailyAudit.rows); }
+        catch (err) {
+          console.log(JSON.stringify({ op: "daily_edit_log", error: String(err && err.message || err).slice(0, 200) }));
+        }
+      }
       const saved = { ...snapshotFromRow(id, row), collection, ...tz };
       if (collection === "daily" && saved.data) saved.data = presentDaily(saved.data, session);
       if (dailyConflicts.length) saved.conflicts = dailyConflicts;

@@ -971,12 +971,12 @@
     });
     values(S.rfds).forEach(function (r) {
       if (!r || r.status !== FOR_APPROVAL || r.pdfIncludesSignature) return;
-      var sum = [r.payKind === "semi" ? "Semi-monthly" : "Weekly", r.from || "", r.to || ""].filter(Boolean).join(" · ");
+      var sum = [r.payKind === "semi" ? "Semi-monthly" : r.payKind === "13th" ? "13th month pay" : "Weekly", r.from || "", r.to || ""].filter(Boolean).join(" · ");
       rows.push({
         kind: "rfd",
         id: r.id,
         no: r.no || "",
-        employee: "Payroll",
+        employee: r.payKind === "13th" ? "13th month pay" : "Payroll",
         detail: [sum, r.net != null && r.net !== "" ? String(r.net) : ""].filter(Boolean).join(" · "),
         evaluator: r.submittedBy || "HR",
         pdf: r.approvedPdfLink || "",

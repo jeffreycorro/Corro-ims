@@ -455,6 +455,7 @@ function decision(body, who, now) {
   let applied = body.applied && typeof body.applied === "object" && !Array.isArray(body.applied) ? body.applied : {};
   if (JSON.stringify(applied).length > 4000) applied = { note: "too long to keep" };
   const reopen = status === "New";
+  const decidedBy = reopen ? "" : str(who && (who.email || who.name || who.sub)).slice(0, 160);
   return {
     ids: ids,
     /* Accept/Reject only a punch still waiting; New only re-opens a rejected one. */
@@ -462,7 +463,10 @@ function decision(body, who, now) {
     patch: {
       status: status,
       decided_at: reopen ? null : (now || new Date()).toISOString(),
-      decided_by: reopen ? "" : str(who && (who.email || who.name || who.sub)).slice(0, 160),
+      decided_by: decidedBy,
+      login_email: reopen ? "" : str(who && (who.login_email || who.email || "")).slice(0, 160),
+      operator_emp_id: reopen ? "" : str(who && who.operator_emp_id).slice(0, 48),
+      operator_name: reopen ? "" : str(who && who.operator_name).slice(0, 160),
       decision_note: str(body.note).slice(0, 400),
       applied: reopen ? {} : applied,
     },

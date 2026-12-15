@@ -35,6 +35,7 @@
  */
 
 const { json, readSession } = require("../lib/session");
+const hrOperator = require("../lib/hr-operator");
 const supabase = require("../lib/supabase");
 const clock = require("../lib/time-clock");
 const sr = require("../lib/site-report");
@@ -76,7 +77,12 @@ const EMP_SELECT = [
    (09g), without files too before 20261209000001 (09d), and without ot too
    before 20261208000006 (08p). */
 async function withColumns(run) {
-  const sets = [sr.LIST_COLUMNS, sr.NO_EDITS_LIST_COLUMNS, sr.NO_FILES_LIST_COLUMNS, sr.BASE_LIST_COLUMNS];
+  const sets = [
+    sr.LIST_COLUMNS.concat(hrOperator.DECISION_COLUMNS),
+    sr.NO_EDITS_LIST_COLUMNS,
+    sr.NO_FILES_LIST_COLUMNS,
+    sr.BASE_LIST_COLUMNS,
+  ];
   for (let i = 0; ; i++) {
     try {
       return await run(sets[i]);
@@ -249,10 +255,19 @@ function defaultStore() {
       return Array.isArray(rows) ? rows : [];
     },
     async patchReports(ids, fromStatus, patch) {
-      const rows = await withColumns(function (cols) {
-        const query = "id=in.(" + ids.map(enc).join(",") + ")&status=eq." + enc(fromStatus) + "&select=" + cols.join(",");
-        return supabase.rest({ method: "PATCH", path: TABLE, query: query, prefer: "return=representation", body: patch });
-      });
+      const send = function (body) {
+        return withColumns(function (cols) {
+          const query = "id=in.(" + ids.map(enc).join(",") + ")&status=eq." + enc(fromStatus) + "&select=" + cols.join(",");
+          return supabase.rest({ method: "PATCH", path: TABLE, query: query, prefer: "return=representation", body: body });
+        });
+      };
+      let rows;
+      try {
+        rows = await send(patch);
+      } catch (err) {
+        if (!clock.missingColumn(err)) throw err;
+        rows = await send(hrOperator.stripDecisionColumns(patch));
+      }
       return Array.isArray(rows) ? rows : [];
     },
     /* 08p: site reports of the last few days: afternoon plans and (08q)
@@ -603,10 +618,13 @@ function makeHandler(deps) {
       const who = session(event);
       if (!who) return json(401, { code: "needs_reauth", error: "Sign in to the HR portal first." });
       if (action === "list") return await list(body);
-      if (action === "decide") return await decide(body, who);
+      const actor = hrOperator.actorFrom(event, who, now());
+      if (!actor.ok) return json(actor.status || 401, actor.body);
+      const signed = hrOperator.forDecision(who, actor);
+      if (action === "decide") return await decide(body, signed);
       if (action === "handled") return await handled(body);
-      if (action === "edit") return await edit(body, who);
-      if (action === "edit-ot") return await editOt(body, who);
+      if (action === "edit") return await edit(body, signed);
+      if (action === "edit-ot") return await editOt(body, signed);
       return json(400, { code: "bad_request", error: "Unknown action." });
     } catch (err) {
       const code = err && err.statusCode ? err.statusCode : err instanceof SyntaxError ? 400 : 500;

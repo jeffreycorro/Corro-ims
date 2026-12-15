@@ -1030,7 +1030,7 @@
       buttons = '<button class="btn sm" data-sr-reopen="' + esc(g.key) + '">Reopen ' + label + "</button>";
     } else {
       var last = (g.reports || []).filter(function (r) { return r.status === "Accepted"; }).pop();
-      buttons = '<span class="lbl">Accepted' + (last && last.decided_by ? " by " + esc(last.decided_by) : "") + "</span>";
+      buttons = '<span class="lbl">Accepted' + (last && (last.operator_name || last.decided_by) ? " by " + esc(last.operator_name && last.login_email ? last.operator_name + " · " + last.login_email : (last.operator_name || last.decided_by)) : "") + "</span>";
     }
     return '<div style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px">' + buttons + "</div>";
   }

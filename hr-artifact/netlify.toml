@@ -45,6 +45,10 @@
 [functions.ot-sync-daily]
   schedule = "0 14 * * *"
 
+# 23:00 Asia/Manila (15:00 UTC). Copies time-clock selfies into Netlify Blobs.
+[functions.selfie-backup]
+  schedule = "0 15 * * *"
+
 [functions.time-clock]
   timeout = 20
 

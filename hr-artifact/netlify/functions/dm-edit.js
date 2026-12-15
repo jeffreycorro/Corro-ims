@@ -16,6 +16,8 @@
 const { json, readSession } = require("../lib/session");
 const supabase = require("../lib/supabase");
 const dmEdit = require("../lib/dm-edit");
+const hrOperator = require("../lib/hr-operator");
+const dailyLog = require("../lib/daily-edit-log");
 const dmLock = require("../../public/hr-dm-lock");
 const printLock = require("../../public/hr-print-lock");
 const { preserveDailyOt } = require("../../public/hr-ot-sync");
@@ -41,6 +43,12 @@ function defaultStore() {
     async setDay(id, data) {
       await supabase.setDoc("daily", id, data);
     },
+    async recordEdits(rows) {
+      try { await dailyLog.insertRows(rows); }
+      catch (err) {
+        console.log(JSON.stringify({ op: "daily_edit_log", error: String(err && err.message || err).slice(0, 200) }));
+      }
+    },
   };
 }
 
@@ -58,7 +66,10 @@ function makeHandler(deps) {
   const session = deps.session || readSession;
 
   async function issue(body, who, event) {
-    const made = dmEdit.makeLink(body, who, now());
+    const actor = hrOperator.actorFrom(event, who, now());
+    if (!actor.ok) return json(actor.status || 401, actor.body);
+    const signed = hrOperator.forDecision(who, actor);
+    const made = dmEdit.makeLink(body, signed, now());
     if (made.error) return json(400, made.error);
     await store.setLink(made.id, made.doc);
     return json(200, {
@@ -125,6 +136,17 @@ function makeHandler(deps) {
       });
     }
     await store.setDay(dayId, payload);
+    if (typeof store.recordEdits === "function" && out.changes && out.changes.length) {
+      const rows = dailyLog.rowsFor({
+        workDate: link.date,
+        email: link.loginEmail || link.byEmail || "",
+        empId: link.operatorEmpId || "",
+        name: link.operatorName || link.by || "",
+        reason: String(body.why || ""),
+        source: "manual",
+      }, out.changes);
+      await store.recordEdits(rows);
+    }
     return json(200, { ok: true, person: out.person, changes: out.changes, editedOn: payload.editedOn });
   }
 
