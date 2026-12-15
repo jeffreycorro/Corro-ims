@@ -2185,6 +2185,21 @@
       + "</tr></table>" + paid + "</div>";
   }
 
+  function holidayPayHtml(lines) {
+    var rows = (lines || []).filter(function (L) {
+      return L && ((Number(L.holPay) || 0) !== 0 || L.holPayEdited);
+    });
+    if (!rows.length) return "";
+    var h = '<div class="notes" data-holiday-pay="1"><b>Holiday pay</b><ul>';
+    rows.forEach(function (L) {
+      h += "<li>" + esc(String(L.name || "").trim() || "—") + " — " + esc(moneyText(L.holPay));
+      if (L.holPayMark) h += " — " + esc(L.holPayMark);
+      h += "</li>";
+    });
+    h += "</ul></div>";
+    return h;
+  }
+
   function printHTML(run) {
     run = run || {};
     var approved = payRunApproved(run);
@@ -2213,6 +2228,7 @@
     h += grandRow(lines);
     h += "</tbody></table>";
     h += notesHtml(run, lines, status, when);
+    h += holidayPayHtml(lines);
     h += signOffHtml(run, approved, when);
     h += "</div>";
     h += reportFooter(run, approved, status);
@@ -2287,6 +2303,12 @@
     var incentive = Number(L.incentive) || 0;
     var otherEarn = otherEarnings(L) - incentive;
     if (otherEarn < 0) otherEarn = 0;
+    var holShown = Number(L.holPay) || 0;
+    var showHol = !!L.holPayEdited || holShown !== 0;
+    if (showHol) {
+      otherEarn -= holShown;
+      if (otherEarn < 0) otherEarn = 0;
+    }
     var others = (Number(L.uniform) || 0) + (Number(L.sssLoan) || 0) + (Number(L.hdmfLoan) || 0);
     var ded = (L.ded != null && L.ded !== "") ? (Number(L.ded) || 0) : shownDeductions(L);
     function earn(label, days, total) {
@@ -2334,6 +2356,10 @@
       + '<tr><td class="ps4-lab">TOTAL</td><td></td><td class="ps4-r">' + esc(moneyText(L.gross)) + "</td>"
       + '<td class="ps4-lab">TOTAL</td><td class="ps4-r">' + esc(moneyText(ded)) + "</td></tr>"
       + "</table>"
+      + (showHol
+        ? '<table data-holiday-pay="1"><tr><td class="ps4-lab">HOLIDAY PAY</td><td class="ps4-r" colspan="2">'
+          + esc(moneyText(holShown)) + "</td><td colspan=\"2\">" + esc(L.holPayMark || "") + "</td></tr></table>"
+        : "")
       + '<table class="ps4-net"><tr><td style="width:54%">NET TOTAL</td><td>' + esc(moneyText(L.net)) + "</td></tr></table>"
       + "</div>";
   }
@@ -2470,10 +2496,11 @@
     if (Number(line.hol100)) holBits.push(line.hol100 + " × 100%");
     push(earnRows, {
       key: "hol",
-      label: "Holiday / rest-day premium",
+      label: line.holPayEdited ? "Holiday pay" : "Holiday / rest-day premium",
       amount: line.holPay,
-      source: "Daily Manpower",
-      detail: holBits.join(" + ") || "no premium day"
+      source: line.holPayEdited ? "typed on this run" : "Daily Manpower",
+      override: !!line.holPayEdited,
+      detail: (line.holPayMark ? line.holPayMark + (holBits.length ? " · " : "") : "") + (holBits.join(" + ") || (line.holPayEdited ? "" : "no premium day"))
     });
     var allowanceTyped = saved.allowance != null && saved.allowance !== "";
     push(earnRows, {
