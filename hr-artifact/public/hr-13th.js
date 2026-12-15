@@ -143,13 +143,24 @@
     });
     return out;
   }
+  /* Admin or Labor, by the payroll's own rule (hr-project-pay.js payCostType): laborers and trades on site are Labor;
+     the office staff and any day on the office are Admin. Left out when that rule is not loaded. */
+  function costOf(r, emp, site) {
+    if (r.section === "Office" || site === "CORCONDEV Office") return "admin";
+    try { if (typeof payCostType === "function") return payCostType({ position: emp.position }); } catch (e) { /* not in the portal */ }
+    return "";
+  }
   /* Each person's project on the request: their 201 project, the office for office staff */
   function splitOf(S, doc) {
     var split = {};
     rowsOf(doc).forEach(function (r) {
       var emp = (S.employees && S.employees[r.empId]) || {};
       var site = str(emp.project).trim() || (r.section === "Office" ? "CORCONDEV Office" : "Unassigned");
-      split[r.empId] = [{ site: site, days: 0, net: Number(r.amount) || 0 }];
+      var amount = Number(r.amount) || 0;
+      var part = { site: site, days: 0, net: amount, gross: amount };
+      var cost = costOf(r, emp, site);
+      if (cost) part.cost = cost;
+      split[r.empId] = [part];
     });
     return split;
   }
