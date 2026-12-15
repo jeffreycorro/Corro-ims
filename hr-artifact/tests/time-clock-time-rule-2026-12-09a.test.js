@@ -160,7 +160,8 @@ describe("2026-12-09a the screen", () => {
     let out = tc.viewHtml(t.host, t.S);
     assert.match(out, /data-tc-time="2026-12-08\|e1277" data-tc-field="in" value="11:48 AM"/);
     assert.match(out, /data-tc-time="2026-12-08\|e1277" data-tc-field="out" value=""/);
-    assert.match(out, /Late 228 min on payroll \(₱228\)/);
+    /* 15h: no peso figure; since 15d payroll prices late at the hourly rate */
+    assert.match(out, /Late 228 min on payroll<\/span>/);
     t.type("in", "8:00 AM");
     out = tc.viewHtml(t.host, t.S);
     assert.match(out, /value="8:00 AM"/);
@@ -201,7 +202,7 @@ describe("2026-12-09a the screen", () => {
   });
 
   it("the build is 2026-12-09a", () => {
-    assert.match(html, /const BUILD = "2026-12-15g";/);
+    assert.match(html, /const BUILD = "2026-12-15h";/);
   });
 });
 

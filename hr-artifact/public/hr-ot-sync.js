@@ -831,6 +831,69 @@
     };
   }
 
+  /* 2026-12-15h: put a person the report left out on a Morning OT Report
+     (Jeffrey: "for reports for now that are not matching , let Catherine Largo
+     add in the report"). One row per person. Signatures are not rewritten.
+     Who added them, when and why stay on the row and in the amendments.
+     spec: {empId, empNo, name, timeFrom, timeTo, hours, description, reason,
+     by, at, onPlan, phone: {in, out}} */
+  function applyReportAdd(report, spec) {
+    spec = spec || {};
+    if (!report || typeof report !== "object") return { error: "That Morning OT Report is not on file." };
+    var date = dayOf(report.otDate);
+    if (!isoOk(date)) return { error: "This report has no OT date." };
+    if (flagOn(report.noOt)) return { error: "This report says No OT for everyone. Open it and change that first." };
+    var empId = String(spec.empId || "").trim();
+    if (!empId || !String(spec.name || "").trim()) return { error: "Pick the person from the employee list." };
+    var reason = String(spec.reason || "").trim();
+    if (!reason) return { error: "A reason is required." };
+    if (reason.length > 500) return { error: "Reason must be 500 characters or fewer." };
+    var description = String(spec.description || "").trim();
+    if (!description) return { error: "Write what work they did." };
+    if (description.length > 500) return { error: "The work must be 500 characters or fewer." };
+    var from = timeField(spec.timeFrom);
+    var to = timeField(spec.timeTo);
+    if (from.error) return { error: "OT start: " + from.error };
+    if (to.error) return { error: "OT end: " + to.error };
+    if (!from.value || !to.value) return { error: "Fill the OT start and the OT end." };
+    var span = clockHours(from.value, to.value);
+    if (!(span > 0)) return { error: "The OT end must be after the OT start." };
+    var hours = spec.hours == null || String(spec.hours).trim() === "" ? span : numOrNull(spec.hours);
+    if (hours == null || !(hours > 0)) return { error: "Hours must be a number more than 0." };
+    if (round2(hours) > span) return { error: "Hours cannot be more than the start and end give (" + span + ")." };
+    if (hours > 16) return { error: "That is more than 16 hours. Check the start and end." };
+
+    var next = clone(report);
+    var found = actualRows(next);
+    if (found.mode !== "array") return { error: "This is an old one-person report. File a new report for this person." };
+    if (matchIndexes(found.list, empId).length) return { error: "That person is already on this report. Change their time there." };
+    var row = {
+      empId: empId,
+      empNo: String(spec.empNo || ""),
+      name: String(spec.name).trim(),
+      description: description,
+      hours: round2(hours),
+      timeFrom: from.value,
+      timeTo: to.value,
+      noOt: false,
+      noOtReason: "",
+      noOtNote: "",
+      notInPlan: !spec.onPlan,
+      notInPlanReason: spec.onPlan ? "" : reason,
+      proof: [],
+      added: { by: String(spec.by || ""), at: String(spec.at || ""), reason: reason, phone: spec.phone || null },
+    };
+    next.rows = found.list.concat([row]);
+    var log = Array.isArray(next.amendments) ? next.amendments.slice() : [];
+    log.push({
+      at: row.added.at,
+      by: row.added.by,
+      what: "Added " + row.name + ": " + row.timeFrom + " to " + row.timeTo + ", " + row.hours + " h. Reason: " + reason,
+    });
+    next.amendments = log;
+    return { changed: true, next: next, date: date, empId: empId, row: row };
+  }
+
   function copyOwned(src, dest, keys) {
     keys.forEach(function (k) {
       if (Object.prototype.hasOwnProperty.call(src, k)) dest[k] = clone(src[k]);
@@ -977,6 +1040,7 @@
     reportEmpIds: reportEmpIds,
     signedCopyReceived: signedCopyReceived,
     preserveDailyOt: preserveDailyOt,
+    applyReportAdd: applyReportAdd,
     preserveSignedReport: preserveSignedReport,
     reportCounts: reportCounts,
     round2: round2,

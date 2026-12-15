@@ -49,9 +49,9 @@ function pesos(daily, minutes) {
 }
 
 describe("2026-12-15e payroll late and undertime from attendance", function () {
-  it("is build 2026-12-15g", function () {
+  it("is build 2026-12-15h", function () {
     const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
-    assert.match(html, /const BUILD = "2026-12-15g"/);
+    assert.match(html, /const BUILD = "2026-12-15h"/);
   });
 
   it("fills late and undertime from the schedule at the hourly rate, and keeps a typed amount", function () {

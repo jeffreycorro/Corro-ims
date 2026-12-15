@@ -1,6 +1,7 @@
 "use strict";
 
 const sync = require("../../public/hr-ot-sync");
+const siteReport = require("./site-report");
 const { formatManilaIso } = require("./manila");
 const { getDoc, listCollection, rest, setDoc } = require("./supabase");
 
@@ -292,6 +293,101 @@ async function runReportEdit(opts) {
   };
 }
 
+/* 2026-12-15h: put a person the report left out on a Morning OT Report, then
+   bring Daily Manpower in step for the people on that report. Refused when
+   the date is in a submitted or approved payroll, when the person is already
+   on an OT report that night (two reports would pay twice), and when the
+   person is not in the 201. The report as it was goes to otbak first. */
+async function runReportAdd(opts) {
+  opts = opts || {};
+  const io = opts.io;
+  const at = opts.at || formatManilaIso();
+  const by = opts.by || "";
+  const reportId = String(opts.reportId || "").trim();
+  if (!reportId) return { error: "reportId is required.", status: 400 };
+  const empId = String(opts.empId || "").trim();
+  if (!empId) return { error: "Pick the person from the employee list.", status: 400 };
+  const loaded = await io.getDoc("otreps", reportId);
+  const first = loaded && loaded.data;
+  if (!first) return { error: "That Morning OT Report is not on file.", status: 404 };
+  const emp = await io.getDoc("employees", empId);
+  const person = emp && emp.data;
+  if (!person || person.deleted === true || String(person.deleted) === "true") {
+    return { error: "That person is not on the employee list.", status: 400 };
+  }
+  const date = sync.dayOf(first.otDate);
+  let runs;
+  try {
+    runs = await io.listCollection("payruns");
+  } catch (err) {
+    return { error: "The payroll runs could not be checked. Try again.", status: 503 };
+  }
+  /* only this person's own payroll: a closed admin run must not stop a
+     weekly worker whose week is still open */
+  const mine = payKindOf(person);
+  const closed = siteReport.lateOtPayrunBlock(date, (runs || []).map(function (r) {
+    return r && r.data ? Object.assign({ id: r.id }, r.data) : r;
+  }).filter(function (r) { return r && (!r.kind || r.kind === mine); }));
+  if (closed) return { error: closed.error.error, code: closed.error.code, status: 409 };
+  const sameNight = (await reportsForDates([date], io))[date] || [];
+  const other = sameNight.filter(function (rep) {
+    return rep.id !== reportId && sync.reportEmpIds(rep).indexOf(empId) >= 0;
+  })[0];
+  if (other) {
+    return { error: String(person.name || "That person") + " is already on the OT report of " + String(other.site || "another site") + " for " + date + ". Change the time there.", status: 409 };
+  }
+  let onPlan = false;
+  if (first.planId && !first.noPlan) {
+    const plan = await io.getDoc("otplans", String(first.planId));
+    onPlan = !!(plan && plan.data && sync.reportEmpIds(plan.data).indexOf(empId) >= 0);
+  }
+  const spec = {
+    empId: empId, empNo: person.empNo, name: person.name,
+    timeFrom: opts.timeFrom, timeTo: opts.timeTo, hours: opts.hours,
+    description: opts.description, reason: opts.reason,
+    phone: phoneOf(opts.phone), onPlan: onPlan, by: by, at: at,
+  };
+  const plan = sync.applyReportAdd(first, spec);
+  if (plan.error) return { error: plan.error, status: 400 };
+  const backup = await writeBackup(io, reportId, first, { date: date, op: "report-add", by: by, at: at, sourceCollection: "otreps" });
+  const latest = await io.getDoc("otreps", reportId);
+  const again = sync.applyReportAdd((latest && latest.data) || first, spec);
+  if (again.error) return { error: again.error, status: 400 };
+  await io.setDoc("otreps", reportId, again.next);
+  let syncError = "", manpower = [], missing = [];
+  try {
+    const done = await runDates({
+      dates: [date], dryRun: false, by: by, at: at, io: io,
+      scope: { empIds: [empId], sourceReport: reportId, at: at, by: by },
+    });
+    missing = done.missing || [];
+    const day = await io.getDoc("daily", sync.dailyDocId(date));
+    manpower = sync.dailyOtPatches(day && day.data).filter(function (p) { return p && p.empId === empId; });
+  } catch (err) {
+    syncError = (err && err.message) || "Daily Manpower was not updated.";
+  }
+  const settings = await loadSettings(io);
+  return {
+    changed: true, reportId: reportId, empId: empId, date: date, row: again.row, report: again.next,
+    counts: sync.reportCounts(again.next, settings),
+    backup: Object.assign({ date: date, sourceId: reportId }, backup),
+    manpower: manpower, missing: missing, syncError: syncError,
+  };
+}
+
+/* the same reading as hr-payroll-sheet.js payKindOf */
+function payKindOf(emp) {
+  const p = String((emp && emp.payType) || "").toLowerCase();
+  if (p === "weekly" || p === "week") return "weekly";
+  if (p === "semi" || p === "semi-monthly" || p === "semimonthly") return "semi";
+  return String((emp && emp.rateType) || "").toLowerCase() === "monthly" ? "semi" : "weekly";
+}
+
+function phoneOf(v) {
+  if (!v || typeof v !== "object") return null;
+  return { in: String(v.in || "").slice(0, 20), out: String(v.out || "").slice(0, 20) };
+}
+
 async function listRange(opts) {
   opts = opts || {};
   const dates = opts.dates || [];
@@ -338,5 +434,6 @@ module.exports = {
   runClear: runClear,
   runDates: runDates,
   runOverride: runOverride,
+  runReportAdd: runReportAdd,
   runReportEdit: runReportEdit,
 };

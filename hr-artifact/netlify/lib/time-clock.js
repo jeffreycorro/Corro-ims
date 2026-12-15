@@ -28,12 +28,23 @@
  *   corrected by the server's clock from the last time the page had signal
  *   (takenAt). work_date follows the time that counts. punched_at stays the
  *   arrival. clock_check says whether that picture time can be trusted.
+ *
+ * 2026-12-15h (Jeffrey, 15 Dec 2026: "lets add a Time in Time out for
+ * overtime ... so that we can also audit to match the reports"):
+ * - Two more kinds, ot_in and ot_out. They are evidence for the overtime
+ *   reports only: they never fill Daily Manpower and never pay. OT is still
+ *   paid from the signed Morning OT Report.
+ * - Overtime can end after midnight. An OT out belongs to the work date of
+ *   the OT in it closes (otWorkDate), so the night stays one night.
  */
 
 const crypto = require("crypto");
 const sitePay = require("../../public/hr-project-pay"); /* 08o: Jeffrey's project alias list */
 
-const KINDS = Object.freeze(["in", "out"]);
+const KINDS = Object.freeze(["in", "out", "ot_in", "ot_out"]);
+const OT_OPEN_MS = 18 * 3600 * 1000; /* an OT in older than this is not the one being closed */
+const OT_OUT_NIGHT_HOUR = 6;         /* OT out with no OT in, before 6 AM: the night before */
+const OT_IN_NIGHT_HOUR = 3;          /* OT in before 3 AM: the night before */
 const STATUSES = Object.freeze(["New", "Accepted", "Rejected"]);
 const DEFAULT_RADIUS_M = 300;
 const MIN_PHOTO = 3000;
@@ -303,12 +314,37 @@ function clientIp(headers) {
   return str(pick).split(",")[0].trim();
 }
 
+function isOtKind(kind) {
+  return kind === "ot_in" || kind === "ot_out";
+}
+
+function dayBefore(day) {
+  return new Date(Date.parse(day + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
+}
+
+/* The work date of an overtime punch. lastIns: that person's latest OT ins
+   that HR has not rejected ({work_date, counted_at, punched_at}). */
+function otWorkDate(kind, at, lastIns) {
+  const day = manilaDate(at);
+  const hour = manilaParts(at).h;
+  if (kind === "ot_in") return hour < OT_IN_NIGHT_HOUR ? dayBefore(day) : day;
+  let open = null;
+  (lastIns || []).forEach(function (r) {
+    const t = Date.parse(str(r && (r.counted_at || r.punched_at)));
+    const d = day10(r && r.work_date);
+    if (!isFinite(t) || !d || t > at.getTime() || at.getTime() - t > OT_OPEN_MS) return;
+    if (!open || t > open.t) open = { t: t, day: d };
+  });
+  if (open) return open.day;
+  return hour < OT_OUT_NIGHT_HOUR ? dayBefore(day) : day;
+}
+
 /* Check what the phone sent and build the row. The photo is uploaded by
    the caller to photo_path; the row is written after the upload. */
-function punchRow(input, emp, meta, now, sites) {
+function punchRow(input, emp, meta, now, sites, otIns) {
   const body = input || {};
   const kind = str(body.kind).toLowerCase();
-  if (KINDS.indexOf(kind) < 0) return { status: 400, error: { code: "bad_kind", error: "Tap Time in or Time out." } };
+  if (KINDS.indexOf(kind) < 0) return { status: 400, error: { code: "bad_kind", error: "Tap Time in, Time out, OT in or OT out." } };
   const id = punchId(body.clientId);
   if (!id) return { status: 400, error: { code: "bad_request", error: "Open the time clock page again and retry." } };
   if (!emp) return { status: 404, error: { code: "not_found", error: "Your name is not on the list. Ask HR." } };
@@ -329,7 +365,7 @@ function punchRow(input, emp, meta, now, sites) {
 
   const at = now || new Date();
   const counted = countedTime(at, body);
-  const day = manilaDate(counted.at);
+  const day = isOtKind(kind) ? otWorkDate(kind, counted.at, otIns) : manilaDate(counted.at);
   const row = {
     id: id,
     emp_id: str(emp.id),
@@ -408,6 +444,11 @@ function missingColumn(err) {
   const d = (err && err.details) || {};
   const text = str(d.message || (err && err.message));
   return d.code === "PGRST204" || d.code === "42703" || /column/i.test(text) && /(could not find|does not exist)/i.test(text);
+}
+/* The table still has the old kind check (20261215000003 not run yet). */
+function kindNotReady(err) {
+  const d = (err && err.details) || {};
+  return d.code === "23514" || /hr_time_punches_kind/.test(str(d.message || (err && err.message)));
 }
 function withoutOfflineColumns(row) {
   const out = Object.assign({}, row);
@@ -491,6 +532,9 @@ module.exports = {
   OFFLINE_COLUMNS,
   clockCheck,
   countedTime,
+  isOtKind,
+  kindNotReady,
+  otWorkDate,
   missingColumn,
   withoutOfflineColumns,
   MAX_PHOTO,
