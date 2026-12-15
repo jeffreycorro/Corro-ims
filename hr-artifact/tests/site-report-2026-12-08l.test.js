@@ -290,7 +290,7 @@ describe("2026-12-08l HR collates", () => {
   });
 
   it("Accept: the default Present becomes Absent, a pending one Present; what HR set is kept unless HR picks the report", () => {
-    const g = sr.groupReports([am])[0];
+    const g = sr.groupReports([Object.assign({}, am, { part: "pm" })])[0];
     const dm = {
       e1253: { onDay: true, s: "Has not yet arrived", site: "Tawason Yard 2" },
       e1255: { onDay: true, s: "Present", site: "Tawason Yard 2" },
@@ -351,7 +351,7 @@ describe("2026-12-08l HR collates", () => {
     assert.match(out, /corcondev-hr\.netlify\.app\/report/);
     assert.match(out, /<h3>Tawason Yard 2<\/h3>/);
     assert.match(out, /https:\/\/signed\.example\/a-1/);
-    assert.match(out, /Has not yet arrived → Present/);
+    assert.match(out, /Afternoon · Tue 8 Dec/);
     assert.match(out, /Use the report: site Tawason Yard 2/);
     assert.match(out, /data-sr-accept="2026-12-08\|tawason yard 2"/);
     assert.match(out, /here in the morning, not in the afternoon/);
@@ -385,15 +385,17 @@ describe("2026-12-08l HR collates", () => {
       await new Promise((r) => setTimeout(r, 5));
       assert.equal(saved.length, 1, "one save for the site");
       const rows = saved[0].rec.rows;
-      assert.equal(rows.e1253.s, "Present");
+      assert.equal(rows.e1253.s, "Absent", "not ticked on the afternoon report");
       assert.equal(rows.e1255.s, "Present", "here in the afternoon");
       assert.equal(rows.e1256.s, "Present");
       assert.equal(rows.e1256.site, "UP She Shelter", "the other site is kept until HR picks the report");
       assert.match(saved[0].why, /site report — HR accepted Tawason Yard 2/);
       assert.equal(calls[0].action, "decide");
-      assert.deepEqual(calls[0].ids.sort(), [am.id, pm.id].sort());
+      assert.deepEqual(calls[0].ids, [pm.id], "the morning is accepted person by person, not with the afternoon");
       assert.equal(calls[0].status, "Accepted");
-      assert.equal(S.ui.sr.rows.every((r) => r.status === "Accepted"), true);
+      const byId = Object.fromEntries(S.ui.sr.rows.map((r) => [r.id, r.status]));
+      assert.equal(byId[pm.id], "Accepted");
+      assert.equal(byId[am.id], "New");
     } finally {
       global.fetch = was;
     }
@@ -414,8 +416,12 @@ describe("2026-12-08l HR collates", () => {
     assert.match(out, /DAILY SITE REPORT/);
     assert.match(out, /Tuesday, December 8, 2026 · 1 site/);
     assert.doesNotMatch(out, /UP She Shelter/);
-    assert.match(out, /Dela Cruz, Juan \(morning only\)/);
-    assert.match(out, /Santos, Pedro \(afternoon only\)/);
+    assert.match(out, /Afternoon · Tue 8 Dec/);
+    assert.match(out, /Morning · Tue 8 Dec/);
+    assert.match(out, /Dela Cruz, Juan/);
+    assert.match(out, /Santos, Pedro/);
+    assert.doesNotMatch(out, /Not here/);
+    assert.doesNotMatch(out, /morning only/);
     assert.match(out, /Formworks/);
     assert.match(out, /Poured C4/);
     assert.equal((out.match(/<img src="https:\/\/signed\.example/g) || []).length, 2);
@@ -523,6 +529,6 @@ describe("2026-12-08l wiring", () => {
   });
 
   it("is build 2026-12-09h", () => {
-    assert.match(html, /const BUILD = "2026-12-14d"/);
+    assert.match(html, /const BUILD = "2026-12-15a"/);
   });
 });

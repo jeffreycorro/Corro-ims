@@ -8,17 +8,35 @@
  * Office included) files from corcondev-hr.netlify.app/report: who is at the
  * site, the work done and photos (netlify/functions/site-report.js).
  *
- * This screen shows each site's morning and afternoon report for a day, side
- * by side, with the photos, and what Accept would change on Daily Manpower:
- *   - ticked here: "Has not yet arrived" (or nothing) becomes Present;
- *   - not ticked: Present or "Has not yet arrived" becomes Absent (Present
- *     is the day's default, so the report is the evidence);
- *   - anything HR set more precisely (late, undertime, half day, leave,
- *     holiday) is kept, and where the report disagrees HR sees both and
- *     picks; a person the report puts on another site is shown the same way.
- * Accept writes through dailySave (index.html), so it lands in the day's
- * edit log like any HR edit, and refuses a day Daily Manpower has not
- * started. Nothing reaches Daily Manpower until HR accepts.
+ * This screen pairs an Afternoon report (left) with the Morning report that
+ * follows it (right): the morning matched by prevPmOf, the site's latest
+ * non-rejected afternoon report in the 3 days before that morning (Monday
+ * with Saturday's, when Sunday has none). Dates are labeled on both sides.
+ * A morning with no afternoon report from the day before stands on its own.
+ *
+ * Each side lists only the people ticked present on that report (a present
+ * head count, no absent names, and not the Daily Manpower roster). The
+ * morning's overtime lines and the afternoon-vs-morning difference note may
+ * still name the people they are about.
+ *
+ * What Accept writes:
+ *   - Afternoon: attendance on Daily Manpower, as before. Ticked here:
+ *     "Has not yet arrived" (or nothing) becomes Present, and an Absent this
+ *     portal wrote earlier is undone. Not ticked: Present or "Has not yet
+ *     arrived" becomes Absent. Anything HR set more precisely (late,
+ *     undertime, half day, leave, holiday) is kept; where the report
+ *     disagrees HR sees both and picks. A person the report puts on another
+ *     site is shown the same way. Accept writes through dailySave, so it
+ *     lands in the day's edit log, and refuses a day Daily Manpower has not
+ *     started.
+ *   - Morning: attendance is not touched. Present stays Present, and nobody
+ *     is marked Absent or moved to a site. Accept adds only that person's
+ *     overtime from the morning report (the Morning OT Report), one person
+ *     at a time or all of them. It is refused until the matching afternoon
+ *     report exists and is not rejected. Accepting a person twice does not
+ *     add the hours twice. The morning report is Accepted once every person
+ *     on it has been handled.
+ * Nothing reaches Daily Manpower until HR accepts.
  *
  * HR also prints the day's site report (every site's reports, names and
  * photos) and the A4 QR poster for /report.
@@ -139,7 +157,9 @@
     }).sort(function (a, b) { return a.name.localeCompare(b.name); });
   }
 
-  /* What Accept writes on Daily Manpower. dmOf(empId) → {onDay, s, site}. */
+  /* What the afternoon Accept writes on Daily Manpower. dmOf(empId) → {onDay, s, site}.
+     2026-12-15a: the morning Accept writes no attendance. Only the afternoon
+     report's people are considered, and only those ticked present are shown. */
   /* 2026-12-14c: "ADMINS" and "Admins 2" on Daily Manpower are the CORCONDEV
      Office the report names (Jeffrey's alias list, hr-project-pay
      paySiteForPin), so they are not a disagreement HR has to settle. */
@@ -155,7 +175,24 @@
     if (host && typeof host.paySiteForPin === "function") return host.paySiteForPin;
     return typeof paySiteForPin === "function" ? paySiteForPin : null; // eslint-disable-line no-undef
   }
+  /* People ticked present on one report. Absent and unticked names are not listed. */
+  function presentOf(r) {
+    return ((r && r.people) || []).filter(function (p) { return p && p.empId && p.present === true; });
+  }
+  /* Attendance comes from the afternoon report only. */
+  function afternoonPeople(g) {
+    var by = {};
+    var order = [];
+    ((g && g.pm && g.pm.people) || []).forEach(function (x) {
+      if (!x || !x.empId || by[x.empId]) return;
+      by[x.empId] = { empId: x.empId, name: str(x.name), am: null, pm: x.present === true, here: x.present === true };
+      order.push(x.empId);
+    });
+    return order.map(function (id) { return by[id]; }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+  }
+  function emptyPlan() { return { set: {}, conflicts: [], notOnDay: [], changes: [], kept: [] }; }
   function planAccept(g, dmOf, choice, pin) {
+    if (!g || !g.pm) return emptyPlan();
     var ch = choice || {};
     var out = { set: {}, conflicts: [], notOnDay: [], changes: [], kept: [] };
     /* 09g: what an earlier Accept of this site and day wrote. The morning
@@ -169,9 +206,9 @@
       if (!set) return;
       Object.keys(set).forEach(function (id) { if (set[id] && set[id].s) ours[id] = str(set[id].s); });
     });
-    peopleOf(g).forEach(function (p) {
+    afternoonPeople(g).forEach(function (p) {
       var dm = (dmOf && dmOf(p.empId)) || { onDay: false };
-      if (!dm.onDay) { out.notOnDay.push(p.name); return; }
+      if (!dm.onDay) { if (p.here) out.notOnDay.push(p.name); return; }
       var have = str(dm.s).trim();
       var set = {};
       var push = function (f, from, to) {
@@ -238,6 +275,190 @@
     var gone = Object.keys(then).filter(function (id) { return !now[id]; }).map(function (id) { return str(then[id].name); }).sort();
     var fresh = Object.keys(now).filter(function (id) { return !then[id]; }).map(function (id) { return str(now[id].name); }).sort();
     return { gone: gone, fresh: fresh };
+  }
+
+  /* 2026-12-15a: one card is an afternoon (left) and the morning that follows
+     it (right). The morning's prevPm is that afternoon. A morning with none
+     stands alone. An afternoon no morning has claimed yet stands alone, so
+     it can be accepted first. Oldest afternoon date first. */
+  function pairReports(groups) {
+    var ams = [];
+    var pms = [];
+    (groups || []).forEach(function (g) {
+      if (g && g.am) ams.push(g);
+      if (g && g.pm) pms.push(g);
+    });
+    ams.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.site.localeCompare(b.site); });
+    var taken = {};
+    var claimed = {};
+    var cards = [];
+    ams.forEach(function (mg) {
+      var prev = mg.prevPm;
+      var pmGroup = null;
+      if (prev && prev.id) {
+        for (var i = 0; i < pms.length; i++) if (pms[i].pm && pms[i].pm.id === prev.id) { pmGroup = pms[i]; break; }
+      }
+      var pmAccept = false;
+      if (pmGroup) {
+        taken[pmGroup.key] = true;
+        if (!claimed[pmGroup.key]) { claimed[pmGroup.key] = true; pmAccept = true; }
+      }
+      var pmReport = pmGroup ? pmGroup.pm : (prev && prev.id ? prev : null);
+      cards.push({
+        site: mg.site,
+        amGroup: mg,
+        pmGroup: pmGroup,
+        pmReport: pmReport,
+        pmAccept: pmAccept,
+        noAfternoon: prev === null,
+        date: (pmReport && str(pmReport.work_date || pmReport.date).slice(0, 10)) || mg.date,
+      });
+    });
+    pms.forEach(function (pg) {
+      if (taken[pg.key]) return;
+      cards.push({
+        site: pg.site,
+        amGroup: null,
+        pmGroup: pg,
+        pmReport: pg.pm,
+        pmAccept: true,
+        noAfternoon: false,
+        date: pg.date,
+      });
+    });
+    cards.sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+      var as = siteKey(a.site), bs = siteKey(b.site);
+      if (as !== bs) return as < bs ? -1 : 1;
+      var ao = a.amGroup ? 1 : 0, bo = b.amGroup ? 1 : 0;
+      if (ao !== bo) return ao - bo;
+      var ad = a.amGroup ? a.amGroup.date : a.date;
+      var bd = b.amGroup ? b.amGroup.date : b.date;
+      return ad < bd ? -1 : ad > bd ? 1 : 0;
+    });
+    return cards;
+  }
+
+  var MORNING_NEEDS_PM = "No afternoon report from the day before. File that afternoon report first. This morning report cannot be accepted until it is filed.";
+  function morningBlock(g) {
+    if (!g || !g.am) return "There is no morning report to accept.";
+    if (g.prevPm === undefined) return "Refresh Site Reports before accepting this morning. The afternoon report from the day before has to be checked.";
+    if (!g.prevPm || g.prevPm.status === "Rejected") return MORNING_NEEDS_PM;
+    return "";
+  }
+  function otRowFor(am, empId) {
+    var rows = (am && am.ot && am.ot.rows) || [];
+    for (var i = 0; i < rows.length; i++) if (rows[i] && rows[i].empId === empId) return rows[i];
+    return null;
+  }
+  /* One line per person HR accepts on the morning: present names, plus anyone
+     the morning's overtime names who was not ticked. */
+  function morningLine(am, empId, name) {
+    var ot = otRowFor(am, empId);
+    var hours = ot && ot.did ? (Math.round((Number(ot.hours) || 0) * 100) / 100) : 0;
+    var text = str(name);
+    if (ot && ot.did) text += " — " + hours + " hrs OT (until " + hm12(ot.until) + ")";
+    else if (ot && ot.did === false) text += " — no OT" + (ot.noReason ? " (" + ot.noReason + ")" : "");
+    else text += " — no overtime reported";
+    return { empId: empId, name: str(name), hours: hours, until: ot && ot.did ? str(ot.until) : "", did: !!(ot && ot.did), text: text };
+  }
+  function morningDuty(am) {
+    var out = [];
+    var seen = {};
+    presentOf(am).forEach(function (p) {
+      if (seen[p.empId]) return;
+      seen[p.empId] = true;
+      out.push(morningLine(am, p.empId, p.name));
+    });
+    ((am && am.ot && am.ot.rows) || []).forEach(function (r) {
+      if (!r || !r.empId || seen[r.empId]) return;
+      seen[r.empId] = true;
+      out.push(morningLine(am, r.empId, r.name));
+    });
+    return out;
+  }
+  function morningHandled(S, am) {
+    var ids = {};
+    if (!am) return ids;
+    if (am.status === "Accepted") {
+      morningDuty(am).forEach(function (p) { ids[p.empId] = true; });
+      return ids;
+    }
+    var doc = S && S.otreps && S.otreps["otr_" + am.id];
+    ((doc && doc.rows) || []).forEach(function (r) { if (r && r.empId) ids[r.empId] = true; });
+    ((doc && doc.handled) || []).forEach(function (id) { if (id) ids[id] = true; });
+    ((am.applied && am.applied.handled) || []).forEach(function (id) { if (id) ids[id] = true; });
+    return ids;
+  }
+  /* The Morning OT Report rows for these people, merged onto the report HR
+     already accepted. A person already on it is not added again. */
+  function morningOtFor(host, S, g, empIds, now) {
+    var block = morningBlock(g);
+    if (block) return { error: (g && g.site ? g.site + ": " : "") + block };
+    var am = g.am;
+    var duty = morningDuty(am);
+    var want = {};
+    var wanted = [];
+    var list = empIds && empIds.length ? empIds : duty.map(function (p) { return p.empId; });
+    list.forEach(function (id) {
+      if (!id || want[id]) return;
+      if (!duty.some(function (p) { return p.empId === id; })) return;
+      want[id] = true;
+      wanted.push(id);
+    });
+    if (!wanted.length) return { error: (g.site ? g.site + ": " : "") + "That person is not on this morning report." };
+    var have = morningHandled(S, am);
+    var already = [];
+    var todo = [];
+    wanted.forEach(function (id) { (have[id] ? already : todo).push(id); });
+    var existing = (S.otreps || {})["otr_" + am.id] || null;
+    if (!todo.length) return { error: "", doc: existing, addedEmpIds: [], alreadyEmpIds: already, syncDates: [], writeDoc: false, handled: Object.keys(have) };
+    var ot = am.ot || {};
+    var withOt = todo.filter(function (id) { return otRowFor(am, id); });
+    var late = withOt.length ? closedLateOtError(S, am) : "";
+    if (late) return { error: g.site + ": " + late };
+    var planIds = ot.planIds || [];
+    var plan = null;
+    var plans = (S && S.otplans) || {};
+    var reps = (S && S.otreps) || {};
+    if (withOt.length && ot.kind === "confirm" && planIds.length) {
+      var clash = Object.keys(reps).filter(function (k) {
+        var rep = reps[k];
+        return k !== "otr_" + am.id && rep && rep.planId && planIds.indexOf(rep.planId) >= 0;
+      });
+      if (clash.length) return { error: g.site + ": Overtime not added: the portal already has Morning OT Report " + clash.join(", ") + " for that plan. Compare it with this site report on the OT forms" };
+      for (var i = 0; i < planIds.length && !plan; i++) if (plans[planIds[i]]) plan = Object.assign({ id: planIds[i] }, plans[planIds[i]]);
+      if (!plan) return { error: g.site + ": the morning report confirms the overtime plan of " + longDate(ot.otDate) + ", which is not in the portal yet. Accept that afternoon's site report first (Site Reports, " + ot.otDate + "), then accept this one." };
+    }
+    var hr = whoIs(host || {});
+    var nowIso = (now || new Date()).toISOString();
+    var doc = existing ? JSON.parse(JSON.stringify(existing)) : null;
+    if (withOt.length) {
+      var fake = Object.assign({}, am, { ot: Object.assign({}, ot, { rows: (ot.rows || []).filter(function (r) { return r && withOt.indexOf(r.empId) >= 0; }) }) });
+      var built = reportDoc(S, g, fake, plan, hr, nowIso);
+      var rows = doc && Array.isArray(doc.rows) ? doc.rows.slice() : [];
+      var seen = {};
+      rows.forEach(function (r) { if (r && r.empId) seen[r.empId] = true; });
+      built.rows.forEach(function (r) {
+        if (!r || !r.empId || seen[r.empId]) return;
+        seen[r.empId] = true;
+        rows.push(r);
+      });
+      doc = Object.assign({}, built, { rows: rows });
+      if (host && typeof host.hrOtValidateReport === "function") {
+        var res = host.hrOtValidateReport(doc);
+        if (res && res.ok === false) return { error: g.site + ": the Morning OT Report from the site report is not complete: " + (res.errors || []).join(" ") };
+      }
+    }
+    todo.forEach(function (id) { have[id] = true; });
+    var handled = Object.keys(have);
+    if (doc) doc.handled = handled.slice();
+    var syncDates = [];
+    if (withOt.length && ot.kind === "confirm") {
+      var day = str(ot.otDate).slice(0, 10);
+      if (day) syncDates.push(day);
+    }
+    return { error: "", doc: doc, addedEmpIds: todo.slice(), alreadyEmpIds: already, syncDates: syncDates, writeDoc: withOt.length > 0, handled: handled };
   }
 
   function flagsFor(g, ctx) {
@@ -419,19 +640,20 @@
       return '<div style="margin-top:2px">File: ' + (u ? '<a href="' + esc(u) + '" target="_blank" rel="noopener">' + label + "</a>" : label + ' <span class="lbl">(link not ready, reload)</span>') + "</div>";
     }).join("") + "</div>";
   }
-  function reportCell(r, photos, part, files) {
-    if (!r) return '<div class="lbl">' + esc(PART_LABEL[part]) + " report not filed</div>";
-    var here = (r.people || []).filter(function (p) { return p.present; }).length;
+  function reportCell(r, photos, part, files, title) {
+    if (!r) return '<div class="lbl">' + esc(title || (PART_LABEL[part] + " report not filed")) + "</div>";
+    var present = presentOf(r);
     var shots = (r.photo_paths || []).map(function (p, i) {
       var u = photos[p];
       return u ? '<a href="' + esc(u) + '" target="_blank" rel="noopener" title="Photo ' + (i + 1) + '"><img src="' + esc(u) + '" alt="" style="width:74px;height:74px;object-fit:cover;border-radius:6px;border:1px solid var(--line,#ddd)"></a>' : "";
     }).join(" ");
-    return '<div><b>' + esc(PART_LABEL[part]) + "</b> · " + esc(clockOf(r.counted_at || r.submitted_at))
+    return '<div><b>' + esc(title || PART_LABEL[part]) + "</b> · " + esc(clockOf(r.counted_at || r.submitted_at))
       + (r.offline ? ' <span class="lbl">(no signal, sent ' + esc(clockOf(r.submitted_at)) + ")</span>" : "")
       + '<br><span class="lbl">by ' + esc(r.filer_name) + "</span>"
       + (filedLate(r) ? ' <span class="pill warn">filed late, ' + esc(shortDate(madeOn(r))) + "</span>" : "")
       + (filedLate(r) && str((r.ot || {}).lateReason) ? ' <span class="lbl">' + esc(str((r.ot || {}).lateReason)) + (str((r.ot || {}).filedBy) ? " · " + esc(str((r.ot || {}).filedBy)) : "") + "</span>" : "") + "</div>"
-      + '<div style="margin:4px 0"><b>' + here + "</b> here · " + ((r.people || []).length - here) + " not here</div>"
+      + '<div style="margin:4px 0"><b>' + present.length + "</b> present</div>"
+      + (present.length ? "<div>" + esc(present.map(function (p) { return str(p.name); }).join("; ")) + "</div>" : "")
       + editsHtml(r)
       + (r.work_done ? '<div style="white-space:pre-wrap;margin:4px 0">' + esc(r.work_done) + "</div>" : '<div class="lbl">No work notes.</div>')
       + '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">' + (shots || '<span class="lbl">no photos</span>') + "</div>"
@@ -621,7 +843,7 @@
     if (g.plan.notOnDay.length) items.push({ k: "add", text: "Add to Daily Manpower " + shortDate(g.date) + " (on the site report, not on the day; Accept skipped them)", names: g.plan.notOnDay.slice() });
     var amOnly = people.filter(function (p) { return p.am === true && p.pm === false; }).map(function (p) { return p.name; });
     var pmOnly = people.filter(function (p) { return p.am === false && p.pm === true; }).map(function (p) { return p.name; });
-    if (amOnly.length) items.push({ k: "am_only", text: "Here in the morning only: marked Present. Set Undertime or Half day if so", names: amOnly });
+    if (amOnly.length) items.push({ k: "am_only", text: "Here in the morning report only. Morning accept does not change attendance", names: amOnly });
     if (pmOnly.length) items.push({ k: "pm_only", text: "Here in the afternoon only: marked Present. Set Present/Late or Half day if so", names: pmOnly });
     var keptS = g.plan.kept.filter(function (c) { return c.f === "s"; });
     var keptSite = g.plan.kept.filter(function (c) { return c.f === "site"; });
@@ -642,53 +864,109 @@
       + '<div class="card-b"><b>What to do on Daily Manpower by hand</b>' + todoHtml(sum.items, sum.notes) + "</div></div>";
   }
 
-  function siteCard(host, S, sr, g) {
-    var people = peopleOf(g);
-    var conflictsBy = {};
-    g.plan.conflicts.forEach(function (c) { (conflictsBy[c.empId] = conflictsBy[c.empId] || []).push(c); });
+  /* Afternoon Accept preview: only people ticked present. Unticked names are not listed. */
+  function afternoonPreview(g, sr) {
+    if (!g || !g.pm || !g.plan) return "";
+    var present = {};
+    presentOf(g.pm).forEach(function (p) { present[p.empId] = p; });
     var changeBy = {};
-    g.plan.changes.forEach(function (c) { changeBy[c.empId] = c.text; });
-    var rows = people.map(function (p) {
-      var dm = g.dmOf(p.empId);
-      var cs = (conflictsBy[p.empId] || []).map(function (c) {
-        var pick = sr.choice[p.empId + ":" + c.f] === "report";
-        return '<div style="margin-top:4px"><select data-sr-choice="' + esc(p.empId + ":" + c.f) + '">'
+    (g.plan.changes || []).forEach(function (c) { if (present[c.empId]) changeBy[c.empId] = c; });
+    var conflictsBy = {};
+    (g.plan.conflicts || []).forEach(function (c) { if (present[c.empId]) (conflictsBy[c.empId] = conflictsBy[c.empId] || []).push(c); });
+    var ids = Object.keys(present).filter(function (id) { return changeBy[id] || conflictsBy[id]; });
+    ids.sort(function (a, b) { return str(present[a].name).localeCompare(str(present[b].name)); });
+    return ids.map(function (id) {
+      var cs = (conflictsBy[id] || []).map(function (c) {
+        var pick = sr.choice[c.empId + ":" + c.f] === "report";
+        return '<div style="margin-top:4px"><select data-sr-choice="' + esc(c.empId + ":" + c.f) + '">'
           + '<option value="keep"' + (pick ? "" : " selected") + ">Keep " + esc(c.f === "site" ? "site " + c.have : c.have || "blank") + "</option>"
           + '<option value="report"' + (pick ? " selected" : "") + ">Use the report: " + esc(c.f === "site" ? "site " + c.report : c.report) + "</option></select></div>";
       }).join("");
-      return "<tr><td class=\"nm\">" + esc(p.name) + "</td><td>" + mark(p.am) + "</td><td>" + mark(p.pm) + "</td>"
-        + "<td>" + (dm.onDay ? esc(dm.s || "—") + '<br><span class="lbl">' + esc(dm.site || "") + "</span>" : '<span class="lbl">' + (g.dmExists ? "not on the day" : "day not started") + "</span>") + "</td>"
-        + "<td>" + (g.status === "New" ? (changeBy[p.empId] ? "<b>" + esc(changeBy[p.empId]) + "</b>" : cs ? "" : '<span class="lbl">no change</span>') + cs : '<span class="lbl">—</span>') + "</td></tr>";
+      var change = changeBy[id] ? "<div><b>" + esc(changeBy[id].text) + "</b></div>" : "";
+      return '<div style="margin-top:6px"><b>' + esc(present[id].name) + "</b>" + change + cs + "</div>";
     }).join("");
-    var editing = sr.edit && sr.edit.key === g.key ? editRows(host, S, g, sr.edit) : null;
-    if (editing) rows = editing.rows;
-    var actions = "";
-    if (g.status === "New" && editing) {
-      actions = '<span class="lbl">Editing who is here…</span>';
-    } else if (g.status === "New") {
-      actions = '<button class="btn sm pri" data-sr-accept="' + esc(g.key) + '">Accept — fill Daily Manpower</button> '
+  }
+  function morningSideHtml(S, g) {
+    if (!g || !g.am) return '<div class="lbl">Morning report not filed yet</div>';
+    var am = g.am;
+    var block = am.status === "New" ? morningBlock(g) : "";
+    var handled = morningHandled(S, am);
+    var duty = morningDuty(am);
+    var h = "";
+    if (block) h += '<div class="pill warn" style="white-space:normal;display:inline-block;margin:4px 0">' + esc(block) + "</div>";
+    if (am.status === "New" && duty.length) {
+      h += '<div style="margin:6px 0"><button class="btn sm pri" data-sr-ot-all="' + esc(g.key) + '"' + (block ? " disabled" : "") + ">Accept all</button></div>";
+    }
+    h += duty.map(function (p) {
+      var done = !!handled[p.empId];
+      var btn = "";
+      if (am.status === "New" && !done) btn = ' <button class="btn sm pri" data-sr-ot="' + esc(g.key) + '" data-sr-emp="' + esc(p.empId) + '"' + (block ? " disabled" : "") + ">Accept</button>";
+      else if (done) btn = ' <span class="pill ok">Accepted</span>';
+      return '<div style="margin:4px 0">' + esc(p.text) + btn + "</div>";
+    }).join("");
+    if (!duty.length && am.status === "New") {
+      h += '<div class="lbl">No one ticked present.</div>';
+      h += '<button class="btn sm pri" data-sr-ot-all="' + esc(g.key) + '"' + (block ? " disabled" : "") + ">Accept morning report</button>";
+    }
+    return h;
+  }
+  function sideActions(g, part) {
+    if (!g) return "";
+    if (g.status === "New" && part === "pm") {
+      return '<button class="btn sm pri" data-sr-accept="' + esc(g.key) + '">Accept — fill Daily Manpower</button> '
         + '<button class="btn sm" data-sr-edit="' + esc(g.key) + '">Edit who is here</button> '
         + '<button class="btn sm" data-sr-reject="' + esc(g.key) + '">Reject</button>';
-    } else if (g.status === "Rejected") {
-      actions = '<button class="btn sm" data-sr-reopen="' + esc(g.key) + '">Reopen</button>';
-    } else {
-      var last = g.reports.filter(function (r) { return r.status === "Accepted"; }).pop();
-      actions = '<span class="lbl">Accepted' + (last && last.decided_by ? " by " + esc(last.decided_by) : "") + "</span>";
     }
-    var lastAccepted = g.reports.filter(function (r) { return r.status === "Accepted" && r.applied && Array.isArray(r.applied.todo); }).pop();
-    var todo = g.status === "Accepted" && lastAccepted
-      ? '<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--bg2,#f5f6f8)"><b>Left for HR on Daily Manpower</b>' + todoHtml(lastAccepted.applied.todo, []) + "</div>" : "";
-    return '<div class="card" style="margin-bottom:14px"><div class="card-h"><h3>' + esc(g.site) + "</h3>" + '<span class="sub">' + esc(shortDate(g.date)) + "</span>"
-      + '<span class="pill ' + (g.status === "New" ? "warn" : g.status === "Accepted" ? "ok" : "mut") + '">' + esc(g.status === "New" ? "waiting" : g.status.toLowerCase()) + "</span>"
+    if (g.status === "New") {
+      return '<button class="btn sm" data-sr-edit="' + esc(g.key) + '">Edit who is here</button> '
+        + '<button class="btn sm" data-sr-reject="' + esc(g.key) + '">Reject</button>';
+    }
+    if (g.status === "Rejected") return '<button class="btn sm" data-sr-reopen="' + esc(g.key) + '">Reopen</button>';
+    var last = (g.reports || []).filter(function (r) { return r.status === "Accepted"; }).pop();
+    return '<span class="lbl">Accepted' + (last && last.decided_by ? " by " + esc(last.decided_by) : "") + "</span>";
+  }
+  function pairCard(host, S, sr, card) {
+    var pmG = card.pmGroup;
+    var amG = card.amGroup;
+    var pm = card.pmReport;
+    var pmDate = pm ? str(pm.work_date || pm.date).slice(0, 10) : "";
+    var left = pm
+      ? reportCell(pm, sr.photos, "pm", sr.files, "Afternoon · " + shortDate(pmDate))
+      : '<div class="lbl">' + (card.noAfternoon ? "No afternoon report from the day before" : "Afternoon report not filed") + "</div>";
+    if (pmG && card.pmAccept && pmG.pm && pmG.pm.status === "New") left += afternoonPreview(pmG, sr);
+    if (pmG && pmG.plan && pmG.plan.notOnDay.length && pmG.dmExists) left += '<div class="lbl" style="margin-top:6px">Not on Daily Manpower that day (Accept skips them): ' + esc(pmG.plan.notOnDay.join(", ")) + "</div>";
+    var right = "";
+    if (amG && amG.am) {
+      right = reportCell(amG.am, sr.photos, "am", sr.files, (pm ? "Morning after · " : "Morning · ") + shortDate(amG.date));
+      right += morningSideHtml(S, amG);
+      var match = (amG.flags || []).filter(function (f) { return /^prev_|^no_prev/.test(f.k); });
+      if (match.length) right += '<div style="margin-top:8px">' + match.map(flagHtml).join("") + "</div>";
+    } else right = '<div class="lbl">Morning report not filed yet</div>';
+    var flags = ((amG || pmG) && (amG || pmG).flags || []).filter(function (f) { return !/^prev_|^no_prev/.test(f.k); });
+    var editG = null;
+    if (sr.edit && pmG && sr.edit.key === pmG.key) editG = pmG;
+    else if (sr.edit && amG && sr.edit.key === amG.key) editG = amG;
+    var editing = editG ? editRows(host, S, editG, sr.edit) : null;
+    var waiting = (pmG && pmG.pm && pmG.pm.status === "New" && card.pmAccept) || (amG && amG.am && amG.am.status === "New");
+    var actions = "";
+    if (editing) actions = '<span class="lbl">Editing who is here…</span>';
+    else {
+      if (card.pmAccept) actions += sideActions(pmG, "pm");
+      if (amG && (!pmG || amG.key !== pmG.key)) actions += (actions ? " " : "") + sideActions(amG, "am");
+    }
+    var dayNote = ((pmG && !pmG.dmExists) || (amG && !amG.dmExists)) ? '<div class="lbl">day not started</div>' : "";
+    var lastAccepted = pmG && (pmG.reports || []).filter(function (r) { return r.status === "Accepted" && r.applied && Array.isArray(r.applied.todo); }).pop();
+    var todo = lastAccepted ? '<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--bg2,#f5f6f8)"><b>Left for HR on Daily Manpower</b>' + todoHtml(lastAccepted.applied.todo, []) + "</div>" : "";
+    return '<div class="card" style="margin-bottom:14px"><div class="card-h"><h3>' + esc(card.site) + "</h3>" + '<span class="sub">' + esc(shortDate(card.date)) + "</span>"
+      + '<span class="pill ' + (waiting ? "warn" : "ok") + '">' + (waiting ? "waiting" : "accepted") + "</span>"
       + '<div style="margin-left:auto">' + actions + "</div></div><div class=\"card-b\">"
       + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">'
-      + '<div style="border:1px solid var(--line,#ddd);border-radius:8px;padding:10px">' + reportCell(g.am, sr.photos, "am", sr.files) + "</div>"
-      + '<div style="border:1px solid var(--line,#ddd);border-radius:8px;padding:10px">' + reportCell(g.pm, sr.photos, "pm", sr.files) + "</div></div>"
-      + (g.flags.length ? '<div style="margin-top:8px">' + g.flags.map(flagHtml).join("") + "</div>" : "")
-      + (g.plan.notOnDay.length && g.dmExists ? '<div class="lbl" style="margin-top:6px">Not on Daily Manpower that day (Accept skips them): ' + esc(g.plan.notOnDay.join(", ")) + "</div>" : "")
-      + todo
-      + '<div class="tbl-wrap" style="margin-top:10px"><table class="tbl"><thead><tr><th>Name</th><th>Morning</th><th>Afternoon</th><th>Daily Manpower now</th><th>On Accept</th></tr></thead><tbody>'
-      + rows + "</tbody></table></div>" + (editing ? editing.foot : "") + "</div></div>";
+      + '<div style="border:1px solid var(--line,#ddd);border-radius:8px;padding:10px">' + left + "</div>"
+      + '<div style="border:1px solid var(--line,#ddd);border-radius:8px;padding:10px">' + right + "</div></div>"
+      + (flags.length ? '<div style="margin-top:8px">' + flags.map(flagHtml).join("") + "</div>" : "")
+      + dayNote + todo
+      + (editing ? '<div class="tbl-wrap" style="margin-top:10px"><table class="tbl"><thead><tr><th>Name</th><th>Morning</th><th>Afternoon</th><th>Daily Manpower now</th><th>On Accept</th></tr></thead><tbody>' + editing.rows + "</tbody></table></div>" + editing.foot : "")
+      + "</div></div>";
   }
 
   function viewHtml(host, S) {
@@ -704,12 +982,12 @@
       + '<div class="note" style="margin-bottom:10px"><b>Nothing goes on Daily Manpower until you press Accept.</b> Each site\'s reporter files at <b>' + esc(link) + "</b>, morning and afternoon. The reports wait here for you."
       + '<ol style="margin:8px 0 4px 20px;padding:0">'
       + "<li><b>Start at the top.</b> The oldest day is first. Keep that order: a day's afternoon (its overtime plan) has to be accepted before the next morning.</li>"
-      + "<li><b>Check the yellow lines and the last column.</b> <i>On Accept</i> shows what will change on Daily Manpower. A dropdown means the report and Daily Manpower disagree: pick one. Names wrong? Press <b>Edit who is here</b>.</li>"
-      + "<li><b>Press Accept — fill Daily Manpower.</b> Afterwards the screen lists anything you still do by hand.</li></ol>"
+      + "<li><b>Check the yellow lines.</b> The afternoon lists who is ticked present and what Accept would change. The morning lists each person and the overtime they reported. Names wrong? Press <b>Edit who is here</b>.</li>"
+      + "<li><b>Press Accept — fill Daily Manpower</b> on the afternoon. On the morning, press Accept beside a person (or Accept all). Afterwards the screen lists anything you still do by hand.</li></ol>"
       + '<details><summary style="cursor:pointer">More: overtime, late reports, payroll</summary><div style="margin-top:6px">'
-      + "Accept marks the people not ticked Absent and the ones ticked Present where the day still has the default. Anything you set yourself (late, undertime, half day, leave) is kept. "
-      + "<b>Overtime:</b> the afternoon report ticks who will work overtime tonight; its Accept makes the Afternoon OT Plan. The next morning's report says who really did it and until when; its Accept makes the Morning OT Report, and the OT sync puts the hours on Daily Manpower. "
-      + "<b>Matching:</b> each morning report is checked against the site's last afternoon report, and names that differ are flagged in yellow. "
+      + "The afternoon Accept marks the people not ticked Absent and the ones ticked Present where the day still has the default. Anything you set yourself (late, undertime, half day, leave) is kept. The morning Accept does not change Present or Absent. "
+      + "<b>Overtime:</b> the afternoon report ticks who will work overtime tonight; its Accept makes the Afternoon OT Plan. The next morning lists each person with the hours they reported; Accept on a person adds those hours (Accept all does every person), and the OT sync puts the hours on Daily Manpower. Accepting a person again does not add the hours twice. "
+      + "<b>Matching:</b> each morning sits beside the afternoon report it follows (Monday beside Saturday's, when that is the latest). Names that differ are flagged in yellow. A morning with no afternoon report from the day before cannot be accepted until that afternoon is filed. "
       + "<b>Late:</b> a report sent for an earlier day (up to 2 days) is marked <i>filed late</i>, with the reason and who filed it. If its overtime date is already in a submitted or approved payroll, Accept will not change that payroll. "
       + "<b>Printed days:</b> on a Daily Manpower day already printed, Accept still saves, and the change is listed under Edits after the first print.</div></details></div>"
       + '<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">' + (qrBox ? '<div style="width:132px">' + qrBox + "</div>" : "")
@@ -731,59 +1009,81 @@
     if (!oneDay) {
       h += '<div class="lbl" style="margin:0 0 10px">' + groups.length + " site report" + (groups.length === 1 ? "" : "s") + " waiting, oldest first.</div>";
     }
+    var cards = pairReports(groups);
     var day = "";
-    groups.forEach(function (g) {
-      if (!oneDay && g.date !== day) {
-        day = g.date;
-        var n = groups.filter(function (x) { return x.date === day; }).length;
+    cards.forEach(function (c) {
+      if (!oneDay && c.date !== day) {
+        day = c.date;
+        var n = cards.filter(function (x) { return x.date === day; }).length;
         h += '<h4 style="margin:18px 0 8px">' + esc(longDate(day)) + ' <span class="lbl" style="font-weight:400">· ' + n + " site" + (n === 1 ? "" : "s") + "</span></h4>";
       }
-      h += siteCard(host, S, sr, g);
+      h += pairCard(host, S, sr, c);
     });
     return h;
   }
 
+  /* One printed column: the people ticked present, not the absent names. */
+  function printReportBit(r, label) {
+    if (!r) return "<b>" + esc(label) + "</b> <i>not filed</i>";
+    var names = presentOf(r);
+    return "<b>" + esc(label) + "</b>"
+      + " · " + esc(clockOf(r.counted_at || r.submitted_at)) + " · by " + esc(r.filer_name)
+      + (filedLate(r) ? " · <i>filed late, " + esc(shortDate(madeOn(r))) + "</i>" : "")
+      + (filedLate(r) && str((r.ot || {}).lateReason) ? " · " + esc(str((r.ot || {}).lateReason)) : "")
+      + (Array.isArray(r.edits) && r.edits.length ? " · <i>names edited by HR</i>" : "")
+      + (r.work_done ? '<div style="white-space:pre-wrap;margin-top:1mm">' + esc(r.work_done) + "</div>" : "")
+      + '<div style="margin-top:1mm"><b>' + names.length + " present:</b> " + (names.length ? esc(names.map(function (p) { return p.name; }).join("; ")) : "—") + "</div>"
+      + otPrint(r.ot)
+      + (Array.isArray(r.files) && r.files.length ? '<div style="margin-top:1mm"><b>Files</b> (in the HR portal): ' + esc(r.files.map(function (f) { return f.name; }).join("; ")) + "</div>" : "");
+  }
+  function printPairBlock(site, left, right, leftReport, rightReport, photos, accepted) {
+    var presentN = presentOf(leftReport).length + presentOf(rightReport).length;
+    var body = '<div style="border:1px solid #000;margin:0 0 4mm;page-break-inside:avoid;break-inside:avoid">'
+      + '<div style="background:#e8e8e8;padding:1.5mm 3mm;font-weight:700;font-size:11pt;border-bottom:1px solid #000">' + esc(site)
+      + '<span style="float:right;font-weight:400;font-size:9pt">' + presentN + " present" + (accepted ? " · accepted by HR" : "") + "</span></div>"
+      + '<table style="width:100%;border-collapse:collapse;font-size:9pt;table-layout:fixed"><tr>'
+      + '<td style="vertical-align:top;padding:2mm 3mm;border-right:1px solid #000">' + left + "</td>"
+      + '<td style="vertical-align:top;padding:2mm 3mm">' + right + "</td>"
+      + "</tr></table>";
+    var shots = [];
+    [leftReport, rightReport].forEach(function (r) { ((r && r.photo_paths) || []).forEach(function (path) { if (photos[path]) shots.push(photos[path]); }); });
+    if (shots.length) {
+      body += '<div style="padding:1.5mm 3mm;border-top:1px solid #000;display:flex;flex-wrap:wrap;gap:1.5mm">'
+        + shots.map(function (u) { return '<img src="' + esc(u) + '" alt="" style="width:43mm;height:32mm;object-fit:cover;border:1px solid #999">'; }).join("")
+        + "</div>";
+    }
+    return body + "</div>";
+  }
   /* ---- the day's site report, printed ---- */
   function printHtml(groups, photos, date, head) {
-    var list = groups.filter(function (g) { return g.status !== "Rejected"; });
+    var raw = groups || [];
+    var paired = !!(raw[0] && Object.prototype.hasOwnProperty.call(raw[0], "pmAccept"));
+    var list = paired ? raw.filter(function (c) {
+      var pmOk = c.pmReport && c.pmReport.status !== "Rejected";
+      var amOk = c.amGroup && c.amGroup.am && c.amGroup.status !== "Rejected";
+      return pmOk || amOk;
+    }) : raw.filter(function (g) { return g && g.status !== "Rejected"; });
     var body = (head || "")
       + '<div style="font-family:Arial,sans-serif;color:#000">'
       + '<div style="text-align:center;font-weight:800;font-size:15pt;margin:4mm 0 1mm">DAILY SITE REPORT</div>'
       + '<div style="text-align:center;font-size:10.5pt;margin-bottom:4mm">' + esc(longDate(date)) + " · " + list.length + " site" + (list.length === 1 ? "" : "s") + "</div>";
     if (!list.length) body += '<div style="text-align:center;font-size:10pt">No site reports for this day.</div>';
     list.forEach(function (g) {
-      var people = peopleOf(g);
-      var here = people.filter(function (p) { return p.here; });
-      var away = people.filter(function (p) { return !p.here; });
-      body += '<div style="border:1px solid #000;margin:0 0 4mm;page-break-inside:avoid;break-inside:avoid">'
-        + '<div style="background:#e8e8e8;padding:1.5mm 3mm;font-weight:700;font-size:11pt;border-bottom:1px solid #000">' + esc(g.site)
-        + '<span style="float:right;font-weight:400;font-size:9pt">' + here.length + " here · " + away.length + " not here" + (g.status === "Accepted" ? " · accepted by HR" : "") + "</span></div>"
-        + '<table style="width:100%;border-collapse:collapse;font-size:9pt;table-layout:fixed"><tr>';
-      ["am", "pm"].forEach(function (p) {
-        var r = g[p];
-        body += '<td style="vertical-align:top;padding:2mm 3mm;border-right:' + (p === "am" ? "1px solid #000" : "0") + '">'
-          + "<b>" + esc(PART_LABEL[p]) + "</b>"
-          + (r ? " · " + esc(clockOf(r.counted_at || r.submitted_at)) + " · by " + esc(r.filer_name)
-            + (filedLate(r) ? " · <i>filed late, " + esc(shortDate(madeOn(r))) + "</i>" : "")
-            + (filedLate(r) && str((r.ot || {}).lateReason) ? " · " + esc(str((r.ot || {}).lateReason)) : "")
-            + (Array.isArray(r.edits) && r.edits.length ? " · <i>names edited by HR</i>" : "")
-            + (r.work_done ? '<div style="white-space:pre-wrap;margin-top:1mm">' + esc(r.work_done) + "</div>" : "")
-            + otPrint(r.ot)
-            + (Array.isArray(r.files) && r.files.length ? '<div style="margin-top:1mm"><b>Files</b> (in the HR portal): ' + esc(r.files.map(function (f) { return f.name; }).join("; ")) + "</div>" : "")
-            : ' <i>not filed</i>')
-          + "</td>";
-      });
-      body += "</tr></table>"
-        + '<div style="padding:1.5mm 3mm;border-top:1px solid #000;font-size:9pt"><b>Here:</b> ' + (here.length ? esc(here.map(function (p) { return p.name + (p.am === true && p.pm === false ? " (morning only)" : p.am === false && p.pm === true ? " (afternoon only)" : ""); }).join("; ")) : "—")
-        + (away.length ? '<br><b>Not here:</b> ' + esc(away.map(function (p) { return p.name; }).join("; ")) : "") + "</div>";
-      var shots = [];
-      ["am", "pm"].forEach(function (p) { ((g[p] && g[p].photo_paths) || []).forEach(function (path) { if (photos[path]) shots.push(photos[path]); }); });
-      if (shots.length) {
-        body += '<div style="padding:1.5mm 3mm;border-top:1px solid #000;display:flex;flex-wrap:wrap;gap:1.5mm">'
-          + shots.map(function (u) { return '<img src="' + esc(u) + '" alt="" style="width:43mm;height:32mm;object-fit:cover;border:1px solid #999">'; }).join("")
-          + "</div>";
+      if (paired) {
+        var pm = g.pmReport;
+        var am = g.amGroup && g.amGroup.am;
+        var pmDate = pm ? str(pm.work_date || pm.date).slice(0, 10) : "";
+        var left = pm ? printReportBit(pm, "Afternoon · " + shortDate(pmDate)) : "<b>Afternoon</b> <i>" + (g.noAfternoon ? "No afternoon report from the day before" : "not filed") + "</i>";
+        var right = am ? printReportBit(am, (pm ? "Morning after · " : "Morning · ") + shortDate(g.amGroup.date)) : "<b>Morning</b> <i>not filed</i>";
+        var accepted = (pm && pm.status === "Accepted") || (g.amGroup && g.amGroup.status === "Accepted");
+        body += printPairBlock(g.site, left, right, pm, am, photos, accepted);
+        return;
       }
-      body += "</div>";
+      var pmR = g.pm;
+      var amR = g.am;
+      var leftG = printReportBit(pmR, "Afternoon · " + shortDate(g.date));
+      var rightG = printReportBit(amR, "Morning · " + shortDate(g.date));
+      body += printPairBlock(g.site, leftG, rightG, pmR, amR, photos, g.status === "Accepted");
     });
     body += '<table style="width:100%;margin-top:8mm;font-size:9.5pt;border-collapse:collapse"><tr>'
       + '<td style="width:50%;padding-right:10mm">Prepared by:<div style="border-bottom:1px solid #000;height:9mm"></div><div style="text-align:center">HR</div></td>'
@@ -796,9 +1096,14 @@
     var date = sr.date || todayManila();
     if (sr.show !== "all") { toast(host, "Pick One day to print a day's site report.", "err"); return Promise.resolve(false); }
     if (sr.loadedFor !== date) { toast(host, "Wait for the day to load, then print.", "err"); return Promise.resolve(false); }
-    var groups = groupsFor(host, S, sr);
+    var groups = groupsFor(host, S, sr).filter(function (g) { return g.status !== "Rejected"; });
+    var cards = pairReports(groups).filter(function (c) {
+      var pmDate = c.pmReport ? str(c.pmReport.work_date || c.pmReport.date).slice(0, 10) : "";
+      var amDate = c.amGroup ? c.amGroup.date : "";
+      return pmDate === date || amDate === date;
+    });
     var head = typeof host.pfHead === "function" ? host.pfHead() : "";
-    var body = printHtml(groups, sr.photos, date, head);
+    var body = printHtml(cards, sr.photos, date, head);
     if (typeof host.printDoc !== "function") { toast(host, "Printing is not available on this screen.", "err"); return Promise.resolve(false); }
     /* the photos come from signed links: load them before the print dialog opens */
     var urls = [];
@@ -890,15 +1195,19 @@
   }
   function accept(host, key) {
     var f = findGroup(host, key);
-    if (!f.g || f.g.status !== "New") return Promise.resolve(false);
+    if (!f.g || f.g.status === "Rejected") return Promise.resolve(false);
     var g = f.g;
+    var ids = (g.waiting || []).filter(function (r) { return r.part === "pm"; }).map(function (r) { return r.id; });
+    if (!ids.length) {
+      toast(host, g.site + ": " + (morningBlock(g) || "Accept the afternoon report here. The morning is accepted person by person."), "err");
+      return Promise.resolve(false);
+    }
     if (!g.dmExists) {
       toast(host, "Daily Manpower for " + g.date + " is not started yet. Open that day on Daily Manpower first, then accept.", "err");
       return Promise.resolve(false);
     }
-    var otWork = otPlanForAccept(host, f.S, g);
+    var otWork = otPlanForAccept(host, f.S, g, null, { skipMorning: true });
     if (otWork.error) { toast(host, otWork.error, "err"); return Promise.resolve(false); }
-    var ids = g.waiting.map(function (r) { return r.id; });
     var todo = acceptTodo(g);
     var wroteDaily = false;
     var otDone = { notes: [] };
@@ -922,6 +1231,58 @@
       toast(host, g.site + ": accepted — " + (n ? n + " " + (n === 1 ? "change" : "changes") + " on Daily Manpower" : "Daily Manpower already matched") + (todo.length ? ". See what to add by hand at the top." : "") + (otDone.notes.length ? ". " + otDone.notes.join(". ") : ""), "ok");
       rerender(host);
       return true;
+    }).catch(function (err) {
+      toast(host, err.message, "err");
+      return false;
+    });
+  }
+
+  /* Morning Accept: one person's overtime, or every person still open.
+     Attendance is not written. A second accept of the same person does not
+     add the hours again. The report is Accepted once every person is handled. */
+  function acceptMorning(host, key, empId) {
+    var f = findGroup(host, key);
+    if (!f.g || !f.g.am) return Promise.resolve(false);
+    var g = f.g;
+    if (g.am.status !== "New") {
+      toast(host, g.site + ": this morning report is already accepted.", "ok");
+      return Promise.resolve(false);
+    }
+    var block = morningBlock(g);
+    if (block) { toast(host, g.site + ": " + block, "err"); return Promise.resolve(false); }
+    var work = morningOtFor(host, f.S, g, empId ? [empId] : null, new Date());
+    if (work.error) { toast(host, work.error, "err"); return Promise.resolve(false); }
+    if (!work.addedEmpIds.length) {
+      toast(host, g.site + ": already accepted.", "ok");
+      rerender(host);
+      return Promise.resolve(true);
+    }
+    var chain = work.writeDoc && work.doc
+      ? saveOt(host, f.S, { plans: [], reports: [work.doc], syncDates: work.syncDates || [], notes: [] })
+      : Promise.resolve({ notes: [], applied: null });
+    return chain.then(function (done) {
+      var handled = work.handled || [];
+      g.am.applied = Object.assign({}, g.am.applied || {}, { handled: handled.slice(), set: {} });
+      if (work.doc) {
+        f.S.otreps = f.S.otreps || {};
+        f.S.otreps[work.doc.id] = work.doc;
+      }
+      var doneMap = {};
+      handled.forEach(function (id) { doneMap[id] = true; });
+      var all = morningDuty(g.am).every(function (p) { return doneMap[p.empId]; });
+      var applied = { date: g.date, site: g.site, set: {}, handled: handled.slice(), morning: true, todo: [], notOnDay: 0, notOnDayNames: [], wroteDaily: false, ot: (done && done.applied) || null };
+      var call = all
+        ? api({ action: "decide", ids: (g.waiting || []).filter(function (r) { return r.part === "am"; }).map(function (r) { return r.id; }), status: "Accepted", applied: applied })
+        : api({ action: "handled", id: g.am.id, empIds: handled });
+      return call.then(function (j) {
+        if (j && j.rows) mergeRows(f.sr, j.rows);
+        else if (j && j.row) mergeRows(f.sr, [j.row]);
+        if (f.sr.loadedFor !== "waiting") refreshCount(host);
+        var who = work.addedEmpIds.length === 1 ? (morningDuty(g.am).filter(function (p) { return p.empId === work.addedEmpIds[0]; })[0] || {}).name : "";
+        toast(host, g.site + ": " + (who ? who + " — overtime accepted" : "morning overtime accepted") + (all ? ". Morning report accepted." : ".") + ((done && done.notes && done.notes.length) ? " " + done.notes.join(". ") : ""), "ok");
+        rerender(host);
+        return true;
+      });
     }).catch(function (err) {
       toast(host, err.message, "err");
       return false;
@@ -1035,7 +1396,7 @@
     return withLateFiling(doc, r);
   }
   /* What Accept will save, worked out before anything is written. */
-  function otPlanForAccept(host, S, g, now) {
+  function otPlanForAccept(host, S, g, now, opts) {
     var out = { plans: [], reports: [], syncDates: [], notes: [] };
     var hr = whoIs(host);
     var nowIso = (now || new Date()).toISOString();
@@ -1048,7 +1409,7 @@
       if (blockPm) blocks.push(blockPm);
       else out.plans.push(planDoc(S, g, pm, hr, nowIso));
     }
-    if (am && am.status === "New" && am.ot && am.ot.kind === "confirm" && (am.ot.rows || []).length && !reps["otr_" + am.id]) {
+    if (!(opts && opts.skipMorning) && am && am.status === "New" && am.ot && am.ot.kind === "confirm" && (am.ot.rows || []).length && !reps["otr_" + am.id]) {
       var ids = am.ot.planIds || [];
       /* 08q: one Morning OT Report per plan. A second one with other times
          is a second clock span to the OT sync: double pay. */
@@ -1213,7 +1574,7 @@
     host.__hrSiteReportClicks = true;
     var doc = host.document;
     doc.addEventListener("click", function (ev) {
-      var t = ev.target && ev.target.closest ? ev.target.closest("[data-sr-copy],[data-sr-poster],[data-sr-print],[data-sr-day],[data-sr-refresh],[data-sr-accept],[data-sr-reject],[data-sr-reopen],[data-sr-edit],[data-sr-ed-save],[data-sr-ed-cancel],[data-sr-sum-close]") : null;
+      var t = ev.target && ev.target.closest ? ev.target.closest("[data-sr-copy],[data-sr-poster],[data-sr-print],[data-sr-day],[data-sr-refresh],[data-sr-accept],[data-sr-ot],[data-sr-ot-all],[data-sr-reject],[data-sr-reopen],[data-sr-edit],[data-sr-ed-save],[data-sr-ed-cancel],[data-sr-sum-close]") : null;
       if (!t) return;
       var S = bindStore(host);
       var sr = state(S);
@@ -1242,6 +1603,8 @@
       t.disabled = true;
       var done = function () { t.disabled = false; };
       if (t.hasAttribute("data-sr-accept")) accept(host, t.getAttribute("data-sr-accept")).then(done, done);
+      else if (t.hasAttribute("data-sr-ot")) acceptMorning(host, t.getAttribute("data-sr-ot"), t.getAttribute("data-sr-emp")).then(done, done);
+      else if (t.hasAttribute("data-sr-ot-all")) acceptMorning(host, t.getAttribute("data-sr-ot-all")).then(done, done);
       else if (t.hasAttribute("data-sr-reject")) decideOnly(host, t.getAttribute("data-sr-reject"), "Rejected").then(done, done);
       else if (t.hasAttribute("data-sr-reopen")) decideOnly(host, t.getAttribute("data-sr-reopen"), "New").then(done, done);
       else if (t.hasAttribute("data-sr-ed-save")) saveEdit(host).then(done, done);
@@ -1339,6 +1702,12 @@
     flagsFor: flagsFor,
     groupReports: groupReports,
     matchOf: matchOf,
+    morningBlock: morningBlock,
+    morningDuty: morningDuty,
+    morningLine: morningLine,
+    morningOtFor: morningOtFor,
+    pairReports: pairReports,
+    presentOf: presentOf,
     prevPmFor: prevPmFor,
     longDate: longDate,
     otHtml: otHtml,

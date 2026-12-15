@@ -13,7 +13,7 @@ describe("ESM browser packages under a CommonJS bundle", function () {
     const html = fs.readFileSync(path.join(root, "public/index.html"), "utf8");
     const toml = fs.readFileSync(path.join(root, "netlify.toml"), "utf8");
     const src = fs.readFileSync(path.join(root, "netlify/lib/print-pdf.js"), "utf8");
-    assert.match(html, /const BUILD = "2026-12-14d"/);
+    assert.match(html, /const BUILD = "2026-12-15a"/);
     assert.match(toml, /node_bundler = "esbuild"/);
     assert.match(toml, /external_node_modules = \["@netlify\/blobs", "@sparticuz\/chromium", "puppeteer-core", "modern-tar"\]/);
     assert.match(toml, /!node_modules\/@sparticuz\/chromium\/bin\/\*\*/);

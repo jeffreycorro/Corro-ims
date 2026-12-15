@@ -559,6 +559,17 @@ function makeHandler(deps) {
     return json(200, { ok: true, row: rows[0] });
   }
 
+  async function handled(body) {
+    const id = String(body.id || "");
+    if (!/^sr_[0-9a-f]{32}$/.test(id)) return json(400, { code: "bad_request", error: "Which report?" });
+    const row = await store.getReport(id);
+    const made = sr.handledOf(row, body.empIds);
+    if (made.status !== 200) return json(made.status, made.error);
+    const rows = await store.patchReport(id, made.patch);
+    if (!rows.length) return json(409, { code: "changed", error: "The report was accepted or rejected meanwhile. Refresh." });
+    return json(200, { ok: true, row: rows[0] });
+  }
+
   async function decide(body, who) {
     const d = sr.decision(body, who, now());
     if (d.error) return json(400, d.error);
@@ -579,6 +590,7 @@ function makeHandler(deps) {
       if (!who) return json(401, { code: "needs_reauth", error: "Sign in to the HR portal first." });
       if (action === "list") return await list(body);
       if (action === "decide") return await decide(body, who);
+      if (action === "handled") return await handled(body);
       if (action === "edit") return await edit(body, who);
       return json(400, { code: "bad_request", error: "Unknown action." });
     } catch (err) {

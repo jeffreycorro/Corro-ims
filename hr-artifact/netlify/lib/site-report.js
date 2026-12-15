@@ -770,6 +770,23 @@ function otSummary(ot) {
   return "";
 }
 
+/* HR accepted some people on a morning report. Status stays New until every
+   person is handled; Accept then uses decision(). handled ids merge. */
+function handledOf(row, empIds) {
+  if (!row) return { status: 404, error: { code: "not_found", error: "That report is not on file." } };
+  if (row.status !== "New") return { status: 400, error: { code: "not_waiting", error: "That report is not waiting." } };
+  const prev = row.applied && typeof row.applied === "object" && !Array.isArray(row.applied) ? row.applied : {};
+  const seen = {};
+  const ids = [];
+  (Array.isArray(prev.handled) ? prev.handled : []).concat(Array.isArray(empIds) ? empIds : []).forEach(function (id) {
+    const s = str(id);
+    if (!s || seen[s]) return;
+    seen[s] = true;
+    ids.push(s);
+  });
+  return { status: 200, patch: { applied: Object.assign({}, prev, { handled: ids.slice(0, 400) }) } };
+}
+
 function decision(body, who, now) {
   const status = str(body && body.status);
   if (STATUSES.indexOf(status) < 0) return { error: { code: "bad_status", error: "Accept or reject." } };
@@ -836,6 +853,7 @@ module.exports = {
   decision,
   dmCheckOf,
   editPeople,
+  handledOf,
   fileKindOf,
   fileName,
   filesOf,

@@ -49,7 +49,7 @@ describe("2026-12-14c Site Reports: every waiting day, in order, plainly", () =>
   afterEach(() => { global.fetch = realFetch; });
 
   it("is build 2026-12-14c", () => {
-    assert.match(fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8"), /const BUILD = "2026-12-14d"/);
+    assert.match(fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8"), /const BUILD = "2026-12-15a"/);
   });
 
   it("lists the oldest day first, so an afternoon comes before the next morning", () => {
@@ -58,7 +58,7 @@ describe("2026-12-14c Site Reports: every waiting day, in order, plainly", () =>
   });
 
   it("ADMINS and Admins 2 on Daily Manpower are the CORCONDEV Office: no site question", () => {
-    const g = sr.groupReports([office("a", "2026-12-14", "am")])[0];
+    const g = sr.groupReports([office("a", "2026-12-14", "pm")])[0];
     const dm = { e1: { onDay: true, s: "Present", site: "ADMINS" }, e2: { onDay: true, s: "Present", site: "Admins 2" }, e3: { onDay: true, s: "Present", site: "UP She Shelter" } };
     const plan = sr.planAccept(g, (id) => dm[id], {}, pay.paySiteForPin);
     assert.deepEqual(plan.conflicts.map((c) => [c.name, c.f, c.have]), [["Bayutas, Nelson", "site", "UP She Shelter"]], "only the real difference is asked");
