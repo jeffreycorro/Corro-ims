@@ -93,9 +93,9 @@ describe("2026-12-15c who is working", () => {
     }, store));
   }
 
-  it("is build 2026-12-15e and the header can switch person", () => {
+  it("is build 2026-12-15f and the header can switch person", () => {
     const html = fs.readFileSync(path.join(ROOT, "public/index.html"), "utf8");
-    assert.match(html, /const BUILD = "2026-12-15e"/);
+    assert.match(html, /const BUILD = "2026-12-15f"/);
     assert.match(html, /id="hr-operator-slot"/);
     const ui = fs.readFileSync(path.join(ROOT, "public/hr-operator.js"), "utf8");
     assert.match(ui, /Who is working\?/);
