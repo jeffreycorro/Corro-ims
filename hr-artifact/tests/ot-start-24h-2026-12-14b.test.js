@@ -49,7 +49,7 @@ const here = [{ empId: "e1253", present: true }];
 
 describe("2026-12-14b OT start is any half hour", () => {
   it("is build 2026-12-14b", () => {
-    assert.match(html, /const BUILD = "2026-12-15a"/);
+    assert.match(html, /const BUILD = "2026-12-15b"/);
   });
 
   it("the Starts list is 12:00 AM through 11:30 PM, and 6:00 PM is selected when nothing is chosen", () => {
