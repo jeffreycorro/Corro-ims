@@ -352,7 +352,7 @@ describe("2026-12-08j the phone page", () => {
   it("Time in and Time out wait for a location, and say so", () => {
     assert.match(src, /var ok = !!me && !!shot && !!fix && !busy;/);
     assert.match(src, /if \(busy \|\| !me \|\| !shot \|\| !fix\) return;/);
-    assert.match(page, /id="punch-need"[^>]*>Time in and Time out open when your location is found\./);
+    assert.match(page, /id="punch-need"[^>]*>The buttons open when your location is found\./); /* 15h: four buttons */
     assert.match(src, /gpsError: "",/);
   });
 
@@ -474,6 +474,6 @@ describe("2026-12-08j the offline worker", () => {
 
 describe("2026-12-08j build", () => {
   it("is build 2026-12-09j", () => {
-    assert.match(html, /const BUILD = "2026-12-15g"/);
+    assert.match(html, /const BUILD = "2026-12-15h"/);
   });
 });

@@ -48,6 +48,12 @@
   .punch button{min-height:72px;font-size:20px;color:#fff;border:0}
   .punch .in{background:var(--in)}
   .punch .out{background:var(--out)}
+  .ot-h{margin:16px 0 6px;padding-top:12px;border-top:1px solid var(--line);font-weight:700}
+  .punch.ot button{min-height:58px;font-size:18px;background:#fff;color:var(--warn);border:2px solid var(--warn)}
+  .ask{border:2px solid var(--warn);background:#fff7e6;border-radius:10px;padding:12px;margin-top:10px}
+  .ask .row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+  .ask .row button{min-height:52px}
+  .ask .row button:first-child{background:var(--warn);border-color:var(--warn);color:#fff}
   .consent{font-size:12.5px;color:var(--muted);margin:12px 2px 0}
   .msg{padding:12px 14px;border-radius:10px;margin:12px 0;font-weight:500}
   .msg.err{background:#fbecec;color:var(--err);border:1px solid #efc7c7}
@@ -109,10 +115,15 @@
       <button type="button" class="in" data-kind="in" disabled>Time in</button>
       <button type="button" class="out" data-kind="out" disabled>Time out</button>
     </div>
-    <div class="need" id="punch-need" hidden>Time in and Time out open when your location is found.<span class="ceb">Mo-abli ang Time in ug Time out kung makita na ang imong lokasyon.</span></div>
+    <div class="ot-h">Overtime<span class="ceb">Kung mag-overtime: pag-Time out una, dayon OT in. Inig human, OT out.</span></div>
+    <div class="punch ot">
+      <button type="button" data-kind="ot_in" disabled>OT in</button>
+      <button type="button" data-kind="ot_out" disabled>OT out</button>
+    </div>
+    <div class="need" id="punch-need" hidden>The buttons open when your location is found.<span class="ceb">Mo-abli ang mga buton kung makita na ang imong lokasyon.</span></div>
     <div id="punch-msg"></div>
-    <p class="consent" id="consent">By tapping Time in or Time out, I agree that CORCONDEV records my photo, location (GPS) and the time for attendance and payroll only (Data Privacy Act of 2012).
-      <span class="ceb">Sa pag-tap sa Time in o Time out, mouyon ko nga irekord sa CORCONDEV ang akong litrato, lokasyon (GPS) ug oras para lang sa attendance ug payroll.</span></p>
+    <p class="consent" id="consent">By tapping Time in, Time out, OT in or OT out, I agree that CORCONDEV records my photo, location (GPS) and the time for attendance and payroll only (Data Privacy Act of 2012).
+      <span class="ceb">Sa pag-tap sa Time in, Time out, OT in o OT out, mouyon ko nga irekord sa CORCONDEV ang akong litrato, lokasyon (GPS) ug oras para lang sa attendance ug payroll.</span></p>
   </section>
 
   <section class="card done" id="done" hidden></section>
@@ -160,6 +171,8 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
+  var KIND_LABEL = { "in": "Time in", "out": "Time out", "ot_in": "OT in", "ot_out": "OT out" };
+  function kindLabel(k) { return KIND_LABEL[k] || "Time in"; }
   function serverNow() { return new Date(Date.now() + offset); }
   /* The server's clock, from an answer that took t0..t1 on the phone. Kept so
      a page opened with no signal still stamps the server's time, and sent
@@ -184,6 +197,7 @@
     if (sync.session && sync.perf != null && window.performance) info.perfElapsed = Math.round(performance.now() - sync.perf);
     return info;
   }
+  function manilaDay(d) { return new Date(d.getTime() + 8 * 3600 * 1000).toISOString().slice(0, 10); }
   function manila(d, opts) {
     try { return d.toLocaleString("en-PH", Object.assign({ timeZone: "Asia/Manila" }, opts)); }
     catch (e) { return d.toString(); }
@@ -487,7 +501,7 @@
     var g = c.getContext("2d");
     g.drawImage(src, sx, sy, sw, sh, 0, 0, W, H);
     var lines = [
-      (kind === "in" ? "TIME IN" : "TIME OUT") + "  ·  " + me.name,
+      kindLabel(kind).toUpperCase() + "  ·  " + me.name,
       manila(at, { weekday: "short", day: "numeric", month: "short", year: "numeric" }) + "  " + manila(at, { hour: "numeric", minute: "2-digit", second: "2-digit" }) + " PH",
       fix ? fix.lat.toFixed(6) + ", " + fix.lng.toFixed(6) + "  ±" + Math.round(fix.accuracy) + " m" : "No location (" + (gpsError || "off") + ")",
       "CORCONDEV HR time clock" + (navigator.onLine === false ? "  ·  no signal" : ""),
@@ -523,6 +537,35 @@
     Array.prototype.forEach.call(document.querySelectorAll("[data-kind]"), function (b) { b.disabled = !ok; });
     var need = $("punch-need");
     if (need) need.hidden = !(me && shot && !fix);
+  }
+  /* 15h: the taps crews mix up. On 10 Dec a whole site tapped Time in and
+     Time out a second time for their overtime. The page asks once; it never
+     changes the tap by itself. Returns null when there is nothing to ask. */
+  function askFor(kind, hour, openOt) {
+    if (kind === "in" && hour >= 16) return { other: "ot_in", text: "Is this the start of your overtime?", ceb: "Sugod ba kini sa imong overtime?" };
+    if (kind === "out" && openOt) return { other: "ot_out", text: "You tapped OT in. Is this the end of your overtime?", ceb: "Naka-OT in ka. Human na ba ang imong overtime?" };
+    if (kind === "ot_in" && hour >= 5 && hour < 15) return { other: "in", text: "OT in is only for overtime. Is this the start of your work day?", ceb: "Para ra sa overtime ang OT in. Sugod ba kini sa imong trabaho karong adlawa?" };
+    return null;
+  }
+  /* This person's last overtime tap on this phone today, sent or waiting. */
+  function otOpenFor(name) {
+    var pend = store(PENDING_KEY, []).filter(function (p) { return p && p._name === name && /^ot_/.test(p.kind); });
+    if (pend.length) return pend[pend.length - 1].kind === "ot_in";
+    var now = serverNow();
+    var today = manilaDay(now), last = manilaDay(new Date(now.getTime() - 8 * 3600 * 1000)); /* last night, until 8 AM */
+    var hit = store(RECENT_KEY, []).filter(function (r) { return r && (r.date === today || r.date === last) && r.name === name && /^ot_/.test(r.kind); })[0];
+    return !!hit && hit.kind === "ot_in";
+  }
+  function tapKind(kind) {
+    if (busy || !me || !shot || !fix) return;
+    var hour = new Date(serverNow().getTime() + 8 * 3600 * 1000).getUTCHours();
+    var q = askFor(kind, hour, otOpenFor(me.name));
+    if (!q) { doPunch(kind); return; }
+    $("punch-msg").innerHTML = '<div class="ask" role="alert"><b>' + esc(q.text) + '</b><span class="ceb">' + esc(q.ceb) + "</span>"
+      + '<div class="row"><button type="button" data-ask="' + esc(q.other) + '">Yes, ' + esc(kindLabel(q.other)) + "</button>"
+      + '<button type="button" data-ask="' + esc(kind) + '">No, ' + esc(kindLabel(kind)) + "</button></div></div>";
+    var box = $("punch-msg").querySelector(".ask");
+    if (box && box.scrollIntoView) box.scrollIntoView({ block: "nearest" });
   }
   function doPunch(kind) {
     if (busy || !me || !shot || !fix) return;
@@ -569,21 +612,23 @@
     });
   }
   function remember(out, kind) {
-    var list = store(RECENT_KEY, []).filter(function (r) { return r && r.date === out.date; });
-    list.unshift({ name: out.name, kind: out.kind || kind, clock: out.clock, date: out.date });
+    /* 15h: the day it was tapped. An OT out at 1 AM is filed to the night before. */
+    var day = out.at && isFinite(Date.parse(out.at)) ? manilaDay(new Date(out.at)) : out.date;
+    var list = store(RECENT_KEY, []).filter(function (r) { return r && r.date === day; });
+    list.unshift({ name: out.name, kind: out.kind || kind, clock: out.clock, date: day });
     keep(RECENT_KEY, list.slice(0, 12));
     drawRecent();
   }
   function drawRecent() {
-    var today = new Date(serverNow().getTime() + 8 * 3600 * 1000).toISOString().slice(0, 10); /* Manila date */
+    var today = manilaDay(serverNow());
     var list = store(RECENT_KEY, []);
     var pend = store(PENDING_KEY, []);
     var items = pend.map(function (p) {
-      return "<li><b>" + esc(p.kind === "in" ? "Time in" : "Time out") + "</b> — " + esc(p._name || "") + " — <i>not sent yet</i></li>";
+      return "<li><b>" + esc(kindLabel(p.kind)) + "</b> — " + esc(p._name || "") + " — <i>not sent yet</i></li>";
     }).concat(list.filter(function (r) {
       return r && r.date === today;
     }).map(function (r) {
-      return "<li><b>" + esc(r.kind === "in" ? "Time in" : "Time out") + "</b> " + esc(r.clock) + " — " + esc(r.name) + "</li>";
+      return "<li><b>" + esc(kindLabel(r.kind)) + "</b> " + esc(r.clock) + " — " + esc(r.name) + "</li>";
     }));
     $("recent").innerHTML = items.join("");
     $("recent-card").hidden = !items.length;
@@ -600,7 +645,7 @@
         ? '<div class="msg wait">Recorded ' + esc(w.level === "other" ? "at " + w.at : distText(w.m) + " from " + w.site) + ". HR will check it."
           + '<span class="ceb">Narekord ' + esc(w.level === "other" ? "sa " + w.at : distText(w.m) + " gikan sa " + w.site) + ". Susihon kini sa HR.</span></div>"
         : "")
-      + '<div class="big">' + esc(out.kind === "out" ? "TIME OUT" : "TIME IN") + " " + esc(out.clock) + "</div>"
+      + '<div class="big">' + esc(kindLabel(out.kind).toUpperCase()) + " " + esc(out.clock) + "</div>"
       + "<div>" + esc(out.name) + (out.empNo ? ' <span class="muted">· No. ' + esc(out.empNo) + "</span>" : "") + "</div>"
       + '<div class="muted">' + esc(manila(new Date(out.at), { weekday: "long", day: "numeric", month: "long", year: "numeric" })) + " (server time)</div>"
       + '<img src="' + esc(p.photo) + '" alt="The picture that was sent">'
@@ -628,7 +673,7 @@
     var p = list[0];
     send(p).then(function (out) {
       keep(PENDING_KEY, store(PENDING_KEY, []).filter(function (x) { return x.clientId !== p.clientId; }));
-      $("top-msg").innerHTML = '<div class="msg ok">Sent: ' + esc((out.kind === "out" ? "Time out" : "Time in") + " — " + out.name) + " (" + esc(out.clock) + (out.offline ? ", sent " + esc(out.arrivedClock) : "") + ").</div>";
+      $("top-msg").innerHTML = '<div class="msg ok">Sent: ' + esc(kindLabel(out.kind) + " — " + out.name) + " (" + esc(out.clock) + (out.offline ? ", sent " + esc(out.arrivedClock) : "") + ").</div>";
       flushing = false;
       drawRecent();
       flush();
@@ -667,7 +712,11 @@
   $("cam-take").onclick = takeFromVideo;
   $("cam-file").addEventListener("change", function (ev) { takeFromFile(ev.target.files && ev.target.files[0]); ev.target.value = ""; });
   Array.prototype.forEach.call(document.querySelectorAll("[data-kind]"), function (b) {
-    b.addEventListener("click", function () { doPunch(b.getAttribute("data-kind")); });
+    b.addEventListener("click", function () { tapKind(b.getAttribute("data-kind")); });
+  });
+  $("punch-msg").addEventListener("click", function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest("button[data-ask]") : null;
+    if (b) doPunch(b.getAttribute("data-ask"));
   });
   window.addEventListener("online", flush);
   setInterval(flush, 20000);

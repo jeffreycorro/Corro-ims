@@ -321,6 +321,7 @@
       noOt: noOt
     };
     if (Array.isArray(src.otEditLog) && src.otEditLog.length) out.otEditLog = src.otEditLog.map(function (x) { return Object.assign({}, x); });
+    if (src.added && typeof src.added === "object") out.added = Object.assign({}, src.added); /* 15h: who added them, and why */
     if (Array.isArray(src.proof)) out.proof = src.proof.map(function (x) { return Object.assign({}, x); });
     if (kind === "plan") {
       out.task = String(src.task || (noOt ? "No OT" : "")).trim();
@@ -850,6 +851,7 @@
       + '<button class="btn pri" type="button" id="otf-new">New filing</button>'
       + '<button class="btn' + (tab === "list" ? " pri" : "") + '" type="button" data-otf-tab="list">Filings</button>'
       + '<button class="btn' + (tab === "summary" ? " pri" : "") + '" type="button" data-otf-tab="summary">Summary</button>'
+      + (root.hrOtMatch ? '<button class="btn' + (tab === "match" ? " pri" : "") + '" type="button" data-otf-tab="match">Match with phone</button>' : "")
       + "</div>"
       + '<div class="note" style="margin-bottom:12px">File the Afternoon Overtime Plan and the Morning OT Report for one project and one date. '
       + "Pick each person from the employee list. Hours, start, and end are on the row, or mark No OT. "
@@ -857,6 +859,7 @@
       + "Both the department head and HR signatures are what counts for OT.</div>";
     if (tab === "edit") html += editHtml(model);
     else if (tab === "summary") html += summaryHtml(model);
+    else if (tab === "match" && root.hrOtMatch) html += root.hrOtMatch.tabHtml(root);
     else html += detailHtml(model) + listHtml(model);
     return html;
   }
@@ -905,6 +908,7 @@
         noOtNote: r.noOtNote || "",
         notInPlanReason: r.notInPlanReason || "",
         otEditLog: r.otEditLog || [],
+        added: r.added || null,
         proof: r.proof || []
       };
     });
@@ -1064,6 +1068,7 @@
         noOtNote: g("[data-otf-note]"),
         notInPlanReason: (tr.querySelector("[data-otf-extra]") ? tr.querySelector("[data-otf-extra]").value : (prev.notInPlanReason || "")),
         otEditLog: prev.otEditLog || [],
+        added: prev.added || null,
         proof: prev.proof || [],
         empNo: prev.empNo || "",
         name: prev.name || ""
@@ -1469,6 +1474,7 @@
     filings: filings,
     kindOf: kindOf,
     linkReport: linkReport,
+    openNew: openNew,
     pageHtml: pageHtml,
     paint: paint,
     planActual: planActual,

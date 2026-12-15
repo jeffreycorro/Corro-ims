@@ -5,12 +5,12 @@
  *
  * Employee (no login, corcondev-hr.netlify.app/clock):
  *   roster  {}                                        → {now, people:[{id, name}]}
- *   punch   {clientId, empId, kind, photo, [empNo: old pages only],
+ *   punch   {clientId, empId, kind: in|out|ot_in|ot_out (15h), photo, [empNo: old pages only],
  *            sentAt, clock:{synced, sameSession, perfElapsed, phoneElapsed},
  *            lat, lng, accuracy, gpsError,
  *            takenAt, phoneTime}                      → {at, clock, date, name}
  * HR (signed in):
- *   list    {from, to}                                → {rows, photos:{path: url}}
+ *   list    {from, to, [photos: false]}               → {rows, photos:{path: url}}
  *   decide  {ids, status, note, applied}              → {rows}
  *
  * Punches live in public.hr_time_punches
@@ -129,6 +129,15 @@ function defaultStore() {
     async getPunch(id) {
       const rows = await supabase.rest({ method: "GET", path: TABLE, query: "id=eq." + enc(id) + "&select=*" });
       return Array.isArray(rows) && rows[0] ? rows[0] : null;
+    },
+    /* 15h: the OT ins an OT out may be closing. Not rejected, newest first. */
+    async lastOtIns(empId) {
+      const rows = await supabase.rest({
+        method: "GET",
+        path: TABLE,
+        query: "emp_id=eq." + enc(empId) + "&kind=eq.ot_in&status=neq.Rejected&order=punched_at.desc&limit=10&select=work_date,punched_at,counted_at",
+      });
+      return Array.isArray(rows) ? rows : [];
     },
     async insertPunch(row) {
       const post = function (body) {
@@ -265,10 +274,14 @@ function makeHandler(deps) {
     const hit = r.list.filter(function (p) { return p.id === pid; })[0];
     const live = hit ? r.byId[hit.empId] || null : null;
     const sites = clock.pinnedSites(await store.projects());
+    let otIns = [];
+    if (live && String(body.kind || "").toLowerCase() === "ot_out" && typeof store.lastOtIns === "function") {
+      try { otIns = await store.lastOtIns(live.id); } catch (e) { otIns = []; /* the time of day decides the date */ }
+    }
     const made = clock.punchRow(body, live, {
       ip: ip,
       userAgent: (event.headers && (event.headers["user-agent"] || event.headers["User-Agent"])) || "",
-    }, at, sites);
+    }, at, sites, otIns);
     if (made.status !== 200) {
       if (made.error.code === "wrong_emp_no") {
         throttle.miss("ip:" + ip, t);
@@ -277,7 +290,13 @@ function makeHandler(deps) {
       return json(made.status, made.error);
     }
     await store.putPhoto(made.row.photo_path, made.photo);
-    const saved = await store.insertPunch(made.row);
+    let saved;
+    try {
+      saved = await store.insertPunch(made.row);
+    } catch (err) {
+      if (!clock.isOtKind(made.row.kind) || !clock.kindNotReady(err)) throw err;
+      return json(503, { code: "ot_not_ready", error: "OT in and OT out are not open yet. Tell HR. Wala pa maablihi ang OT in ug OT out. Sultihi ang HR." });
+    }
     if (!saved) {
       const had = await store.getPunch(made.row.id);
       return json(200, Object.assign(clock.receipt(had || made.row), { repeat: true, now: at.toISOString() }));
@@ -292,7 +311,9 @@ function makeHandler(deps) {
     const rows = await store.listPunches(range.from, range.to);
     const paths = rows.map(function (r) { return r.photo_path; }).filter(Boolean);
     let photos = {};
-    try { photos = await store.signPhotos(paths); } catch (e) { photos = {}; }
+    if (body.photos !== false) {
+      try { photos = await store.signPhotos(paths); } catch (e) { photos = {}; }
+    }
     return json(200, { ok: true, from: range.from, to: range.to, rows: rows, photos: photos });
   }
 

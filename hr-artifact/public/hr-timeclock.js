@@ -165,6 +165,9 @@
   }
 
   /* ---- punches → one line per person per day ---- */
+  var KIND_LABEL = { "in": "Time in", "out": "Time out", "ot_in": "OT in", "ot_out": "OT out" };
+  function isOtPunch(p) { return !!p && (p.kind === "ot_in" || p.kind === "ot_out"); }
+
   function groupPunches(rows) {
     var map = {};
     var order = [];
@@ -184,11 +187,19 @@
       var live = g.punches.filter(function (p) { return p.status !== "Rejected"; });
       var ins = live.filter(function (p) { return p.kind === "in"; });
       var outs = live.filter(function (p) { return p.kind === "out"; });
+      /* 2026-12-15h: overtime taps. Proof for the OT reports; they never
+         become the day's time in or time out. */
+      g.otIns = live.filter(function (p) { return p.kind === "ot_in"; });
+      g.otOuts = live.filter(function (p) { return p.kind === "ot_out"; });
+      g.otIn = g.otIns[0] || null;
+      g.otOut = g.otOuts.length ? g.otOuts[g.otOuts.length - 1] : null;
       g.ins = ins;
       g.outs = outs;
       g.firstIn = ins[0] || null;
       g.lastOut = outs.length ? outs[outs.length - 1] : null;
       g.waiting = g.punches.filter(function (p) { return p.status === "New"; });
+      /* only overtime taps wait: Accept must not touch Daily Manpower again */
+      g.otOnly = g.waiting.length > 0 && g.waiting.every(function (p) { return isOtPunch(p); });
       g.status = g.waiting.length ? "New"
         : live.length ? "Accepted"
         : "Rejected";
@@ -209,9 +220,9 @@
     var out = [];
     var pin = c.pin && okLatLng(num(c.pin.lat), num(c.pin.lng)) ? c.pin : null;
     var radius = pin && num(pin.radius) > 0 ? num(pin.radius) : DEFAULT_RADIUS_M;
-    var live = (g.ins || []).concat(g.outs || []);
+    var live = (g.ins || []).concat(g.outs || [], g.otIns || [], g.otOuts || []);
     live.forEach(function (p) {
-      var label = p.kind === "in" ? "Time in" : "Time out";
+      var label = KIND_LABEL[p.kind] || "Time out";
       var lat = num(p.lat), lng = num(p.lng);
       if (!okLatLng(lat, lng)) {
         out.push({ k: "no_gps", level: "bad", text: label + ": no GPS" + (p.gps_error ? " (" + p.gps_error + ")" : "") });
@@ -241,6 +252,8 @@
     if ((g.outs || []).length && !(g.ins || []).length) out.push({ k: "out_without_in", level: "bad", text: "Time out without a time in" });
     if ((g.ins || []).length && !(g.outs || []).length && c.today && g.date < c.today) out.push({ k: "no_out", level: "warn", text: "No time out that day" });
     if ((g.ins || []).length > 1 || (g.outs || []).length > 1) out.push({ k: "repeat", level: "info", text: "Punched more than once — first in and last out are used" });
+    if ((g.otOuts || []).length && !(g.otIns || []).length) out.push({ k: "ot_out_without_in", level: "warn", text: "OT out without an OT in" });
+    if ((g.otIns || []).length && !(g.otOuts || []).length && c.today && g.date < c.today) out.push({ k: "no_ot_out", level: "warn", text: "No OT out that night" });
     if (c.emp && c.photo201 === false) out.push({ k: "no_201_photo", level: "warn", text: "No 201 photo to compare the selfie with" });
     var dm = c.dm || {};
     if (dm.exists && dm.onDay && dm.s && !WORKING.test(str(dm.s).trim())) {
@@ -291,11 +304,18 @@
     return m;
   }
 
+  function otTimes(g) {
+    return { in: g.otIn ? clockOf(timeOf(g.otIn)) : "", out: g.otOut ? clockOf(timeOf(g.otOut)) : "" };
+  }
+
   /* What Accept writes. Only empty cells, unless HR chose the phone time
      for a cell that already has a different time. opts (2026-12-09a):
        edit   {in, out} HR typed in the Accept boxes; "" = leave the cell */
   function planAccept(g, dm, choice, opts) {
     var o = opts || {};
+    if (g.otOnly) {
+      return { want: {}, set: {}, kept: {}, conflicts: [], punched: {}, proposed: {}, edited: {}, errors: [], lateMin: 0, ot: otTimes(g) };
+    }
     var punched = { in: g.firstIn ? clockOf(timeOf(g.firstIn)) : "", out: g.lastOut ? clockOf(timeOf(g.lastOut)) : "" };
     var proposed = { in: punched.in, out: punched.out };
     var want = { in: proposed.in, out: proposed.out };
@@ -323,7 +343,7 @@
     });
     return {
       want: want, set: set, kept: kept, conflicts: conflicts,
-      punched: punched, proposed: proposed, edited: edited, errors: errors,
+      punched: punched, proposed: proposed, edited: edited, errors: errors, ot: otTimes(g),
       lateMin: lateMinutes(set.in || (kept.in == null ? want.in : "")),
     };
   }
@@ -443,7 +463,7 @@
     var typed = has((tc.edit || {})[g.key], f) ? str(tc.edit[g.key][f]) : p.proposed[f];
     var notes = [];
     if (p.edited[f]) notes.push('<span class="lbl">Edited by HR' + (p.want[f] ? ": <b>" + esc(p.want[f]) + "</b>" : " — this cell is left as it is") + " · phone " + esc(p.punched[f] || "none") + "</span>");
-    if (f === "in" && p.lateMin > 0) notes.push('<span class="pill warn" style="white-space:normal;display:inline-block">Late ' + p.lateMin + " min on payroll (₱" + p.lateMin + ")</span>");
+    if (f === "in" && p.lateMin > 0) notes.push('<span class="pill warn" style="white-space:normal;display:inline-block">Late ' + p.lateMin + " min on payroll</span>");
     return '<div style="margin-top:6px"><label class="lbl" style="display:block">' + (f === "in" ? "Time in" : "Time out") + " to Daily Manpower</label>"
       + '<input data-tc-time="' + esc(g.key) + '" data-tc-field="' + f + '" value="' + esc(typed) + '" placeholder="type a time" title="Clear it to leave this Daily Manpower cell as it is" inputmode="text" autocomplete="off" style="width:104px">'
       + (notes.length ? '<div style="margin-top:3px;max-width:220px;line-height:1.35">' + notes.join("<br>") + "</div>" : "")
@@ -451,8 +471,8 @@
   }
   /* What an accepted day wrote, from the punch's applied record. */
   function wroteLine(g, f) {
-    if (g.status !== "Accepted") return "";
-    var hit = g.punches.filter(function (p) { return p.status === "Accepted" && p.applied && p.applied.set; }).pop();
+    if (g.status !== "Accepted" && !g.otOnly) return "";
+    var hit = g.punches.filter(function (p) { return !isOtPunch(p) && p.status === "Accepted" && p.applied && p.applied.set; }).pop();
     if (!hit) return "";
     var v = str(hit.applied.set[f]);
     var keptV = hit.applied.kept ? str(hit.applied.kept[f]) : "";
@@ -477,6 +497,15 @@
       + (p.status === "Accepted" ? ' <span class="pill ok">accepted</span>' : p.status === "Rejected" ? ' <span class="pill mut">rejected</span>' : "")
       + (okLatLng(lat, lng) ? '<br><a href="' + esc(mapUrl(lat, lng)) + '" target="_blank" rel="noopener">Map</a>' + (num(p.accuracy_m) != null ? ' <span class="lbl">±' + Math.round(num(p.accuracy_m)) + " m</span>" : "") : '<br><span class="lbl">no GPS</span>')
       + "</div></div>";
+  }
+
+  function otCell(g, photos) {
+    if (!g.otIn && !g.otOut) return '<span class="lbl">—</span>';
+    var part = function (label, p) {
+      var next = p && dayOf(timeOf(p)) > g.date ? ' <span class="lbl">after midnight</span>' : "";
+      return '<div style="margin-bottom:6px"><span class="lbl">' + label + next + "</span>" + (p ? punchCell(p, photos) : '<div class="lbl">not tapped</div>') + "</div>";
+    };
+    return part("OT in", g.otIn) + part("OT out", g.otOut) + '<span class="lbl">for checking the OT report only</span>';
   }
 
   /* The 201 photo, for HR to compare with the selfie. In order: an image kept
@@ -538,7 +567,7 @@
       ["Allow location and camera when the phone asks.", "Tugoti ang location ug camera kung mangutana ang phone."],
       ["Pick your name.", "Pilia ang imong ngalan."],
       ["Take a picture of your face.", "Kuhai og litrato ang imong nawong."],
-      ["Tap Time in or Time out.", "Pindota ang Time in o Time out."],
+      ["Tap Time in or Time out. For overtime, OT in or OT out.", "Pindota ang Time in o Time out. Kung overtime, OT in o OT out."],
     ];
     /* One A4 page with the letterhead and a site name (2026-12-08j: five
        steps and the no-signal box, so the QR is 72 mm and the spacing tight). */
@@ -613,7 +642,7 @@
 
     var h = '<div class="card"><div class="card-h"><h3>Phone Time Clock</h3><div class="sp">'
       + '<span class="lbl">punches wait here until HR accepts them</span></div></div><div class="card-b stack">'
-      + '<div class="note">Workers open <b>' + esc(link) + '</b> on their phone, pick their name, take a selfie and tap Time in or Time out. '
+      + '<div class="note">Workers open <b>' + esc(link) + '</b> on their phone, pick their name, take a selfie and tap Time in or Time out. For overtime they tap OT in and OT out: those check the OT reports (OT Reports → Match with phone) and never fill Daily Manpower or pay. '
       + 'The employee number fills itself from the 201 file, so <b>check each selfie against the 201 photo</b> before you Accept. '
       + 'A punch needs a location. With no signal it waits on the phone and counts at the time of the picture; a changed phone clock is flagged red. '
       + 'The time is the server\'s, not the phone\'s. <b>Nothing here reaches Daily Manpower or payroll until you press Accept</b>, and Accept fills only an empty time in / time out.</div>'
@@ -657,7 +686,7 @@
     Object.keys(bySite).sort().forEach(function (site) {
       var list = bySite[site].sort(function (a, b) { return a.name.localeCompare(b.name); });
       h += '<div class="card"><div class="card-h"><h3>' + esc(site) + '</h3><div class="sp"><span class="lbl">' + list.length + " " + (list.length === 1 ? "person" : "people") + "</span></div></div>"
-        + '<div class="tw"><table><thead><tr><th>Name</th><th>201 photo</th><th>Time in</th><th>Time out</th><th>Daily Manpower now</th><th>Flags</th><th></th></tr></thead><tbody>';
+        + '<div class="tw"><table><thead><tr><th>Name</th><th>201 photo</th><th>Time in</th><th>Time out</th><th>Overtime</th><th>Daily Manpower now</th><th>Flags</th><th></th></tr></thead><tbody>';
       list.forEach(function (g) {
         var dm = g.ctx.dm;
         var choice = tc.choice[g.key] || {};
@@ -680,8 +709,9 @@
         }
         h += "<tr><td class=\"nm\">" + esc(g.name) + (g.empNo ? '<br><span class="lbl">' + esc(g.empNo) + "</span>" : "") + "</td>"
           + "<td>" + photo201Cell(photo201Of(host, g.ctx.emp)) + "</td>"
-          + "<td>" + punchCell(g.firstIn, tc.photos) + (g.status === "New" ? timeBox(g, "in", tc) : wroteLine(g, "in")) + "</td>"
-          + "<td>" + punchCell(g.lastOut, tc.photos) + (g.status === "New" ? timeBox(g, "out", tc) : wroteLine(g, "out")) + "</td>"
+          + "<td>" + punchCell(g.firstIn, tc.photos) + (g.status === "New" && !g.otOnly ? timeBox(g, "in", tc) : wroteLine(g, "in")) + "</td>"
+          + "<td>" + punchCell(g.lastOut, tc.photos) + (g.status === "New" && !g.otOnly ? timeBox(g, "out", tc) : wroteLine(g, "out")) + "</td>"
+          + "<td>" + otCell(g, tc.photos) + "</td>"
           + "<td>" + (dm.exists ? (dm.onDay ? "In <b>" + esc(dm.in || "—") + "</b> · Out <b>" + esc(dm.out || "—") + "</b><br><span class=\"lbl\">" + esc(dm.s || "") + "</span>" : '<span class="lbl">not on the day</span>') : '<span class="lbl">day not started</span>')
           + conflictHtml + "</td>"
           + "<td>" + (g.flags.length ? g.flags.map(flagHtml).join("") : '<span class="pill ok">no flags</span>') + "</td>"
@@ -777,13 +807,18 @@
         status: "Accepted",
         applied: {
           date: g.date, empId: g.empId, set: plan.set, kept: plan.kept, wroteDaily: wrote,
-          punched: plan.punched, proposed: plan.proposed, edited: plan.edited, lateMin: plan.lateMin,
+          punched: plan.punched, proposed: plan.proposed, edited: plan.edited, lateMin: plan.lateMin, ot: plan.ot,
         },
       });
     }).then(function (j) {
       mergeRows(f.tc, j.rows || []);
       if (f.tc.edit) delete f.tc.edit[key];
       var bits = Object.keys(plan.set).map(function (k) { return (k === "in" ? "time in " : "time out ") + plan.set[k]; });
+      if (g.otOnly) {
+        toast(host, g.name + ": overtime times accepted. Daily Manpower is unchanged; check them in OT Reports → Match with phone", "ok");
+        rerender(host);
+        return true;
+      }
       toast(host, g.name + ": accepted" + (bits.length ? " — Daily Manpower now has " + bits.join(" and ") : " — Daily Manpower already had these times")
         + (plan.lateMin > 0 && plan.set.in ? " (late " + plan.lateMin + " min)" : ""), "ok");
       rerender(host);
@@ -973,6 +1008,8 @@
     contextFor: contextFor,
     projectFor: projectFor,
     isOffline: isOffline,
+    isOtPunch: isOtPunch,
+    KIND_LABEL: KIND_LABEL,
     timeOf: timeOf,
     dayOf: dayOf,
     flagsFor: flagsFor,

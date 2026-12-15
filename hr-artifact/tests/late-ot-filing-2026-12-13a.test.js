@@ -107,7 +107,7 @@ describe("late OT filing window", () => {
   it("is one constant of 2 days, and the phone uses that same window", () => {
     assert.equal(lib.LATE_OT_FILING_DAYS, 2);
     assert.match(page, /var LATE_OT_FILING_DAYS = 2;/);
-    assert.match(html, /const BUILD = "2026-12-15g"/);
+    assert.match(html, /const BUILD = "2026-12-15h"/);
     assert.match(html, /hrLateOtReviewHtml\(per\.from, per\.to\)/);
   });
 

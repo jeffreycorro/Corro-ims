@@ -394,7 +394,7 @@ describe("2026-12-08e 201 photo and the QR poster", () => {
 
 describe("2026-12-08e wiring", () => {
   it("is build 2026-12-08l and loads the time clock companion", () => {
-    assert.match(html, /const BUILD = "2026-12-15g"/);
+    assert.match(html, /const BUILD = "2026-12-15h"/);
     assert.match(shim, /loadCompanion\("\/hr-timeclock\.js", "data-hr-timeclock"\)/);
     assert.match(shim, /loadCompanion\("\/hr-qr\.js", "data-hr-qr"\)/);
   });
@@ -412,7 +412,7 @@ describe("2026-12-08e wiring", () => {
     assert.match(page, /if \(j\.now\) setSync\(Date\.parse\(j\.now\), t0, t1\)/, "server clock from each answer (2026-12-08j)");
     assert.match(page, /TARGET_BYTES = 100 \* 1024/);
     assert.match(page, /Data Privacy Act of 2012/);
-    assert.match(page, /Sa pag-tap sa Time in o Time out, mouyon ko/);
+    assert.match(page, /Sa pag-tap sa Time in, Time out, OT in o OT out, mouyon ko/);
     assert.doesNotMatch(page, /type="checkbox"/, "no tick box, by Jeffrey's choice");
     assert.match(page, /credentials: "omit"/);
     assert.match(page, /noindex, nofollow/);

@@ -47,12 +47,19 @@ function canResetPins(session) {
   return JEFFREY_EMAILS.indexOf(normEmail(session.email)) >= 0;
 }
 
+/* 2026-12-15h: people Jeffrey put on the HR list by name although their 201
+   says another department. Catherine A. Largo is the Safety Officer: "let
+   Catherine Largo add in the report . also put her name in HR list". Her 201
+   stays as it is, because payroll reads the department. */
+const EXTRA_HR_IDS = Object.freeze(["e1282"]);
+
 function isHrAdminEmployee(emp) {
   if (!emp || typeof emp !== "object") return false;
   if (emp.deleted === true || String(emp.deleted || "").toLowerCase() === "true") return false;
   const status = String(emp.status || "").trim();
   if (/^(separated|resigned|terminated|awol|inactive|retired|deceased)$/i.test(status)) return false;
   if (/^eoc$/i.test(status) || /end\s*of\s*contract/i.test(status)) return false;
+  if (EXTRA_HR_IDS.indexOf(String(emp.id || "")) >= 0) return true;
   const dept = String(emp.dept || "").trim().toLowerCase();
   const pos = String(emp.position || "").trim().toLowerCase();
   if (dept === "admin" || dept === "hr" || dept === "human resource" || dept === "human resources") return true;
@@ -221,6 +228,7 @@ function publicOperator(actor) {
 module.exports = {
   COOKIE_NAME,
   DECISION_COLUMNS,
+  EXTRA_HR_IDS,
   IDLE_MS,
   JEFFREY_EMAILS,
   PIN_RE,

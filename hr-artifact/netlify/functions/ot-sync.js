@@ -3,6 +3,7 @@
 const { json, requireSession } = require("../lib/session");
 const sync = require("../../public/hr-ot-sync");
 const runner = require("../lib/ot-sync-run");
+const hrOperator = require("../lib/hr-operator");
 
 function parseRange(body) {
   const from = sync.dayOf(body.from || body.date || "");
@@ -31,7 +32,12 @@ function createHandler(deps) {
       const session = sessionLib.requireSession(event);
       const body = JSON.parse(event.body || "{}");
       const op = String(body.op || "").trim();
-      const by = run.actorLabel(session);
+      /* 2026-12-15h: on the shared HR login the name is the person who entered
+         their PIN, not the mailbox. */
+      const actor = hrOperator.actorFrom(event, session);
+      const by = actor.ok && actor.shared
+        ? actor.name + " <" + actor.email + ">"
+        : run.actorLabel(session);
       const io = (deps && deps.io) || run.defaultIo();
 
       if (op === "dry-run" || op === "sync") {
@@ -111,6 +117,24 @@ function createHandler(deps) {
           manpower: result.manpower || [],
           syncError: result.syncError || "",
         });
+      }
+
+      if (op === "add-person") {
+        if (!actor.ok) return sessionLib.json(actor.status || 401, actor.body);
+        const result = await run.runReportAdd({
+          reportId: body.reportId,
+          empId: body.empId,
+          timeFrom: body.timeFrom,
+          timeTo: body.timeTo,
+          hours: body.hours,
+          description: body.description,
+          reason: body.reason,
+          phone: body.phone,
+          by: by,
+          io: io,
+        });
+        if (result.error) return sessionLib.json(result.status || 400, { error: result.error, code: result.code || "" });
+        return sessionLib.json(200, Object.assign({ op: op }, result));
       }
 
       if (op === "list") {
