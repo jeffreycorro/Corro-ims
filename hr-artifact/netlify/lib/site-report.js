@@ -511,8 +511,9 @@ function reportRow(body, ctx, now) {
    Report, whose hours reach Daily Manpower through the OT sync. */
 const OT_TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const OT_REASONS = Object.freeze(["Weather", "Materials/Equipment", "Other"]);
-/* 09g: "most of the time 5-6 is break" — overtime starts at 6 PM unless
-   the phone says otherwise (the afternoon picks 3-8 PM) */
+/* 09g: "most of the time 5-6 is break" — 6 PM when the phone sends no start.
+   2026-12-14b: a start may be any time of day. An until earlier than the
+   start is after midnight. The 12 h plan cap and the 14 h done cap stay. */
 const OT_START = "18:00";
 const OT_PLAN_MAX_HOURS = 12;
 const OT_DONE_MAX_HOURS = 14;

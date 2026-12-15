@@ -472,7 +472,9 @@ describe("2026-12-09g overtime from 6 PM", () => {
     assert.match(lsrc, /const start = \(plan && plan\.start\) \|\| OT_START;/);
     assert.doesNotMatch(src, /"17:00"/);
     assert.match(src, /var otPm = \{ on: false, start: "18:00",/);
-    assert.match(src, /for \(var m = 15 \* 60; m <= 20 \* 60; m \+= 30\)/, "still 3:00 to 8:00 PM to pick from");
+    assert.match(src, /for \(var m = 0; m < 24 \* 60; m \+= 30\)/, "any half hour, all day");
+    assert.match(src, /var pick = chosen \|\| "18:00";/, "nothing chosen stays on 6 PM");
+    assert.doesNotMatch(src, /m = 15 \* 60/);
     const byPid = { [pid("e1253")]: { empId: "e1253", name: "Dela Cruz, Juan" } };
     const noStart = lib.otPlanOf({ task: "pour", reason: "truck late", people: [{ id: pid("e1253"), until: "21:00" }] }, { byPid: byPid }, [{ empId: "e1253", present: true }]);
     assert.equal(noStart.ot.start, "18:00");
