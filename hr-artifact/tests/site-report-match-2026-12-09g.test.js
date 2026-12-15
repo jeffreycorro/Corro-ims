@@ -377,7 +377,8 @@ describe("2026-12-09g HR edits who is here", () => {
     const h = sr.editsHtml(r);
     assert.match(h, /Edited by hr@example\.com, Wed 9 Dec 5:00 PM\. HR added Reyes, Ana; removed Santos, Pedro; unticked Dela Cruz, Juan\. The phone sent 1 here of 2\./);
     assert.equal(sr.editsHtml(row()), "");
-    assert.match(screen, /data-sr-edit="' \+ esc\(g\.key\) \+ '">Edit who is here<\/button>/);
+    assert.match(screen, /data-sr-edit="' \+ esc\(g\.key\) \+ '">Edit afternoon<\/button>/);
+    assert.match(screen, /data-sr-edit="' \+ esc\(g\.key\) \+ '">Edit morning<\/button>/);
     assert.match(screen, /opt\("here", "here"\) \+ opt\("away", "not here"\) \+ opt\("off", "not on the report"\)/);
     assert.match(screen, /<select data-sr-ed-add><option value="">Add a name…<\/option>/);
     assert.match(screen, /api\(\{ action: "edit", id: job\.id, people: job\.people \}\)/);

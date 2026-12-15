@@ -32,10 +32,14 @@
  *   - Morning: attendance is not touched. Present stays Present, and nobody
  *     is marked Absent or moved to a site. Accept adds only that person's
  *     overtime from the morning report (the Morning OT Report), one person
- *     at a time or all of them. It is refused until the matching afternoon
- *     report exists and is not rejected. Accepting a person twice does not
- *     add the hours twice. The morning report is Accepted once every person
- *     on it has been handled.
+ *     at a time or all who reported overtime. It is refused until the
+ *     matching afternoon report exists and is not rejected. Accepting a
+ *     person twice does not add the hours twice. The morning report is
+ *     Accepted once every person who reported overtime has been accepted.
+ *     If nobody reported overtime, Mark morning done closes the report.
+ *     Before Accept, HR can change that person's start and until time. A
+ *     reason is required, the hours are recalculated, and the edit is kept
+ *     on the report. After Accept that row is locked.
  * Nothing reaches Daily Manpower until HR accepts.
  *
  * HR also prints the day's site report (every site's reports, names and
@@ -356,11 +360,24 @@
   function morningLine(am, empId, name) {
     var ot = otRowFor(am, empId);
     var hours = ot && ot.did ? (Math.round((Number(ot.hours) || 0) * 100) / 100) : 0;
+    var start = ot && ot.did ? str(ot.start || (am.ot && am.ot.start) || "18:00") : "";
     var text = str(name);
     if (ot && ot.did) text += " — " + hours + " hrs OT (until " + hm12(ot.until) + ")";
     else if (ot && ot.did === false) text += " — no OT" + (ot.noReason ? " (" + ot.noReason + ")" : "");
     else text += " — no overtime reported";
-    return { empId: empId, name: str(name), hours: hours, until: ot && ot.did ? str(ot.until) : "", did: !!(ot && ot.did), text: text };
+    return {
+      empId: empId, name: str(name), hours: hours, until: ot && ot.did ? str(ot.until) : "", start: start,
+      did: !!(ot && ot.did), text: text,
+      notOnPlan: !!(ot && ot.did && ot.planned === false),
+      notInPlanReason: ot && ot.planned === false ? str(ot.notInPlanReason) : "",
+      reportedUntil: ot && ot.reportedUntil ? str(ot.reportedUntil) : "",
+      reportedStart: ot && ot.reportedStart ? str(ot.reportedStart) : "",
+      timeEdit: ot && ot.timeEdit && ot.timeEdit.reason ? ot.timeEdit : null,
+    };
+  }
+  /* People who reported overtime last night. Accept is only for these. */
+  function otReporters(am) {
+    return morningDuty(am).filter(function (p) { return p.did; });
   }
   function morningDuty(am) {
     var out = [];
@@ -396,17 +413,17 @@
     var block = morningBlock(g);
     if (block) return { error: (g && g.site ? g.site + ": " : "") + block };
     var am = g.am;
-    var duty = morningDuty(am);
+    var reporters = otReporters(am);
     var want = {};
     var wanted = [];
-    var list = empIds && empIds.length ? empIds : duty.map(function (p) { return p.empId; });
+    var list = empIds && empIds.length ? empIds : reporters.map(function (p) { return p.empId; });
     list.forEach(function (id) {
       if (!id || want[id]) return;
-      if (!duty.some(function (p) { return p.empId === id; })) return;
+      if (!reporters.some(function (p) { return p.empId === id; })) return;
       want[id] = true;
       wanted.push(id);
     });
-    if (!wanted.length) return { error: (g.site ? g.site + ": " : "") + "That person is not on this morning report." };
+    if (!wanted.length) return { error: (g.site ? g.site + ": " : "") + "That person did not report overtime on this morning report." };
     var have = morningHandled(S, am);
     var already = [];
     var todo = [];
@@ -640,7 +657,7 @@
       return '<div style="margin-top:2px">File: ' + (u ? '<a href="' + esc(u) + '" target="_blank" rel="noopener">' + label + "</a>" : label + ' <span class="lbl">(link not ready, reload)</span>') + "</div>";
     }).join("") + "</div>";
   }
-  function reportCell(r, photos, part, files, title) {
+  function reportCell(r, photos, part, files, title, opts) {
     if (!r) return '<div class="lbl">' + esc(title || (PART_LABEL[part] + " report not filed")) + "</div>";
     var present = presentOf(r);
     var shots = (r.photo_paths || []).map(function (p, i) {
@@ -652,13 +669,13 @@
       + '<br><span class="lbl">by ' + esc(r.filer_name) + "</span>"
       + (filedLate(r) ? ' <span class="pill warn">filed late, ' + esc(shortDate(madeOn(r))) + "</span>" : "")
       + (filedLate(r) && str((r.ot || {}).lateReason) ? ' <span class="lbl">' + esc(str((r.ot || {}).lateReason)) + (str((r.ot || {}).filedBy) ? " · " + esc(str((r.ot || {}).filedBy)) : "") + "</span>" : "") + "</div>"
-      + '<div style="margin:4px 0"><b>' + present.length + "</b> present</div>"
+      + '<div style="margin:4px 0"><b>' + present.length + "</b>" + (part === "am" ? " present this morning" : " present") + "</div>"
       + (present.length ? "<div>" + esc(present.map(function (p) { return str(p.name); }).join("; ")) + "</div>" : "")
       + editsHtml(r)
       + (r.work_done ? '<div style="white-space:pre-wrap;margin:4px 0">' + esc(r.work_done) + "</div>" : '<div class="lbl">No work notes.</div>')
       + '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">' + (shots || '<span class="lbl">no photos</span>') + "</div>"
       + filesHtml(r, files)
-      + otHtml(r.ot);
+      + ((opts && opts.skipOt) ? "" : otHtml(r.ot));
   }
   /* 08p: the overtime on a report, for the printed day */
   function otPrint(ot) {
@@ -709,19 +726,29 @@
     return out;
   }
   function editsHtml(r) {
-    var ed = r && Array.isArray(r.edits) ? r.edits : [];
-    if (!ed.length) return "";
-    var last = ed[ed.length - 1] || {};
-    var before = (ed[0] && ed[0].before) || [];
-    var d = diffPeople(before, r.people || []);
-    var bits = [];
-    if (d.added.length) bits.push("added " + d.added.join(", "));
-    if (d.removed.length) bits.push("removed " + d.removed.join(", "));
-    if (d.ticked.length) bits.push("ticked " + d.ticked.join(", "));
-    if (d.unticked.length) bits.push("unticked " + d.unticked.join(", "));
-    var phoneHere = before.filter(function (x) { return x && x.present === true; }).length;
-    return '<div class="hint" style="margin-top:4px;font-size:12px">Edited by ' + esc(last.by || "HR") + ", " + esc(shortDate(madeOn({ counted_at: last.at }))) + " " + esc(clockOf(last.at))
-      + (bits.length ? ". HR " + esc(bits.join("; ")) : "") + ". The phone sent " + phoneHere + " here of " + before.length + ".</div>";
+    var all = r && Array.isArray(r.edits) ? r.edits : [];
+    var ed = all.filter(function (e) { return e && Array.isArray(e.before); });
+    var otEd = all.filter(function (e) { return e && e.kind === "ot-time"; });
+    if (!ed.length && !otEd.length) return "";
+    var html = "";
+    if (ed.length) {
+      var last = ed[ed.length - 1] || {};
+      var before = (ed[0] && ed[0].before) || [];
+      var d = diffPeople(before, r.people || []);
+      var bits = [];
+      if (d.added.length) bits.push("added " + d.added.join(", "));
+      if (d.removed.length) bits.push("removed " + d.removed.join(", "));
+      if (d.ticked.length) bits.push("ticked " + d.ticked.join(", "));
+      if (d.unticked.length) bits.push("unticked " + d.unticked.join(", "));
+      var phoneHere = before.filter(function (x) { return x && x.present === true; }).length;
+      html += '<div class="hint" style="margin-top:4px;font-size:12px">Edited by ' + esc(last.by || "HR") + ", " + esc(shortDate(madeOn({ counted_at: last.at }))) + " " + esc(clockOf(last.at))
+        + (bits.length ? ". HR " + esc(bits.join("; ")) : "") + ". The phone sent " + phoneHere + " here of " + before.length + ".</div>";
+    }
+    otEd.forEach(function (e) {
+      html += '<div class="hint" style="margin-top:4px;font-size:12px">OT time for ' + esc(e.name) + ": " + esc(hm12(e.before && e.before.until)) + " → " + esc(hm12(e.after && e.after.until))
+        + (e.reason ? " (" + esc(e.reason) + ")" : "") + ". " + esc(e.by || "HR") + ", " + esc(shortDate(madeOn({ counted_at: e.at }))) + " " + esc(clockOf(e.at)) + ".</div>";
+    });
+    return html;
   }
   function empChoices(host, S) {
     var emps = S.employees || {};
@@ -864,7 +891,53 @@
       + '<div class="card-b"><b>What to do on Daily Manpower by hand</b>' + todoHtml(sum.items, sum.notes) + "</div></div>";
   }
 
-  /* Afternoon Accept preview: only people ticked present. Unticked names are not listed. */
+  var HELP_PM = "Sets who was present today. Accept fills Daily Manpower.";
+  var HELP_AM = "Confirms last night's overtime. Accept adds the hours; attendance is not changed.";
+  function sideHelp(text) {
+    return '<p class="hint" style="margin:0 0 8px">' + text + "</p>";
+  }
+  function minsOf(t) {
+    var m = /^(\d\d):(\d\d)$/.exec(str(t));
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  }
+  function hmOf(mins) {
+    mins = ((mins % 1440) + 1440) % 1440;
+    var h = Math.floor(mins / 60), mi = mins % 60;
+    return (h < 10 ? "0" : "") + h + ":" + (mi < 10 ? "0" : "") + mi;
+  }
+  /* Half hours, 12:00 AM through 11:30 PM, the same list as the phone. */
+  function startOptionsHtml(chosen) {
+    var h = "";
+    for (var m = 0; m < 24 * 60; m += 30) {
+      var v = hmOf(m);
+      h += '<option value="' + v + '"' + (v === chosen ? " selected" : "") + ">" + esc(hm12(v)) + "</option>";
+    }
+    return h;
+  }
+  /* Half hours from the start, up to 14 hours. The label shows the hours. */
+  function untilOptionsHtml(from, chosen) {
+    var s = minsOf(from);
+    if (s == null) s = 18 * 60;
+    var h = "";
+    for (var k = 30; k <= 14 * 60; k += 30) {
+      var v = hmOf(s + k);
+      h += '<option value="' + v + '"' + (v === chosen ? " selected" : "") + ">" + esc(hm12(v)) + " (" + (k / 60) + " h)</option>";
+    }
+    return h;
+  }
+  function whenLabel(iso) {
+    return shortDate(madeOn({ counted_at: iso })) + " " + clockOf(iso);
+  }
+  function choiceSelect(c, sr) {
+    var pick = sr.choice[c.empId + ":" + c.f] === "report";
+    var keep = c.f === "site" ? "site " + c.have : (c.have || "blank");
+    var use = c.f === "site" ? "site " + c.report : c.report;
+    return '<div style="margin-top:4px"><select data-sr-choice="' + esc(c.empId + ":" + c.f) + '">'
+      + '<option value="keep"' + (pick ? "" : " selected") + ">Keep " + esc(keep) + "</option>"
+      + '<option value="report"' + (pick ? " selected" : "") + ">Use the report: " + esc(use) + "</option></select></div>";
+  }
+  /* Afternoon Accept preview: only people ticked present. Unticked names are not listed.
+     Site questions sit together under one heading. */
   function afternoonPreview(g, sr) {
     if (!g || !g.pm || !g.plan) return "";
     var present = {};
@@ -875,96 +948,132 @@
     (g.plan.conflicts || []).forEach(function (c) { if (present[c.empId]) (conflictsBy[c.empId] = conflictsBy[c.empId] || []).push(c); });
     var ids = Object.keys(present).filter(function (id) { return changeBy[id] || conflictsBy[id]; });
     ids.sort(function (a, b) { return str(present[a].name).localeCompare(str(present[b].name)); });
-    return ids.map(function (id) {
-      var cs = (conflictsBy[id] || []).map(function (c) {
-        var pick = sr.choice[c.empId + ":" + c.f] === "report";
-        return '<div style="margin-top:4px"><select data-sr-choice="' + esc(c.empId + ":" + c.f) + '">'
-          + '<option value="keep"' + (pick ? "" : " selected") + ">Keep " + esc(c.f === "site" ? "site " + c.have : c.have || "blank") + "</option>"
-          + '<option value="report"' + (pick ? " selected" : "") + ">Use the report: " + esc(c.f === "site" ? "site " + c.report : c.report) + "</option></select></div>";
-      }).join("");
+    var sites = [];
+    var other = ids.map(function (id) {
+      var all = conflictsBy[id] || [];
+      all.forEach(function (c) { if (c.f === "site") sites.push(c); });
+      var rest = all.filter(function (c) { return c.f !== "site"; });
+      if (!changeBy[id] && !rest.length) return "";
       var change = changeBy[id] ? "<div><b>" + esc(changeBy[id].text) + "</b></div>" : "";
-      return '<div style="margin-top:6px"><b>' + esc(present[id].name) + "</b>" + change + cs + "</div>";
+      return '<div style="margin-top:6px"><b>' + esc(present[id].name) + "</b>" + change + rest.map(function (c) { return choiceSelect(c, sr); }).join("") + "</div>";
     }).join("");
+    if (!sites.length) return other;
+    sites.sort(function (a, b) { return str(a.name).localeCompare(str(b.name)); });
+    return other + '<div style="margin-top:10px"><b>These people are on another site in Daily Manpower — pick which site to keep</b>'
+      + sites.map(function (c) {
+        return '<div style="margin-top:6px"><b>' + esc(c.name) + "</b>" + choiceSelect(c, sr) + "</div>";
+      }).join("") + "</div>";
   }
+  function editNoteHtml(p) {
+    if (!p.timeEdit) return "";
+    var reportedUntil = p.reportedUntil || p.until;
+    var reported = "reported " + hm12(reportedUntil);
+    var to = hm12(p.until);
+    if (p.reportedStart && p.start && p.reportedStart !== p.start) {
+      reported = "reported " + hm12(p.reportedStart) + " to " + hm12(reportedUntil);
+      to = hm12(p.start) + " to " + hm12(p.until);
+    }
+    return '<div class="lbl">' + esc(reported) + "</div>"
+      + "<div>edited to " + esc(to) + " — reason " + esc(p.timeEdit.reason) + " (" + esc(p.timeEdit.by) + ", " + esc(whenLabel(p.timeEdit.at)) + ")</div>";
+  }
+  function timeEditor(am, p) {
+    var start = p.start || "18:00";
+    return '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px">'
+      + '<label class="lbl">From <select data-sr-ot-start="' + esc(p.empId) + '" aria-label="From">' + startOptionsHtml(start) + "</select></label>"
+      + '<label class="lbl">Until <select data-sr-ot-until="' + esc(p.empId) + '" aria-label="Until">' + untilOptionsHtml(start, p.until) + "</select></label>"
+      + '<input data-sr-ot-reason="' + esc(p.empId) + '" placeholder="Reason for the new time" maxlength="300" style="max-width:220px">'
+      + '<button class="btn sm" data-sr-ot-save="' + esc(am.id) + '" data-sr-emp="' + esc(p.empId) + '">Save time</button>'
+      + "</div>";
+  }
+  /* Morning: present count stays in the report cell. Accept rows are only people who did OT. */
   function morningSideHtml(S, g) {
     if (!g || !g.am) return '<div class="lbl">Morning report not filed yet</div>';
     var am = g.am;
     var block = am.status === "New" ? morningBlock(g) : "";
     var handled = morningHandled(S, am);
-    var duty = morningDuty(am);
+    var people = otReporters(am);
     var h = "";
     if (block) h += '<div class="pill warn" style="white-space:normal;display:inline-block;margin:4px 0">' + esc(block) + "</div>";
-    if (am.status === "New" && duty.length) {
-      h += '<div style="margin:6px 0"><button class="btn sm pri" data-sr-ot-all="' + esc(g.key) + '"' + (block ? " disabled" : "") + ">Accept all</button></div>";
+    if (am.ot && am.ot.description && people.length) h += '<div class="lbl" style="margin-top:6px">Done: ' + esc(am.ot.description) + "</div>";
+    if (!people.length) {
+      h += '<div style="margin-top:8px">No overtime last night</div>';
+      if (am.status === "New") h += '<div style="margin-top:6px"><button class="btn sm pri" data-sr-ot-all="' + esc(g.key) + '"' + (block ? " disabled" : "") + ">Mark morning done</button></div>";
+      return h;
     }
-    h += duty.map(function (p) {
+    var open = people.filter(function (p) { return !handled[p.empId]; });
+    if (am.status === "New" && open.length) {
+      h += '<div style="margin:6px 0"><button class="btn sm pri" data-sr-ot-all="' + esc(g.key) + '"' + (block ? " disabled" : "") + ">Accept all overtime</button></div>";
+    }
+    h += people.map(function (p) {
       var done = !!handled[p.empId];
       var btn = "";
       if (am.status === "New" && !done) btn = ' <button class="btn sm pri" data-sr-ot="' + esc(g.key) + '" data-sr-emp="' + esc(p.empId) + '"' + (block ? " disabled" : "") + ">Accept</button>";
       else if (done) btn = ' <span class="pill ok">Accepted</span>';
-      return '<div style="margin:4px 0">' + esc(p.text) + btn + "</div>";
+      var plan = p.notOnPlan ? ' <span class="pill warn">not on the plan' + (p.notInPlanReason ? ": " + esc(p.notInPlanReason) : "") + "</span>" : "";
+      var editor = am.status === "New" && !done ? timeEditor(am, p) : "";
+      return '<div style="margin:8px 0" data-sr-ot-row="' + esc(p.empId) + '"><div>' + esc(p.text) + plan + btn + "</div>" + editNoteHtml(p) + editor + "</div>";
     }).join("");
-    if (!duty.length && am.status === "New") {
-      h += '<div class="lbl">No one ticked present.</div>';
-      h += '<button class="btn sm pri" data-sr-ot-all="' + esc(g.key) + '"' + (block ? " disabled" : "") + ">Accept morning report</button>";
-    }
     return h;
   }
   function sideActions(g, part) {
     if (!g) return "";
+    var label = part === "pm" ? "afternoon" : "morning";
+    var buttons = "";
     if (g.status === "New" && part === "pm") {
-      return '<button class="btn sm pri" data-sr-accept="' + esc(g.key) + '">Accept — fill Daily Manpower</button> '
-        + '<button class="btn sm" data-sr-edit="' + esc(g.key) + '">Edit who is here</button> '
-        + '<button class="btn sm" data-sr-reject="' + esc(g.key) + '">Reject</button>';
+      buttons = '<button class="btn sm pri" data-sr-accept="' + esc(g.key) + '">Accept afternoon (fills Daily Manpower)</button>'
+        + '<button class="btn sm" data-sr-edit="' + esc(g.key) + '">Edit afternoon</button>'
+        + '<button class="btn sm" data-sr-reject="' + esc(g.key) + '">Reject afternoon</button>';
+    } else if (g.status === "New") {
+      buttons = '<button class="btn sm" data-sr-edit="' + esc(g.key) + '">Edit morning</button>'
+        + '<button class="btn sm" data-sr-reject="' + esc(g.key) + '">Reject morning</button>';
+    } else if (g.status === "Rejected") {
+      buttons = '<button class="btn sm" data-sr-reopen="' + esc(g.key) + '">Reopen ' + label + "</button>";
+    } else {
+      var last = (g.reports || []).filter(function (r) { return r.status === "Accepted"; }).pop();
+      buttons = '<span class="lbl">Accepted' + (last && last.decided_by ? " by " + esc(last.decided_by) : "") + "</span>";
     }
-    if (g.status === "New") {
-      return '<button class="btn sm" data-sr-edit="' + esc(g.key) + '">Edit who is here</button> '
-        + '<button class="btn sm" data-sr-reject="' + esc(g.key) + '">Reject</button>';
-    }
-    if (g.status === "Rejected") return '<button class="btn sm" data-sr-reopen="' + esc(g.key) + '">Reopen</button>';
-    var last = (g.reports || []).filter(function (r) { return r.status === "Accepted"; }).pop();
-    return '<span class="lbl">Accepted' + (last && last.decided_by ? " by " + esc(last.decided_by) : "") + "</span>";
+    return '<div style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px">' + buttons + "</div>";
   }
   function pairCard(host, S, sr, card) {
     var pmG = card.pmGroup;
     var amG = card.amGroup;
     var pm = card.pmReport;
     var pmDate = pm ? str(pm.work_date || pm.date).slice(0, 10) : "";
-    var left = pm
+    var leftBody = pm
       ? reportCell(pm, sr.photos, "pm", sr.files, "Afternoon · " + shortDate(pmDate))
       : '<div class="lbl">' + (card.noAfternoon ? "No afternoon report from the day before" : "Afternoon report not filed") + "</div>";
-    if (pmG && card.pmAccept && pmG.pm && pmG.pm.status === "New") left += afternoonPreview(pmG, sr);
-    if (pmG && pmG.plan && pmG.plan.notOnDay.length && pmG.dmExists) left += '<div class="lbl" style="margin-top:6px">Not on Daily Manpower that day (Accept skips them): ' + esc(pmG.plan.notOnDay.join(", ")) + "</div>";
-    var right = "";
+    if (pmG && card.pmAccept && pmG.pm && pmG.pm.status === "New") leftBody += afternoonPreview(pmG, sr);
+    if (pmG && pmG.plan && pmG.plan.notOnDay.length && pmG.dmExists) leftBody += '<div class="lbl" style="margin-top:6px">Not on Daily Manpower that day (Accept skips them): ' + esc(pmG.plan.notOnDay.join(", ")) + "</div>";
+    var rightBody = "";
     if (amG && amG.am) {
-      right = reportCell(amG.am, sr.photos, "am", sr.files, (pm ? "Morning after · " : "Morning · ") + shortDate(amG.date));
-      right += morningSideHtml(S, amG);
+      rightBody = reportCell(amG.am, sr.photos, "am", sr.files, (pm ? "Morning after · " : "Morning · ") + shortDate(amG.date), { skipOt: true });
+      rightBody += morningSideHtml(S, amG);
       var match = (amG.flags || []).filter(function (f) { return /^prev_|^no_prev/.test(f.k); });
-      if (match.length) right += '<div style="margin-top:8px">' + match.map(flagHtml).join("") + "</div>";
-    } else right = '<div class="lbl">Morning report not filed yet</div>';
+      if (match.length) rightBody += '<div style="margin-top:8px">' + match.map(flagHtml).join("") + "</div>";
+    } else rightBody = '<div class="lbl">Morning report not filed yet</div>';
     var flags = ((amG || pmG) && (amG || pmG).flags || []).filter(function (f) { return !/^prev_|^no_prev/.test(f.k); });
     var editG = null;
     if (sr.edit && pmG && sr.edit.key === pmG.key) editG = pmG;
     else if (sr.edit && amG && sr.edit.key === amG.key) editG = amG;
     var editing = editG ? editRows(host, S, editG, sr.edit) : null;
     var waiting = (pmG && pmG.pm && pmG.pm.status === "New" && card.pmAccept) || (amG && amG.am && amG.am.status === "New");
-    var actions = "";
-    if (editing) actions = '<span class="lbl">Editing who is here…</span>';
-    else {
-      if (card.pmAccept) actions += sideActions(pmG, "pm");
-      if (amG && (!pmG || amG.key !== pmG.key)) actions += (actions ? " " : "") + sideActions(amG, "am");
+    var leftActs = "";
+    var rightActs = "";
+    if (!editing) {
+      if (card.pmAccept && pmG) leftActs = sideActions(pmG, "pm");
+      if (amG && (!pmG || amG.key !== pmG.key)) rightActs = sideActions(amG, "am");
     }
     var dayNote = ((pmG && !pmG.dmExists) || (amG && !amG.dmExists)) ? '<div class="lbl">day not started</div>' : "";
     var lastAccepted = pmG && (pmG.reports || []).filter(function (r) { return r.status === "Accepted" && r.applied && Array.isArray(r.applied.todo); }).pop();
     var todo = lastAccepted ? '<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--bg2,#f5f6f8)"><b>Left for HR on Daily Manpower</b>' + todoHtml(lastAccepted.applied.todo, []) + "</div>" : "";
+    var editingNote = editing ? '<div class="lbl" style="margin-top:10px">Editing who is here…</div>' : "";
     return '<div class="card" style="margin-bottom:14px"><div class="card-h"><h3>' + esc(card.site) + "</h3>" + '<span class="sub">' + esc(shortDate(card.date)) + "</span>"
-      + '<span class="pill ' + (waiting ? "warn" : "ok") + '">' + (waiting ? "waiting" : "accepted") + "</span>"
-      + '<div style="margin-left:auto">' + actions + "</div></div><div class=\"card-b\">"
+      + '<span class="pill ' + (waiting ? "warn" : "ok") + '">' + (waiting ? "waiting" : "accepted") + "</span></div><div class=\"card-b\">"
       + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">'
-      + '<div style="border:1px solid var(--line,#ddd);border-radius:8px;padding:10px">' + left + "</div>"
-      + '<div style="border:1px solid var(--line,#ddd);border-radius:8px;padding:10px">' + right + "</div></div>"
+      + '<div style="border:1px solid var(--line,#ddd);border-radius:8px;padding:10px">' + sideHelp(HELP_PM) + leftActs + leftBody + "</div>"
+      + '<div style="border:1px solid var(--line,#ddd);border-radius:8px;padding:10px">' + sideHelp(HELP_AM) + rightActs + rightBody + "</div></div>"
       + (flags.length ? '<div style="margin-top:8px">' + flags.map(flagHtml).join("") + "</div>" : "")
-      + dayNote + todo
+      + dayNote + todo + editingNote
       + (editing ? '<div class="tbl-wrap" style="margin-top:10px"><table class="tbl"><thead><tr><th>Name</th><th>Morning</th><th>Afternoon</th><th>Daily Manpower now</th><th>On Accept</th></tr></thead><tbody>' + editing.rows + "</tbody></table></div>" + editing.foot : "")
       + "</div></div>";
   }
@@ -982,11 +1091,11 @@
       + '<div class="note" style="margin-bottom:10px"><b>Nothing goes on Daily Manpower until you press Accept.</b> Each site\'s reporter files at <b>' + esc(link) + "</b>, morning and afternoon. The reports wait here for you."
       + '<ol style="margin:8px 0 4px 20px;padding:0">'
       + "<li><b>Start at the top.</b> The oldest day is first. Keep that order: a day's afternoon (its overtime plan) has to be accepted before the next morning.</li>"
-      + "<li><b>Check the yellow lines.</b> The afternoon lists who is ticked present and what Accept would change. The morning lists each person and the overtime they reported. Names wrong? Press <b>Edit who is here</b>.</li>"
-      + "<li><b>Press Accept — fill Daily Manpower</b> on the afternoon. On the morning, press Accept beside a person (or Accept all). Afterwards the screen lists anything you still do by hand.</li></ol>"
+      + "<li><b>Check the yellow lines.</b> The afternoon lists who is ticked present and what Accept would change. The morning lists last night's overtime. Names wrong? Press <b>Edit afternoon</b> or <b>Edit morning</b>.</li>"
+      + "<li><b>Press Accept afternoon (fills Daily Manpower)</b> on the left. On the morning, press Accept beside someone who did overtime, or <b>Accept all overtime</b>. If nobody did, press <b>Mark morning done</b>.</li></ol>"
       + '<details><summary style="cursor:pointer">More: overtime, late reports, payroll</summary><div style="margin-top:6px">'
       + "The afternoon Accept marks the people not ticked Absent and the ones ticked Present where the day still has the default. Anything you set yourself (late, undertime, half day, leave) is kept. The morning Accept does not change Present or Absent. "
-      + "<b>Overtime:</b> the afternoon report ticks who will work overtime tonight; its Accept makes the Afternoon OT Plan. The next morning lists each person with the hours they reported; Accept on a person adds those hours (Accept all does every person), and the OT sync puts the hours on Daily Manpower. Accepting a person again does not add the hours twice. "
+      + "<b>Overtime:</b> the afternoon report ticks who will work overtime tonight; its Accept makes the Afternoon OT Plan. The next morning lists who reported overtime. Accept on a person adds those hours (Accept all overtime does each of them), and the OT sync puts the hours on Daily Manpower. You can change a person's start or until time before Accept; a reason is required, and the hours are recalculated. Accepting a person again does not add the hours twice. "
       + "<b>Matching:</b> each morning sits beside the afternoon report it follows (Monday beside Saturday's, when that is the latest). Names that differ are flagged in yellow. A morning with no afternoon report from the day before cannot be accepted until that afternoon is filed. "
       + "<b>Late:</b> a report sent for an earlier day (up to 2 days) is marked <i>filed late</i>, with the reason and who filed it. If its overtime date is already in a submitted or approved payroll, Accept will not change that payroll. "
       + "<b>Printed days:</b> on a Daily Manpower day already printed, Accept still saves, and the change is listed under Edits after the first print.</div></details></div>"
@@ -1237,9 +1346,54 @@
     });
   }
 
-  /* Morning Accept: one person's overtime, or every person still open.
-     Attendance is not written. A second accept of the same person does not
-     add the hours again. The report is Accepted once every person is handled. */
+  /* Morning Accept: one person's overtime, or every person who reported
+     overtime and is still open. Attendance is not written. A second accept
+     of the same person does not add the hours again. The report is Accepted
+     once every person who reported overtime has been accepted. If nobody
+     did, Mark morning done closes it without writing hours. */
+  function closeMorning(host, f, g, note) {
+    var applied = { date: g.date, site: g.site, set: {}, handled: [], morning: true, todo: [], notOnDay: 0, notOnDayNames: [], wroteDaily: false, ot: null };
+    var ids = (g.waiting || []).filter(function (r) { return r.part === "am"; }).map(function (r) { return r.id; });
+    if (!ids.length) return Promise.resolve(false);
+    return api({ action: "decide", ids: ids, status: "Accepted", applied: applied }).then(function (j) {
+      if (j && j.rows) mergeRows(f.sr, j.rows);
+      if (f.sr.loadedFor !== "waiting") refreshCount(host);
+      toast(host, g.site + ": morning report accepted." + (note ? " " + note : ""), "ok");
+      rerender(host);
+      return true;
+    }).catch(function (err) {
+      toast(host, err.message, "err");
+      return false;
+    });
+  }
+  function saveOtTime(host, btn) {
+    var rowEl = btn.closest && btn.closest("[data-sr-ot-row]");
+    var reasonEl = rowEl && rowEl.querySelector("[data-sr-ot-reason]");
+    var reason = reasonEl ? str(reasonEl.value).trim() : "";
+    if (!reason) {
+      toast(host, "Write a reason for the new overtime time.", "err");
+      return Promise.resolve(false);
+    }
+    var startEl = rowEl.querySelector("[data-sr-ot-start]");
+    var untilEl = rowEl.querySelector("[data-sr-ot-until]");
+    return api({
+      action: "edit-ot",
+      id: btn.getAttribute("data-sr-ot-save"),
+      empId: btn.getAttribute("data-sr-emp"),
+      start: startEl ? startEl.value : "",
+      until: untilEl ? untilEl.value : "",
+      reason: reason,
+    }).then(function (j) {
+      var S = bindStore(host);
+      if (j && j.row) mergeRows(state(S), [j.row]);
+      toast(host, "Time saved. Accept will use these hours.", "ok");
+      rerender(host);
+      return true;
+    }).catch(function (err) {
+      toast(host, err.message, "err");
+      return false;
+    });
+  }
   function acceptMorning(host, key, empId) {
     var f = findGroup(host, key);
     if (!f.g || !f.g.am) return Promise.resolve(false);
@@ -1250,6 +1404,8 @@
     }
     var block = morningBlock(g);
     if (block) { toast(host, g.site + ": " + block, "err"); return Promise.resolve(false); }
+    var reporters = otReporters(g.am);
+    if (!empId && !reporters.length) return closeMorning(host, f, g, "No overtime last night.");
     var work = morningOtFor(host, f.S, g, empId ? [empId] : null, new Date());
     if (work.error) { toast(host, work.error, "err"); return Promise.resolve(false); }
     if (!work.addedEmpIds.length) {
@@ -1269,7 +1425,8 @@
       }
       var doneMap = {};
       handled.forEach(function (id) { doneMap[id] = true; });
-      var all = morningDuty(g.am).every(function (p) { return doneMap[p.empId]; });
+      var reportersNow = otReporters(g.am);
+      var all = !reportersNow.length || reportersNow.every(function (p) { return doneMap[p.empId]; });
       var applied = { date: g.date, site: g.site, set: {}, handled: handled.slice(), morning: true, todo: [], notOnDay: 0, notOnDayNames: [], wroteDaily: false, ot: (done && done.applied) || null };
       var call = all
         ? api({ action: "decide", ids: (g.waiting || []).filter(function (r) { return r.part === "am"; }).map(function (r) { return r.id; }), status: "Accepted", applied: applied })
@@ -1574,7 +1731,7 @@
     host.__hrSiteReportClicks = true;
     var doc = host.document;
     doc.addEventListener("click", function (ev) {
-      var t = ev.target && ev.target.closest ? ev.target.closest("[data-sr-copy],[data-sr-poster],[data-sr-print],[data-sr-day],[data-sr-refresh],[data-sr-accept],[data-sr-ot],[data-sr-ot-all],[data-sr-reject],[data-sr-reopen],[data-sr-edit],[data-sr-ed-save],[data-sr-ed-cancel],[data-sr-sum-close]") : null;
+      var t = ev.target && ev.target.closest ? ev.target.closest("[data-sr-copy],[data-sr-poster],[data-sr-print],[data-sr-day],[data-sr-refresh],[data-sr-accept],[data-sr-ot],[data-sr-ot-all],[data-sr-ot-save],[data-sr-reject],[data-sr-reopen],[data-sr-edit],[data-sr-ed-save],[data-sr-ed-cancel],[data-sr-sum-close]") : null;
       if (!t) return;
       var S = bindStore(host);
       var sr = state(S);
@@ -1603,6 +1760,7 @@
       t.disabled = true;
       var done = function () { t.disabled = false; };
       if (t.hasAttribute("data-sr-accept")) accept(host, t.getAttribute("data-sr-accept")).then(done, done);
+      else if (t.hasAttribute("data-sr-ot-save")) saveOtTime(host, t).then(done, done);
       else if (t.hasAttribute("data-sr-ot")) acceptMorning(host, t.getAttribute("data-sr-ot"), t.getAttribute("data-sr-emp")).then(done, done);
       else if (t.hasAttribute("data-sr-ot-all")) acceptMorning(host, t.getAttribute("data-sr-ot-all")).then(done, done);
       else if (t.hasAttribute("data-sr-reject")) decideOnly(host, t.getAttribute("data-sr-reject"), "Rejected").then(done, done);
@@ -1620,6 +1778,10 @@
       } else if (t.hasAttribute("data-sr-show")) {
         sr.show = t.value === "all" ? "all" : "waiting";
         load(host, sr.date || todayManila());
+      } else if (t.hasAttribute("data-sr-ot-start")) {
+        var box = t.closest && t.closest("[data-sr-ot-row]");
+        var until = box && box.querySelector("[data-sr-ot-until]");
+        if (until) until.innerHTML = untilOptionsHtml(t.value, until.value);
       } else if (t.hasAttribute("data-sr-choice")) {
         sr.choice[t.getAttribute("data-sr-choice")] = t.value;
         rerender(host);

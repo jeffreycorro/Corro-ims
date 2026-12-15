@@ -23,6 +23,8 @@
  *                                      prev (09g, withPrev): the afternoon reports of the 3 days before `from`}
  *   decide  {ids, status, note, applied} → {rows}
  *   edit    {id, people:[{empId, present}]} (09g) → {row}
+ *   edit-ot {id, empId, start, until, reason} (2026-12-15b) → {row}
+ *           morning overtime time, before that person is accepted
  *
  * Reports live in public.hr_site_reports
  * (supabase/migrations/20261208000005_hr_site_reports.sql), photos in the
@@ -559,6 +561,18 @@ function makeHandler(deps) {
     return json(200, { ok: true, row: rows[0] });
   }
 
+  /* 2026-12-15b: HR edits one person's overtime time on a waiting morning */
+  async function editOt(body, who) {
+    const id = String(body.id || "");
+    if (!/^sr_[0-9a-f]{32}$/.test(id)) return json(400, { code: "bad_request", error: "Which report?" });
+    const row = await store.getReport(id);
+    const made = sr.editOtTime(row, body, who, now());
+    if (made.status !== 200) return json(made.status, made.error);
+    const rows = await store.patchReport(id, made.patch);
+    if (!rows.length) return json(409, { code: "changed", error: "The report was accepted or rejected meanwhile. Refresh." });
+    return json(200, { ok: true, row: rows[0] });
+  }
+
   async function handled(body) {
     const id = String(body.id || "");
     if (!/^sr_[0-9a-f]{32}$/.test(id)) return json(400, { code: "bad_request", error: "Which report?" });
@@ -592,6 +606,7 @@ function makeHandler(deps) {
       if (action === "decide") return await decide(body, who);
       if (action === "handled") return await handled(body);
       if (action === "edit") return await edit(body, who);
+      if (action === "edit-ot") return await editOt(body, who);
       return json(400, { code: "bad_request", error: "Unknown action." });
     } catch (err) {
       const code = err && err.statusCode ? err.statusCode : err instanceof SyntaxError ? 400 : 500;

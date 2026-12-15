@@ -281,6 +281,19 @@ function dmCheckOf(day, date) {
 
 const MAX_EDITS_KEPT = 10;
 
+/* Keep the phone's people list (the first edit whose before is an array) and
+   the latest entries. OT-time edits share this log. */
+function keepEdits(edits) {
+  if (!edits || edits.length <= MAX_EDITS_KEPT) return edits || [];
+  let head = 0;
+  for (let i = 0; i < edits.length; i++) {
+    if (Array.isArray(edits[i] && edits[i].before)) { head = i; break; }
+  }
+  const first = edits[head];
+  const rest = edits.filter(function (_, i) { return i !== head; });
+  return [first].concat(rest.slice(Math.max(0, rest.length - (MAX_EDITS_KEPT - 1))));
+}
+
 /* HR changes who is on a report and who is here, before Accept. body =
    {people: [{empId, present}]}; ctx.employees = {empId: {name, deleted}}.
    The phone's list stays in edits[0].before. */
@@ -315,15 +328,76 @@ function editPeople(row, body, ctx, who, now) {
   const before = Array.isArray(row.people) ? row.people : [];
   const key = function (list) { return list.map(function (p) { return p.empId + ":" + (p.present === true); }).sort().join("|"); };
   if (key(before) === key(people)) return fail("no_change", "Nothing changed.");
-  let edits = (Array.isArray(row.edits) ? row.edits : []).concat([{
+  const edits = keepEdits((Array.isArray(row.edits) ? row.edits : []).concat([{
     at: (now || new Date()).toISOString(),
     by: str(who && (who.email || who.name || who.sub)).slice(0, 160) || "HR",
     before: before,
     after: people,
-  }]);
-  if (edits.length > MAX_EDITS_KEPT) edits = [edits[0]].concat(edits.slice(edits.length - MAX_EDITS_KEPT + 1));
+  }]));
   const present = people.filter(function (p) { return p.present; }).length;
   return { status: 200, patch: { people: people, present_count: present, absent_count: people.length - present, edits: edits } };
+}
+
+/* HR changes one person's overtime start or until on a waiting morning
+   report, before that person is accepted. A reason is required. Hours are
+   recalculated. The phone's times stay on the row (reported*) and in edits. */
+function editOtTime(row, body, who, now) {
+  if (!row) return { status: 404, error: { code: "not_found", error: "That report is not there any more. Refresh." } };
+  if (row.status !== "New") return fail("not_waiting", "Only a waiting report can be edited. Reopen it first.");
+  if (row.part !== "am") return fail("bad_ot", "Only a morning report's overtime time can be edited.");
+  const ot = row.ot && typeof row.ot === "object" ? row.ot : null;
+  if (!ot || ot.kind !== "confirm" || !Array.isArray(ot.rows)) return fail("bad_ot", "This morning report has no overtime to edit.");
+  const empId = str(body && body.empId).slice(0, 40);
+  const idx = ot.rows.findIndex(function (r) { return r && r.empId === empId && r.did === true; });
+  if (idx < 0) return fail("bad_ot", "That person did not report overtime on this morning report.");
+  const handled = row.applied && Array.isArray(row.applied.handled) ? row.applied.handled : [];
+  if (handled.indexOf(empId) >= 0) return fail("ot_locked", "That overtime is already accepted and cannot be changed.");
+  const reason = otText(body && body.reason);
+  if (!reason) return fail("ot_reason", "Write a reason for the new overtime time.");
+  const cur = ot.rows[idx];
+  const prevStart = otTime(cur.start) || otTime(ot.start) || OT_START;
+  const sentStart = body && body.start != null && str(body.start).trim();
+  const start = sentStart ? halfHour(body.start) : prevStart;
+  if (sentStart && !start) return fail("bad_ot", "Pick the start time from the half-hour list.");
+  const until = halfHour(body && body.until);
+  if (!until) return fail("bad_ot", "Pick the until time from the half-hour list.");
+  const hours = otHours(start, until);
+  const name = str(cur.name) || "This person";
+  if (!(hours > 0)) return fail("bad_ot", name + " until " + until + " is the start time. Pick a later time.");
+  if (hours > OT_DONE_MAX_HOURS) return fail("bad_ot", name + " until " + until + " is more than " + OT_DONE_MAX_HOURS + " hours.");
+  const prevUntil = otTime(cur.until);
+  const prevHours = Math.round((Number(cur.hours) || 0) * 100) / 100;
+  if (start === prevStart && until === prevUntil && hours === prevHours) return fail("no_change", "Nothing changed.");
+  const at = (now || new Date()).toISOString();
+  const by = str(who && (who.email || who.name || who.sub)).slice(0, 160) || "HR";
+  const nextRow = Object.assign({}, cur, {
+    start: start,
+    until: until,
+    hours: hours,
+    reportedUntil: cur.reportedUntil || cur.until,
+    reportedStart: cur.reportedStart || prevStart,
+    reportedHours: cur.reportedHours != null && cur.reportedHours !== "" ? cur.reportedHours : cur.hours,
+    timeEdit: { reason: reason, by: by, at: at },
+  });
+  const rows = ot.rows.slice();
+  rows[idx] = nextRow;
+  const entry = {
+    at: at,
+    by: by,
+    kind: "ot-time",
+    empId: empId,
+    name: str(cur.name),
+    reason: reason,
+    before: { start: prevStart, until: str(cur.until), hours: Number(cur.hours) || 0 },
+    after: { start: start, until: until, hours: hours },
+  };
+  return {
+    status: 200,
+    patch: {
+      ot: Object.assign({}, ot, { rows: rows }),
+      edits: keepEdits((Array.isArray(row.edits) ? row.edits : []).concat([entry])),
+    },
+  };
 }
 
 /* ---- files (2026-12-09d) ---- */
@@ -523,6 +597,13 @@ const OT_TEXT = 300;
 function otTime(v) {
   const s = str(v).trim();
   return OT_TIME_RE.test(s) ? s : "";
+}
+/* The phone's start and until lists are half hours only (12:00 AM–11:30 PM). */
+function halfHour(v) {
+  const t = otTime(v);
+  if (!t) return "";
+  const min = Number(t.slice(3, 5));
+  return min === 0 || min === 30 ? t : "";
 }
 function otMinutes(t) {
   const m = OT_TIME_RE.exec(str(t));
@@ -853,6 +934,7 @@ module.exports = {
   decision,
   dmCheckOf,
   editPeople,
+  editOtTime,
   handledOf,
   fileKindOf,
   fileName,
