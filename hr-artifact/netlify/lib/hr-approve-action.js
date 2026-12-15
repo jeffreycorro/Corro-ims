@@ -1288,6 +1288,8 @@ function payrunSubmitted(status) {
 }
 
 function payLabel(kind, from, to) {
+  /* 2026-12-15c: the 13th month pay is filed as its own request */
+  if (kind === "13th") return ("13th month pay " + [from, to].filter(Boolean).join(" to ")).trim();
   const name = kind === "semi" ? "Semi-monthly" : kind === "weekly" ? "Weekly" : String(kind || "");
   return (name + " payroll " + [from, to].filter(Boolean).join(" to ")).trim();
 }

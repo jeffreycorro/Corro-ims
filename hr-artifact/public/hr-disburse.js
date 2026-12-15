@@ -82,6 +82,21 @@
    * paymentMethod wins. "Other: Bank" names the bank. A bank account with
    * no payout field is BDO. Otherwise cash.
    */
+  /* 2026-12-15c: the 13th month pay has its own request (payKind "13th") */
+  function kindName(payKind) {
+    var k = str(payKind).toLowerCase();
+    if (k === "semi") return "Semi-monthly";
+    if (k === "13th") return "13th month pay";
+    return "Weekly";
+  }
+  function runLine(rec) {
+    if (str(rec && rec.payKind).toLowerCase() === "13th") {
+      var y = /^(\d{4})/.exec(str(rec.from));
+      return "13th Month Pay " + (y ? y[1] : "") + " · " + ((rec.payees || []).length) + " people";
+    }
+    return rec && rec.payrunId ? "Payrun " + rec.payrunId : "";
+  }
+
   function payoutOf(emp) {
     emp = emp || {};
     var named = str(emp.payoutBank || emp.payBank || emp.bankName).trim();
@@ -581,7 +596,7 @@
     var showSig = approved && !!sig && rec.pdfIncludesSignature !== false;
     var when = approved ? approvalWhen(rec.approvedAt || rec.approvedOn) : null;
     var stampWhen = when ? when.day + (when.clockShort ? ", " + when.clockShort : "") : "";
-    var kindWord = rec.payKind === "semi" ? "Semi-monthly" : "Weekly";
+    var kindWord = kindName(rec.payKind);
     var h = reportCss();
     h += '<div class="pf" data-rfd="1" data-rfd-report="1" data-rfd-print="portal">';
     h += '<header class="pf-head" data-rfd-letterhead="1"><div class="pf-co">CORRO CONSTRUCTION DEVELOPMENT AND TRADE CORPORATION</div>'
@@ -597,7 +612,7 @@
         + (when ? '<div class="when">' + esc(when.text) + "</div>" : "")
         + "</div>";
     }
-    if (rec.payrunId) h += '<p style="margin:6px 0 0">Payrun ' + esc(rec.payrunId) + "</p>";
+    if (runLine(rec)) h += '<p style="margin:6px 0 0">' + esc(runLine(rec)) + "</p>";
     h += '<table class="pf-t rfd-totals" data-rfd-totals="1"><tbody>';
     [["Gross", rec.gross], ["Deductions", rec.ded], ["Net", rec.net], ["Cash", rec.cash], ["BDO (ATM)", rec.bdo], ["Other banks", rec.other]].forEach(function (pair) {
       h += '<tr><td class="k">' + esc(pair[0]) + '</td><td class="num">' + esc(peso(pair[1])) + "</td></tr>";
@@ -675,9 +690,9 @@
       y -= (size || 11) + 6;
     }
     draw("REQUEST FOR DISBURSEMENT", 16, true);
-    draw((rec.no || "Not filed") + "  ·  " + (rec.payKind === "semi" ? "Semi-monthly" : "Weekly"), 12, true);
+    draw((rec.no || "Not filed") + "  ·  " + kindName(rec.payKind), 12, true);
     draw((rec.from || "") + " to " + (rec.to || "") + "  ·  " + (rec.status || ""), 11, false);
-    if (rec.payrunId) draw("Payrun " + rec.payrunId, 10, false);
+    if (runLine(rec)) draw(runLine(rec), 10, false);
     y -= 6;
     draw("Gross " + pesoPlain(rec.gross) + "    Deductions " + pesoPlain(rec.ded) + "    Net " + pesoPlain(rec.net), 11, true);
     draw("Cash " + pesoPlain(rec.cash) + "    BDO (ATM) " + pesoPlain(rec.bdo) + "    Other banks " + pesoPlain(rec.other), 11, false);
@@ -715,6 +730,8 @@
     FOR_APPROVAL: FOR_APPROVAL,
     normalizeMethod: normalizeMethod,
     methodLabel: methodLabel,
+    kindName: kindName,
+    choiceOf: choiceOf,
     payoutOf: payoutOf,
     splitNet: splitNet,
     applyLine: applyLine,
