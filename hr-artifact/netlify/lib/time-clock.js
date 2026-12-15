@@ -114,6 +114,12 @@ function emptyRecord(emp) {
     && !str(emp.project).trim() && !day10(emp.rehireDate);
 }
 
+/* 2026-12-15i: on the phone list although the 201 file is empty. Jeffrey,
+   15 Dec 2026: "add my name to the phone list so i can check". By id, and
+   only for the phone clock: giving the 201 a status instead would also put
+   him on the payroll and site report lists. */
+const PHONE_ONLY_IDS = Object.freeze(["cfx-corrojeff"]);
+
 function activeOn(emp, known, today) {
   if (!emp || typeof emp !== "object") return false;
   if (!str(emp.name).trim()) return false;
@@ -168,7 +174,8 @@ function rosterOf(employees, opts) {
     if (!e || !e.id || dead[e.id]) return;
     if (e.deleted === true || e.deleted === "true") return;
     const known = sep[normNo(e.empNo)] || null;
-    if (!activeOn(e, known, today)) return;
+    const also = (o.also || []).indexOf(str(e.id)) >= 0 && str(e.name).trim() && emptyRecord(e);
+    if (!also && !activeOn(e, known, today)) return;
     out.push({ id: pid(e.id), empId: str(e.id), name: rosterName(e.name) });
   });
   out.sort(function (a, b) {
@@ -540,6 +547,7 @@ module.exports = {
   MAX_PHOTO,
   STATUSES,
   activeOn,
+  PHONE_ONLY_IDS,
   emptyRecord,
   clientIp,
   decision,
