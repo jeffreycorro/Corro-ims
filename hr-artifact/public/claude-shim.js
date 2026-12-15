@@ -129,6 +129,15 @@
     shadow.appendChild(style);
   }
 
+  function ensureOperator(status) {
+    try {
+      if (window.hrOperator && typeof window.hrOperator.ensure === "function") {
+        return window.hrOperator.ensure(status);
+      }
+    } catch (e) {}
+    return Promise.resolve(status);
+  }
+
   function publishSession(status) {
     try {
       if (!status || !status.authenticated) {
@@ -167,7 +176,9 @@
       btn.textContent = "Sign out";
       btn.addEventListener("click", function () {
         btn.disabled = true;
-        api("auth", { action: "logout" })
+        api("operator", { action: "switch" })
+          .catch(function () {})
+          .then(function () { return api("auth", { action: "logout" }); })
           .catch(function () {})
           .then(function () {
             authReady = null;
@@ -245,7 +256,7 @@
               publishSession(out);
               host.remove();
               showSessionChrome();
-              resolve(out);
+              ensureOperator(out).then(function () { resolve(out); });
             })
             .catch(function (err) {
               errEl.textContent = err.message || "Sign-in failed";
@@ -265,7 +276,7 @@
         if (status && status.authenticated) {
           publishSession(status);
           showSessionChrome();
-          return status;
+          return ensureOperator(status);
         }
         var token = consumeHandoffToken();
         if (token) {
@@ -274,7 +285,7 @@
               if (!out.authenticated) throw new Error("Sign-in failed");
               publishSession(out);
               showSessionChrome();
-              return out;
+              return ensureOperator(out);
             })
             .catch(function (err) {
               return showLoginGate(status && status.methods, err && err.message);

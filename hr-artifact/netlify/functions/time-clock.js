@@ -23,6 +23,8 @@
 const { json, readSession } = require("../lib/session");
 const supabase = require("../lib/supabase");
 const clock = require("../lib/time-clock");
+const hrOperator = require("../lib/hr-operator");
+const selfieBackup = require("../lib/selfie-backup");
 
 const TABLE = "/rest/v1/hr_time_punches";
 const BUCKET = "hr-time-punches";
@@ -149,21 +151,35 @@ function defaultStore() {
         return supabase.rest({ method: "GET", path: TABLE, query: query });
       };
       let rows;
-      try { rows = await get(clock.LIST_COLUMNS); } catch (err) {
+      const withOp = clock.LIST_COLUMNS.concat(hrOperator.DECISION_COLUMNS);
+      try { rows = await get(withOp); } catch (err) {
         if (!clock.missingColumn(err)) throw err;
-        rows = await get(clock.BASE_LIST_COLUMNS);
+        const aboutOperator = /login_email|operator_emp_id|operator_name/.test(JSON.stringify(err.details || err.message || ""));
+        if (!aboutOperator) {
+          rows = await get(clock.BASE_LIST_COLUMNS);
+        } else {
+          try { rows = await get(clock.LIST_COLUMNS); } catch (err2) {
+            if (!clock.missingColumn(err2)) throw err2;
+            rows = await get(clock.BASE_LIST_COLUMNS);
+          }
+        }
       }
       return Array.isArray(rows) ? rows : [];
     },
     async patchPunches(ids, fromStatus, patch) {
-      const go = function (cols) {
+      const go = function (cols, body) {
         const query = "id=in.(" + ids.map(enc).join(",") + ")&status=eq." + enc(fromStatus) + "&select=" + cols.join(",");
-        return supabase.rest({ method: "PATCH", path: TABLE, query: query, prefer: "return=representation", body: patch });
+        return supabase.rest({ method: "PATCH", path: TABLE, query: query, prefer: "return=representation", body: body });
       };
+      const withOp = clock.LIST_COLUMNS.concat(hrOperator.DECISION_COLUMNS);
       let rows;
-      try { rows = await go(clock.LIST_COLUMNS); } catch (err) {
+      try { rows = await go(withOp, patch); } catch (err) {
         if (!clock.missingColumn(err)) throw err;
-        rows = await go(clock.BASE_LIST_COLUMNS);
+        const slim = hrOperator.stripDecisionColumns(patch);
+        try { rows = await go(clock.LIST_COLUMNS, slim); } catch (err2) {
+          if (!clock.missingColumn(err2)) throw err2;
+          rows = await go(clock.BASE_LIST_COLUMNS, slim);
+        }
       }
       return Array.isArray(rows) ? rows : [];
     },
@@ -280,8 +296,10 @@ function makeHandler(deps) {
     return json(200, { ok: true, from: range.from, to: range.to, rows: rows, photos: photos });
   }
 
-  async function decide(body, who) {
-    const d = clock.decision(body, who, now());
+  async function decide(body, who, event) {
+    const actor = hrOperator.actorFrom(event, who, now());
+    if (!actor.ok) return json(actor.status || 401, actor.body);
+    const d = clock.decision(body, hrOperator.forDecision(who, actor), now());
     if (d.error) return json(400, d.error);
     const rows = await store.patchPunches(d.ids, d.from, d.patch);
     return json(200, { ok: true, rows: rows, changed: rows.length });
@@ -298,7 +316,11 @@ function makeHandler(deps) {
       const who = session(event);
       if (!who) return json(401, { code: "needs_reauth", error: "Sign in to the HR portal first." });
       if (action === "list") return await list(body);
-      if (action === "decide") return await decide(body, who);
+      if (action === "backup-status") {
+        const status = await selfieBackup.readStatus();
+        return json(200, status);
+      }
+      if (action === "decide") return await decide(body, who, event);
       return json(400, { code: "bad_request", error: "Unknown action." });
     } catch (err) {
       const code = err && err.statusCode ? err.statusCode : err instanceof SyntaxError ? 400 : 500;
