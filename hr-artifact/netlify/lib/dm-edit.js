@@ -83,6 +83,7 @@ function cleanRoster(list) {
 /* who: the session. A shared-password session has no person, so the name
    the screen stamps edits with (whoEdits) is used. */
 function issuerName(who, body) {
+  if (who && who.operator_name) return str(who.operator_name).trim().slice(0, 80);
   if (who && who.method !== "password" && who.sub !== "gate") {
     const n = str(who.name || who.fullName || who.email).trim();
     if (n) return n;
@@ -109,6 +110,9 @@ function makeLink(body, who, now) {
       by: issuerName(who, body),
       byEmail: password ? "" : str(who && who.email).trim().slice(0, 120),
       bySub: password ? "" : str(who && who.sub).trim().slice(0, 80),
+      loginEmail: str(who && (who.login_email || who.email)).trim().slice(0, 160),
+      operatorEmpId: str(who && who.operator_emp_id).trim().slice(0, 48),
+      operatorName: str(who && who.operator_name).trim().slice(0, 160),
       issuedAt,
       expiresAt,
       vocab,

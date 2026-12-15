@@ -13,6 +13,7 @@ const {
 } = require("../lib/session");
 const { getProfile, verifySupabaseJwt, verifySupabasePassword } = require("../lib/supabase");
 const { canAccessHr, deniedMessage } = require("../lib/hr-access");
+const hrOperator = require("../lib/hr-operator");
 const { formatManilaIso } = require("../lib/manila");
 const { capabilities } = require("../lib/capabilities");
 const { attachFunctionEvent } = require("../lib/google-sa");
@@ -58,16 +59,21 @@ async function methodsPayload(event) {
   };
 }
 
-function sessionPublicFields(session) {
+function sessionPublicFields(session, event) {
   if (!session) {
-    return { sub: null, method: null, email: null, role: null, department: null };
+    return { sub: null, method: null, email: null, role: null, department: null, name: null, shared: false, operator: null };
   }
+  const actor = event ? hrOperator.actorFrom(event, session) : null;
   return {
     sub: session.sub || null,
     method: session.method || null,
     email: session.email || null,
     role: session.role || null,
     department: session.department || null,
+    name: session.name || null,
+    shared: hrOperator.isSharedLogin(session),
+    operator: actor && actor.ok && actor.shared ? { empId: actor.empId, name: actor.name } : null,
+    canReset: hrOperator.canResetPins(session),
   };
 }
 
@@ -75,7 +81,7 @@ async function statusBody(event) {
   const session = readSession(event);
   return {
     authenticated: Boolean(session),
-    ...sessionPublicFields(session),
+    ...sessionPublicFields(session, event),
     ...(await methodsPayload(event)),
   };
 }
@@ -169,7 +175,7 @@ exports.handler = async (event) => {
       200,
       {
         authenticated: true,
-        ...sessionPublicFields(sessionPayload),
+        ...sessionPublicFields(sessionPayload, event),
         ...(await methodsPayload(event)),
       },
       { "set-cookie": sessionCookie(token, event) }

@@ -328,12 +328,11 @@ function editPeople(row, body, ctx, who, now) {
   const before = Array.isArray(row.people) ? row.people : [];
   const key = function (list) { return list.map(function (p) { return p.empId + ":" + (p.present === true); }).sort().join("|"); };
   if (key(before) === key(people)) return fail("no_change", "Nothing changed.");
-  const edits = keepEdits((Array.isArray(row.edits) ? row.edits : []).concat([{
+  const edits = keepEdits((Array.isArray(row.edits) ? row.edits : []).concat([Object.assign({
     at: (now || new Date()).toISOString(),
-    by: str(who && (who.email || who.name || who.sub)).slice(0, 160) || "HR",
     before: before,
     after: people,
-  }]));
+  }, whoStamp(who))]));
   const present = people.filter(function (p) { return p.present; }).length;
   return { status: 200, patch: { people: people, present_count: present, absent_count: people.length - present, edits: edits } };
 }
@@ -369,7 +368,8 @@ function editOtTime(row, body, who, now) {
   const prevHours = Math.round((Number(cur.hours) || 0) * 100) / 100;
   if (start === prevStart && until === prevUntil && hours === prevHours) return fail("no_change", "Nothing changed.");
   const at = (now || new Date()).toISOString();
-  const by = str(who && (who.email || who.name || who.sub)).slice(0, 160) || "HR";
+  const stamp = whoStamp(who);
+  const by = stamp.by;
   const nextRow = Object.assign({}, cur, {
     start: start,
     until: until,
@@ -381,16 +381,15 @@ function editOtTime(row, body, who, now) {
   });
   const rows = ot.rows.slice();
   rows[idx] = nextRow;
-  const entry = {
+  const entry = Object.assign({
     at: at,
-    by: by,
     kind: "ot-time",
     empId: empId,
     name: str(cur.name),
     reason: reason,
     before: { start: prevStart, until: str(cur.until), hours: Number(cur.hours) || 0 },
     after: { start: start, until: until, hours: hours },
-  };
+  }, stamp);
   return {
     status: 200,
     patch: {
@@ -879,14 +878,30 @@ function decision(body, who, now) {
   return {
     ids: ids,
     from: reopen ? "Rejected" : "New",
-    patch: {
+    patch: Object.assign({
       status: status,
       decided_at: reopen ? null : (now || new Date()).toISOString(),
       decided_by: reopen ? "" : str(who && (who.email || who.name || who.sub)).slice(0, 160),
       decision_note: str(body.note).slice(0, 400),
       applied: reopen ? {} : applied,
-    },
+    }, reopen ? { login_email: "", operator_emp_id: "", operator_name: "" } : {
+      login_email: str(who && (who.login_email || who.email || "")).slice(0, 160),
+      operator_emp_id: str(who && who.operator_emp_id).slice(0, 48),
+      operator_name: str(who && who.operator_name).slice(0, 160),
+    }),
   };
+}
+
+/* Login email stays in `by` (what older screens show). The operator is extra. */
+function whoStamp(who) {
+  const out = { by: str(who && (who.email || who.name || who.sub)).slice(0, 160) || "HR" };
+  const login = str(who && (who.login_email || who.email)).slice(0, 160);
+  const opName = str(who && who.operator_name).slice(0, 160);
+  const opId = str(who && who.operator_emp_id).slice(0, 48);
+  if (login) out.login_email = login;
+  if (opName) out.operator_name = opName;
+  if (opId) out.operator_emp_id = opId;
+  return out;
 }
 
 /* Columns HR reads. Not the IP or browser: those stay in the table for a dispute. */

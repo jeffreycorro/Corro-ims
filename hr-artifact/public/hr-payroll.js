@@ -1859,6 +1859,13 @@
 
   function editorName(S) {
     S = S || store();
+    var op = root.__hrOperator;
+    if (op && op.name) return String(op.name).slice(0, LOG_NAME_CAP);
+    var session = root.__hrSession;
+    if (session && session.email && String(session.email).toLowerCase() !== "hr@corroconstruction.com") {
+      var own = session.name || session.email;
+      if (own) return String(own).slice(0, LOG_NAME_CAP);
+    }
     var ui = S.ui || {};
     return String(ui.dailyEditor || (S.periods && S.periods.paymaker && S.periods.paymaker.editorName) || "").slice(
       0,
@@ -3308,21 +3315,9 @@
       var wrap = document.createElement("div");
       wrap.className = "f";
       wrap.style.margin = "0";
-      wrap.innerHTML =
-        '<label>Edited by</label><input id="hr-pay-editor" value="' +
-        esc(editorName()) +
-        '" placeholder="Type your name" maxlength="40" style="min-height:40px;min-width:160px">' +
-        '<span class="hint">Typed name, this device\'s clock — not a signature or server time</span>';
+      wrap.id = "hr-pay-editor";
+      wrap.innerHTML = '<span class="lbl">Payroll edits are recorded as the person signed in at the top, with the login email. A name typed on this device is not used.</span>';
       row.appendChild(wrap);
-      var inp = wrap.querySelector("#hr-pay-editor");
-      if (inp) {
-        inp.addEventListener("change", function () {
-          var S = store();
-          S.ui.dailyEditor = String(inp.value || "").slice(0, LOG_NAME_CAP);
-          var doc = payDoc(S);
-          doc.editorName = S.ui.dailyEditor;
-        });
-      }
     }
     enhanceDailyColumns();
     injectChangeHistory();
