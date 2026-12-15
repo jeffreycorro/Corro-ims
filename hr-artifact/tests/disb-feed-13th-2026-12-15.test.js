@@ -17,7 +17,7 @@ const vm = require("node:vm");
 const ROOT = path.join(__dirname, "..");
 const MIG = path.join(ROOT, "supabase", "migrations");
 const read = (f) => fs.readFileSync(path.join(MIG, f), "utf8");
-const NEW = "20261215000001_hr_disb_feed_13th.sql";
+const NEW = "20261215000002_hr_disb_feed_13th.sql";
 const OLD = "20261205000001_hr_disb_feed_projects.sql";
 
 const t13 = require("../public/hr-13th");
