@@ -602,17 +602,25 @@
   function hm(t) { var m = /^(\d\d):(\d\d)$/.exec(t || ""); return m ? Number(m[1]) * 60 + Number(m[2]) : null; }
   function tval(mins) { mins = ((mins % 1440) + 1440) % 1440; var h = Math.floor(mins / 60), m = mins % 60; return (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m; }
   function tlabel(v) { var x = hm(v); if (x == null) return v || ""; var h = Math.floor(x / 60), m = x % 60; return (h % 12 === 0 ? 12 : h % 12) + ":" + (m < 10 ? "0" : "") + m + " " + (h < 12 ? "AM" : "PM"); }
+  /* 30 min steps up to maxHours. A clock time before the start is after midnight. */
   function untilOptions(from, maxHours, chosen) {
     var out = '<option value="">until…</option>', s = hm(from || "18:00");
+    if (s == null) s = hm("18:00");
     for (var k = 30; k <= maxHours * 60; k += 30) {
       var v = tval(s + k);
       out += '<option value="' + v + '"' + (v === chosen ? " selected" : "") + ">" + tlabel(v) + " (" + (k / 60) + " h)</option>";
     }
     return out;
   }
+  /* 2026-12-14b: every half hour, 12:00 AM through 11:30 PM. Nothing chosen
+     yet stays on 6:00 PM, so the usual evening overtime is still one tap. */
   function startOptions(chosen) {
+    var pick = chosen || "18:00";
     var out = "";
-    for (var m = 15 * 60; m <= 20 * 60; m += 30) { var v = tval(m); out += '<option value="' + v + '"' + (v === chosen ? " selected" : "") + ">" + tlabel(v) + "</option>"; }
+    for (var m = 0; m < 24 * 60; m += 30) {
+      var v = tval(m);
+      out += '<option value="' + v + '"' + (v === pick ? " selected" : "") + ">" + tlabel(v) + "</option>";
+    }
     return out;
   }
   function dayLabel(d) { return manila(new Date(Date.parse(d + "T12:00:00+08:00")), { weekday: "long", day: "numeric", month: "short" }); }
@@ -1116,7 +1124,17 @@
     var t = ev.target;
     if (!t || !t.hasAttribute) return;
     if (t.hasAttribute("data-ot-on")) otPm.on = t.checked;
-    else if (t.hasAttribute("data-ot-start")) otPm.start = t.value || "18:00";
+    else if (t.hasAttribute("data-ot-start")) {
+      otPm.start = t.value || "18:00";
+      /* a new start keeps each until only if it is still 30 min to 12 h later, past midnight included */
+      var as = hm(otPm.start);
+      Object.keys(otPm.pick).forEach(function (id) {
+        var bu = hm(otPm.pick[id]);
+        if (as == null || bu == null) return;
+        var ds = ((bu - as) % 1440 + 1440) % 1440;
+        if (ds < 30 || ds > 12 * 60) otPm.pick[id] = "";
+      });
+    }
     else if (t.hasAttribute("data-ot-pick")) {
       if (t.checked) otPm.pick[t.getAttribute("data-ot-pick")] = otPm.pick[t.getAttribute("data-ot-pick")] || "";
       else delete otPm.pick[t.getAttribute("data-ot-pick")];
