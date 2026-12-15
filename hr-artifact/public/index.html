@@ -2328,7 +2328,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-12-15d";
+const BUILD = "2026-12-15e";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -10971,6 +10971,18 @@ function scheduleEndFor(emp, date){
   if(dow===0) return "";
   if(dow===6) return "12:00";
   return "17:00";
+}
+/* Schedule start for one employee-day. A 201 scheduleStart or schedIn wins.
+   Otherwise a time in at or after noon uses the afternoon start (1:00 PM).
+   Every other clock-in uses 8:00 AM. Late still waits 15 minutes past this
+   start, then counts back to the start. */
+function scheduleStartFor(emp, date, timeIn){
+  const own=emp && (emp.scheduleStart||emp.schedIn||"");
+  if(String(own).trim() && typeof clockMinutes==="function" && clockMinutes(own)!=null)
+    return clockLabel(clockMinutes(own));
+  const inn=typeof clockMinutes==="function" ? clockMinutes(timeIn) : null;
+  if(inn!=null && inn>=12*60) return "13:00";
+  return "08:00";
 }
 /* Unpaid meal is 12:00–13:00. Only the part that sits inside the overtime
    window comes off. A tail that starts at 5:00 PM does not contain it. */
@@ -24535,6 +24547,117 @@ function payLateAmount(dailyRate, minutes){
   if(!(daily>0) || !(m>0)) return 0;
   return Math.round((m * (daily/8/60)) * 100) / 100;
 }
+/* A time out typed without AM/PM, such as 4:00 after an 8:00 time in, is the
+   afternoon. 11:00 after 8:00 stays morning, so a Saturday end is not pushed
+   to 11:00 PM. A time that already says AM, PM, or NN is left as written. */
+function payOutMinutes(raw, timeIn){
+  if(typeof clockMinutes!=="function") return null;
+  const parsed=clockMinutes(raw);
+  if(parsed==null) return null;
+  if(/[ap]\.?\s*m|\bnn\b/i.test(String(raw==null?"":raw))) return parsed;
+  const h=Math.floor(parsed/60);
+  const inn=clockMinutes(timeIn);
+  if(h>=1 && h<=11 && inn!=null && parsed<=inn){
+    const pm=parsed+12*60;
+    if(pm<24*60) return pm;
+  }
+  return parsed;
+}
+/* Blank day credit follows the status. A typed day, including 0, wins. */
+function payDayCreditOf(row){
+  if(!row) return 0;
+  if(row.day!=null && String(row.day).trim()!=="" && !isNaN(Number(row.day))) return Number(row.day);
+  const st=String(row.s||"");
+  if(st==="Half Day") return 0.5;
+  if(st==="Absent" || st==="Leave" || st==="Leave with Pay" || st==="Rest Day"
+    || st==="Special Holiday" || st==="Has not yet arrived") return 0;
+  if(!st || st==="Present" || st==="Present/Late" || st==="Undertime" || st==="Regular Holiday") return 1;
+  return 0;
+}
+/* A reason that is not marked "(not excused)" is an excuse. A blank reason
+   is not. An explicit excused / not-excused flag on the row wins. */
+function payAttendanceExcused(row){
+  if(typeof rowExcused==="function"){
+    const ex=rowExcused(row);
+    if(ex===true) return true;
+    if(ex===false) return false;
+  }
+  const r=String((row&&(row.r||row.reason))||"").trim();
+  if(!r) return false;
+  return !/\(not excused\)/i.test(r);
+}
+/* Late and undertime for the days already on the payroll line.
+   Late: minutes after the scheduled start, once the 15-minute grace has
+   passed, counted from the start. Undertime: a full day (credit at least 1)
+   whose time out is before scheduleEndFor (Monday–Friday 5:00 PM, Saturday
+   noon, Sunday none, or the 201 schedule end). The peso amount is the same
+   rate the line uses for an hour: daily ÷ 8 ÷ 60, per minute. */
+function payAttendanceDeduction(emp, rows, dailyRate){
+  const GRACE=15;
+  let minutes=0, lateMinutes=0, undertimeMinutes=0;
+  const parts=[];
+  (rows||[]).forEach(row=>{
+    if(!row || payAttendanceExcused(row)) return;
+    const daily=row.daily!=null && String(row.daily).trim()!=="" && !isNaN(Number(row.daily))
+      ? Number(row.daily) : (Number(dailyRate)||0);
+    const innRaw=row.in!=null ? row.in : row.timeIn;
+    const outRaw=row.out!=null ? row.out : row.timeOut;
+    const date=row.date||"";
+    const countsLate=typeof dayCountsLate!=="function" || dayCountsLate(row);
+    if(countsLate && typeof clockMinutes==="function"){
+      const inn=clockMinutes(innRaw);
+      const startLabel=typeof scheduleStartFor==="function" ? scheduleStartFor(emp, date, innRaw) : "08:00";
+      const start=clockMinutes(startLabel);
+      if(inn!=null && start!=null && inn>start+GRACE){
+        const m=inn-start;
+        const peso=payLateAmount(daily, m);
+        lateMinutes+=m;
+        minutes+=m;
+        parts.push({
+          kind:(inn>=12*60 && start>=12*60) ? "late-pm" : "late",
+          date, minutes:m, amount:peso, from:startLabel, clock:String(innRaw||"")
+        });
+      }
+    }
+    if(payDayCreditOf(row)>=1 && typeof clockMinutes==="function"){
+      const endLabel=typeof scheduleEndFor==="function" ? scheduleEndFor(emp, date) : "17:00";
+      const end=endLabel ? clockMinutes(endLabel) : null;
+      const tout=payOutMinutes(outRaw, innRaw);
+      if(end!=null && tout!=null && tout<end){
+        const m=end-tout;
+        const peso=payLateAmount(daily, m);
+        undertimeMinutes+=m;
+        minutes+=m;
+        parts.push({
+          kind:"undertime", date, minutes:m, amount:peso, end:endLabel, clock:String(outRaw||"")
+        });
+      }
+    }
+  });
+  let cents=0;
+  parts.forEach(p=>{ cents+=Math.round((Number(p.amount)||0)*100); });
+  return {
+    minutes, lateMinutes, undertimeMinutes,
+    amount:cents/100,
+    parts
+  };
+}
+function payLateCaption(L){
+  if(!L || L.lateBasis!=="rate") return "";
+  const lm=Number(L.lateLateMin)||0, um=Number(L.lateUnderMin)||0;
+  if(!(lm||um)) return "";
+  const bits=[];
+  if(lm) bits.push(lm+" min late");
+  if(um) bits.push(um+" min undertime");
+  let comp=0;
+  (L.lateParts||[]).forEach(p=>{ comp+=Number(p&&p.amount)||0; });
+  comp=Math.round(comp*100)/100;
+  let text=bits.join(" · ");
+  if(comp) text+=" · computed "+(typeof peso==="function" ? peso(comp) : comp);
+  if(Math.abs((Number(L.late)||0)-comp)>0.005)
+    text+=" · payroll uses "+(typeof peso==="function" ? peso(L.late) : L.late);
+  return text;
+}
 function payLateForDays(dailyRate, days){
   if(typeof hrPaySheet!=="undefined" && hrPaySheet && typeof hrPaySheet.lateForRows==="function")
     return hrPaySheet.lateForRows(days, dailyRate);
@@ -24549,8 +24672,18 @@ function payLateForDays(dailyRate, days){
   return {minutes:minutes, amount:Math.round(amount*100)/100};
 }
 function payLateHint(L){
+  const cap=typeof payLateCaption==="function" ? payLateCaption(L) : "";
+  const rule="Late is time in after the 15-minute grace, counted from the scheduled start (8:00 AM, 1:00 PM in the afternoon, or the 201 start). Undertime is a full day whose time out is before the scheduled end (Monday–Friday 5:00 PM, Saturday noon, or the 201 end). The amount is those minutes times the hourly rate, daily ÷ 8. An excused reason is 0. A number typed here, including 0, stays.";
+  if(cap){
+    const bits=(L.lateParts||[]).map(p=>{
+      const when=String(p.date||"").slice(5);
+      const clock=p.clock ? " "+p.clock : "";
+      const against=p.from ? " after "+p.from : (p.end ? " before "+p.end : "");
+      return when+clock+" ("+p.minutes+" min"+against+")";
+    });
+    return cap+(bits.length ? " · "+bits.join(", ") : "")+" · "+rule;
+  }
   const hit=(L&&L.rows||[]).filter(r=>(Number(r.lateMin)||0)>0);
-  const rule="Time in after 8:15 counts from 8:00 at ₱1 per minute. Time in after 1:15 counts from 1:00 at ₱1. Undertime on a full day before 5:00 is ₱1 per minute up to 60, then the hourly rate times the nearest hour. An excused reason is 0. A number typed here, including 0, stays.";
   if(!hit.length) return rule;
   const mins=hit.reduce((n,r)=>n+(Number(r.lateMin)||0),0);
   return mins+" min · "+hit.map(r=>String(r.date||"").slice(5)+" "+(r.in||"")+" ("+r.lateMin+" min)").join(", ")+" · "+rule;
@@ -24580,7 +24713,7 @@ function payDaysFor(empId, dates){
       : ((typeof dayCountsLate==="function" && !dayCountsLate(r)) ? 0 : lateMinutesOf(r.in||""));
     const site=(e && typeof dailySiteOf==="function") ? dailySiteOf(rec, e) : (r.site||(e&&e.project)||"");
     const covered=!blocked && typeof holidayPremiumApplies==="function" && holidayPremiumApplies(d, empId, r, site);
-    out.push({ date:d, s:r.s||"", reason:r.r||"", site:r.site||site||"",
+    out.push({ date:d, empId, s:r.s||"", reason:r.r||"", site:r.site||site||"",
                in:r.in||"", out:r.out||"",
                day, ot, lateMin,
                hol: covered ? holCode(r) : 0,
@@ -24613,6 +24746,16 @@ function payLine(e, kind, dates, saved, per){
     eligible: days.filter(x=>x.elig).length
   };
   const sv=saved||{};
+  /* Submitted and approved runs keep the deduction already on the line.
+     A draft, or a run that has not been saved, fills late and undertime
+     from the schedule and the hourly rate. */
+  let attendanceOpen=true;
+  if(typeof payRunGet==="function" && per && per.from && typeof payRunAllowsEdit==="function"){
+    const held=payRunGet(kind, per.from, per.to);
+    if(held && !payRunAllowsEdit(held)) attendanceOpen=false;
+  }
+  const rated=attendanceOpen && typeof payAttendanceDeduction==="function"
+    ? payAttendanceDeduction(e, days, rate.daily) : null;
   const L={
     empId:e.id, empNo:e.empNo||"", name:e.name, position:e.position||"",
     site: days.length ? (days[days.length-1].site||e.project||"") : (e.project||""),
@@ -24638,14 +24781,20 @@ function payLine(e, kind, dates, saved, per){
     allowance: sv.allowance!=null ? Number(sv.allowance) : (rate.monthly ? (Number(e.allowance)||0) : 0),
     incentive: Number(sv.incentive)||0,
     /* Same rule as cash advance. A typed figure, including 0, stays.
-       An untouched stored 0 does not block the minutes from time in. */
+       An untouched stored 0 does not block the minutes from time in and
+       time out. A submitted or approved run does not take the new fill. */
     late: (function(){
-      const auto=(typeof payLateForDays==="function") ? payLateForDays(rate.daily, days).amount : 0;
+      const auto=rated ? rated.amount : ((typeof payLateForDays==="function") ? payLateForDays(rate.daily, days).amount : 0);
       if(sv.lateTouched) return Number(sv.late)||0;
       if(sv.late!=null && sv.late!=="" && Number(sv.late)!==0 && Math.abs(Number(sv.late)-auto)>0.005) return Number(sv.late);
       return auto;
     })(),
-    lateMin: (typeof payLateForDays==="function") ? payLateForDays(rate.daily, days).minutes : 0,
+    lateMin: rated ? rated.minutes : ((typeof payLateForDays==="function") ? payLateForDays(rate.daily, days).minutes : 0),
+    lateLateMin: rated ? rated.lateMinutes : 0,
+    lateUnderMin: rated ? rated.undertimeMinutes : 0,
+    lateParts: rated ? rated.parts : [],
+    lateBasis: rated ? "rate" : "",
+    attendanceOpen: attendanceOpen,
     /* A figure Cassie typed on this run stays. A stored 0 that nobody touched
        was the old "nothing assumed" and must not block an approved advance. */
     ca: (function(){
@@ -26024,7 +26173,7 @@ function viewPayrollRun(){
    + '<button class="btn sm" type="button" data-goto="otplan">Afternoon OT Plan</button> '
    + '<button class="btn sm" type="button" data-goto="otrep">Morning OT Report</button> '
    + 'Allowance, loans and contributions are typed here and kept with the run. '
-   + '<b>Late fills from Daily Manpower time in</b> (after 8:15, counted from 8:00 at ₱1 per minute; after 1:15, counted from 1:00 at ₱1). '
+   + '<b>Late and undertime fill from time in and time out</b> (after 8:15, counted from the scheduled start; a full day leaving before the scheduled end). The amount is those minutes times the hourly rate, daily ÷ 8. The minutes sit under the amount. '
    + '<b>Cash advance fills from approved balances</b> for this period (a repayment plan uses its rate; otherwise the outstanding amount). A number you type in Late or Cash adv., including 0, stays.'
    + ' <button class="btn sm" id="pay-toattend">Open Daily Manpower</button>'
    + ' <button class="btn sm" id="pay-tocontrib">Contributions per head</button>'
@@ -26134,7 +26283,14 @@ function viewPayrollRun(){
       settings:S.settings||{},
       projects:typeof projectList==="function"?projectList():[],
       num:num,
-      lateForRow:(typeof hrPaySheet!=="undefined" && hrPaySheet && typeof hrPaySheet.lateForRow==="function") ? hrPaySheet.lateForRow : null
+      lateForRow:function(row, daily){
+        if(typeof payAttendanceDeduction==="function"){
+          const emp=row && row.empId && S.employees ? S.employees[row.empId] : null;
+          return payAttendanceDeduction(emp, [row], daily);
+        }
+        return (typeof hrPaySheet!=="undefined" && hrPaySheet && typeof hrPaySheet.lateForRow==="function")
+          ? hrPaySheet.lateForRow(row, daily) : {amount:0};
+      }
     });
   }
 
@@ -26164,7 +26320,7 @@ function viewPayrollRun(){
     .concat([{n:"Gross",w:106,r:1}]);
   const DED = [
     {k:"late",     n:"Late",        w:92, always:1,
-      t:"From Daily Manpower time in. After 8:15, counted from 8:00 at ₱1 per minute. After 1:15, counted from 1:00 at ₱1. A number you type, including 0, stays."},
+      t:"From time in and time out against the schedule. After the 15-minute grace, counted from the scheduled start. Undertime on a full day before the scheduled end. Minutes times the hourly rate (daily ÷ 8). A number you type, including 0, stays."},
     {k:"ca",       n:"Cash adv.",   w:98, always:1},
     {k:"uniform",  n:"Uniform",     w:92},
     {k:"sssLoan",  n:"SSS loan",    w:94},
@@ -26237,7 +26393,10 @@ function viewPayrollRun(){
      +   (L.hol?esc(holMix(L)):'<span class="lbl">—</span>')+'</td>'
      + (kind==="semi" ? '<td>'+inp(L,"allowance",L.allowance)+'</td>' : '')
      + '<td class="num mono"><button type="button" class="pay-break-btn" data-paybreak="earn" data-payemp="'+esc(L.empId)+'" aria-label="Show the earnings breakdown for '+esc(L.name||"")+'"><b>'+num(L.gross,2)+'</b></button></td>'
-     + used.map(c=>'<td>'+inp(L,c.k,L[c.k])+'</td>').join("")
+     + used.map(c=>'<td>'+inp(L,c.k,L[c.k])
+       +(c.k==="late" && typeof payLateCaption==="function" && payLateCaption(L)
+         ? '<div class="lbl" style="text-transform:none;letter-spacing:0;white-space:normal">'+esc(payLateCaption(L))+'</div>' : "")
+       +'</td>').join("")
      + '<td class="num mono"><button type="button" class="pay-break-btn" data-paybreak="ded" data-payemp="'+esc(L.empId)+'" aria-label="Show the deduction breakdown for '+esc(L.name||"")+'">'+num(L.ded,2)+'</button></td>'
      + '<td class="num mono"><b>'+num(L.net,0)+'</b></td>'
      + '<td style="white-space:nowrap"><button class="btn sm" data-payperson="'+esc(L.empId)+'" title="Status, times, overtime and holiday for each day">Days</button> '
@@ -28381,8 +28540,11 @@ function payAttendanceCard(kind, per, lines){
           const st=effectiveStatus(L.empId, d, r.s, r.r);
           const sev = st==="Absent" ? "crit" : (st==="Present/Late"||st==="Undertime") ? "warn" : "";
           const ot=payrollOtHours(rec, L.empId, r), hc=holCode(r);
-          const lateMin=(typeof lateMinutesOf==="function" && (typeof dayCountsLate!=="function" || dayCountsLate(r))) ? lateMinutesOf(r.in) : 0;
-          const tip=[st, r.in?"in "+r.in:"", r.out?"out "+r.out:"", lateMin?lateMin+" min late":"", ot?"OT "+ot+" h":"", hc?holLabel(hc):"", r.r||""].filter(Boolean).join(" · ");
+          const dedEmp=S.employees&&S.employees[L.empId];
+          const dedDaily=dedEmp && typeof payRate==="function" ? payRate(dedEmp, kind).daily : 0;
+          const dedLabel=typeof payDayDeductionLabel==="function"
+            ? payDayDeductionLabel(dedEmp||{id:L.empId}, Object.assign({date:d}, r), dedDaily) : {text:"—"};
+          const tip=[st, r.in?"in "+r.in:"", r.out?"out "+r.out:"", dedLabel.text&&dedLabel.text!=="—"?dedLabel.text:"", ot?"OT "+ot+" h":"", hc?holLabel(hc):"", r.r||""].filter(Boolean).join(" · ");
           return '<td class="num mono" style="padding:4px 2px'+(sev?';color:var(--'+sev+');font-weight:600':'')+'" title="'+esc(tip)+'">'
             + esc(abbr(st)) + (ot?'<sup style="font-size:8px">'+esc(String(ot))+'</sup>':'')
             + (hc?'<sup style="font-size:8px;color:var(--ok)">'+(hc===2?"100":"30")+'</sup>':'')+'</td>';
@@ -28393,6 +28555,20 @@ function payAttendanceCard(kind, per, lines){
   return h;
 }
 
+/* Minutes and pesos for one attendance row, using the same schedule and
+   hourly rate the payroll maker fills in. */
+function payDayDeductionLabel(emp, row, daily){
+  if(typeof payAttendanceDeduction!=="function") return {text:"—", tip:""};
+  const one=payAttendanceDeduction(emp, [row], daily);
+  const quiet="On time for this schedule. Late starts 15 minutes after the scheduled start. Undertime is a full day before the scheduled end.";
+  if(!one || !(one.minutes>0)) return {text:"—", tip:quiet};
+  const bits=[];
+  if(one.lateMinutes) bits.push(one.lateMinutes+" min late");
+  if(one.undertimeMinutes) bits.push(one.undertimeMinutes+" min undertime");
+  const money=typeof peso==="function" ? peso(one.amount) : String(one.amount);
+  const text=bits.join(" · ")+" · "+money;
+  return {text, tip:text+" at the hourly rate (daily ÷ 8)."};
+}
 /* One person's days for the period in one place. Saved onto each manpower
    report, with the change history, so the payroll and the attendance record
    never disagree. */
@@ -28407,19 +28583,18 @@ function payPersonDays(empId){
     if(!rec) return '<tr>'+day+'<td colspan="7"><span class="lbl">No report filed for this day</span></td></tr>';
     if(!r) return '<tr>'+day+'<td colspan="7"><span class="lbl">Not on this day’s report — add them on Daily Manpower</span></td></tr>';
     const elig=holidayPremiumApplies(d, empId, r, r.site||"") && (holEligible(d, r, empId) || holCode(r));
-    const latePart=(typeof hrPaySheet!=="undefined" && hrPaySheet && typeof hrPaySheet.lateForRow==="function")
-      ? hrPaySheet.lateForRow(r, (e&&e.dailyRate)||0) : null;
-    const lateMin=latePart ? (latePart.amount||0) : ((typeof lateMinutesOf==="function" && (typeof dayCountsLate!=="function" || dayCountsLate(r))) ? lateMinutesOf(r.in) : 0);
-    const lateTip=lateMin
-      ? (latePart ? (latePart.amount+" late or undertime at the company rule") : (lateMin+" min after "+lateStartLabel(r.in)))
-      : "On time. Morning late starts after 8:15, counted from 8:00 at ₱1 per minute.";
+    const dailyNow=typeof payRate==="function" ? payRate(e, payCur().kind).daily : (Number(e.dailyRate)||0);
+    const lateShow=typeof payDayDeductionLabel==="function"
+      ? payDayDeductionLabel(e, Object.assign({date:d}, r), dailyNow)
+      : {text:"—", tip:""};
+    const lateTip=lateShow.tip;
     return '<tr data-pdrow="'+esc(d)+'">'+day
       + '<td><select data-pd="s" style="'+sty+'">'+DAY_STATUS.map(x=>'<option'+(r.s===x?" selected":"")+'>'+x+'</option>').join("")+'</select></td>'
       + '<td><input data-pd="in" value="'+esc(r.in||"")+'" placeholder="8:00 AM" title="'+esc(lateTip)+'" style="'+sty+'"'
       + (typeof dailyInOutInputAttr==="function"?dailyInOutInputAttr(typeof hrActor==="function"?hrActor():null):"")+'></td>'
       + '<td><input data-pd="out" value="'+esc(r.out||"")+'" placeholder="5:00 PM" style="'+sty+'"'
       + (typeof dailyInOutInputAttr==="function"?dailyInOutInputAttr(typeof hrActor==="function"?hrActor():null):"")+'></td>'
-      + '<td class="num mono" data-latemin="1" title="'+esc(lateTip)+'">'+(lateMin?lateMin+" min":"—")+'</td>'
+      + '<td class="num mono" data-latemin="1" title="'+esc(lateTip)+'" style="white-space:normal;min-width:120px">'+(lateShow.text==="—"?"—":esc(lateShow.text))+'</td>'
       + '<td>'+otEntryBox(empId, d, (r.site||""), r.ot, sty, 'data-pd="ot"', r)
       + (typeof otClockFlagHtml==="function"?otClockFlagHtml(empId, d, r):"")+'</td>'
       + '<td>'+(elig ? holSelect("data-pd", "hol", holCode(r)) : '<span class="lbl">—</span>')+'</td>'
@@ -28429,12 +28604,13 @@ function payPersonDays(empId){
   openModal({ title:flipName(e.name)+" — "+payLabel(per.from, per.to), wide:true,
     body:'<div class="stack">'+(noRate?payNoRateHtml():"")+payBreakPanels(empId,{dedOpen:true,earnOpen:false})
       + '<div class="note">Present/Late needs <b>Time In</b>. Undertime needs <b>Time Out</b>. '
-      + 'Late starts after <b>8:15</b>, counted from 8:00 at <b>₱1</b> per minute, or after <b>1:15</b> counted from 1:00. '
-      + 'Undertime on a full day before 5:00 is ₱1 per minute up to 60, then the hourly rate times the nearest hour. An excused reason is 0. '
+      + 'Late starts after <b>8:15</b>, counted from the scheduled start, or after <b>1:15</b> when the start is 1:00. '
+      + 'Undertime on a full day is the time out before the scheduled end (Monday–Friday 5:00 PM, Saturday noon, or the 201 end). '
+      + 'The amount is the minutes times the hourly rate, daily ÷ 8. An excused reason is 0. '
       + 'Holiday is per day: <b>+30%</b>, <b>+100%</b> or <b>As is</b>. Each attendance change is written onto that day’s '
       + 'manpower report with its change history. OT hours are not edited here — they come from signed Morning OT Reports, or from Override on Daily Manpower with a reason.</div>'
       + '<div class="tw"><table><thead><tr><th style="width:150px">Day</th><th style="width:130px">Status</th>'
-      + '<th style="width:92px">Time in</th><th style="width:92px">Time out</th><th style="width:72px">Late</th><th style="width:74px">OT hrs</th>'
+      + '<th style="width:92px">Time in</th><th style="width:92px">Time out</th><th style="width:160px">Late / undertime</th><th style="width:74px">OT hrs</th>'
       + '<th style="width:90px">Holiday</th><th>Reason</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
       + '<div class="note" id="pd-err" style="border-left-color:var(--crit)" hidden></div></div>',
     foot:'<button class="btn" id="pd-cancel">Cancel</button><button class="btn pri" id="pd-save">Save days</button>'});
@@ -28443,22 +28619,21 @@ function payPersonDays(empId){
     const inn=tr.querySelector('[data-pd="in"]');
     const cell=tr.querySelector("[data-latemin]");
     if(!inn || !cell || typeof lateMinutesOf!=="function") return;
+    const outEl=tr.querySelector('[data-pd="out"]');
+    const reasonEl=tr.querySelector('[data-pd="r"]');
     const paint=()=>{
       const st=(tr.querySelector('[data-pd="s"]')||{}).value||"";
-      const row={s:st, in:inn.value};
-      const outEl=tr.querySelector('[data-pd="out"]');
-      const reasonEl=tr.querySelector('[data-pd="r"]');
-      const preview=(typeof hrPaySheet!=="undefined" && hrPaySheet && typeof hrPaySheet.lateForRow==="function")
-        ? hrPaySheet.lateForRow({s:st, in:inn.value, out:outEl?outEl.value:"", r:reasonEl?reasonEl.value:"", day:1}, (e&&e.dailyRate)||0)
-        : null;
-      const m=preview ? (preview.amount||0) : ((typeof dayCountsLate!=="function" || dayCountsLate(row)) ? lateMinutesOf(inn.value) : 0);
-      cell.textContent=m ? (preview ? String(preview.amount) : m+" min") : "—";
-      const tip=m
-        ? (preview ? (preview.amount+" late or undertime at the company rule") : (m+" min after "+lateStartLabel(inn.value)))
-        : "On time. Morning late starts after 8:15, counted from 8:00 at ₱1 per minute.";
-      inn.title=tip; cell.title=tip;
+      const dailyNow=typeof payRate==="function" ? payRate(e, payCur().kind).daily : (Number(e.dailyRate)||0);
+      const shown=typeof payDayDeductionLabel==="function" ? payDayDeductionLabel(e, {
+        s:st, in:inn.value, out:outEl?outEl.value:"", r:reasonEl?reasonEl.value:"",
+        date:tr.dataset.pdrow||""
+      }, dailyNow) : {text:"—", tip:""};
+      cell.textContent=shown.text==="—" ? "—" : shown.text;
+      inn.title=shown.tip; cell.title=shown.tip;
     };
     inn.addEventListener("input", paint);
+    if(outEl) outEl.addEventListener("input", paint);
+    if(reasonEl) reasonEl.addEventListener("input", paint);
     const sel=tr.querySelector('[data-pd="s"]');
     if(sel) sel.addEventListener("change", paint);
   });
@@ -29428,8 +29603,11 @@ function wire(){
       if(f==="late"){
         const emp=S.employees&&S.employees[id];
         const dates=payDates(per.from, per.to);
-        const auto=(emp && typeof payLateForDays==="function" && typeof payDaysFor==="function" && typeof payRate==="function")
-          ? payLateForDays(payRate(emp, kind).daily, payDaysFor(id, dates)).amount : 0;
+        const days=(emp && typeof payDaysFor==="function") ? payDaysFor(id, dates) : [];
+        const daily=(emp && typeof payRate==="function") ? payRate(emp, kind).daily : 0;
+        const auto=(emp && typeof payAttendanceDeduction==="function")
+          ? payAttendanceDeduction(emp, days, daily).amount
+          : ((emp && typeof payLateForDays==="function") ? payLateForDays(daily, days).amount : 0);
         const typed=val==null ? 0 : (Number(val)||0);
         if(run.lines[id].lateTouched || Math.abs(typed-auto)>0.005) run.lines[id].lateTouched=true;
         else delete run.lines[id].late;

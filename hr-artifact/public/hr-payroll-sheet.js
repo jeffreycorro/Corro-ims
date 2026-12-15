@@ -4,9 +4,10 @@
  *
  * Weekly: Thursday–Wednesday. Semi-monthly: cut off on the 12th and the 27th.
  * OT pay is 100% of daily/8. The approved-form gate stays in otPaidHours
- * and is skipped while settings.otFormGateWaived is on. Late is ₱1 per minute after the 8:15 / 1:15
- * grace, counted from 8:00 or 1:00. Undertime over an hour on a full day is
- * the hourly rate times the nearest hour. Net is ROUNDUP to the peso.
+ * and is skipped while settings.otFormGateWaived is on. lateForRow is the
+ * workbook helper: ₱1 per minute after the 8:15 / 1:15 grace. A draft payroll
+ * run fills late and undertime from payAttendanceDeduction instead (scheduled
+ * start and end, minutes times daily ÷ 8 ÷ 60). Net is ROUNDUP to the peso.
  */
 (function (root) {
   "use strict";
@@ -452,7 +453,22 @@
       L.basis = last.monthly ? "monthly " + last.amount + " ÷ 26" : "daily rate";
     }
 
-    if (!saved.lateTouched) {
+    /* A draft uses the schedule and the hourly rate. A submitted or approved
+       run stays on the figure already stored, or on the workbook helper when
+       nothing was stored, so an old run does not move. */
+    if (L.attendanceOpen !== false && typeof root.payAttendanceDeduction === "function") {
+      var rated = root.payAttendanceDeduction(emp, L.rows || [], L.daily);
+      L.lateMin = rated.minutes;
+      L.lateLateMin = rated.lateMinutes;
+      L.lateUnderMin = rated.undertimeMinutes;
+      L.lateParts = rated.parts;
+      L.lateBasis = "rate";
+      if (!saved.lateTouched) {
+        var keepRated = saved.late != null && saved.late !== "" && Number(saved.late) !== 0
+          && Math.abs(Number(saved.late) - rated.amount) > 0.005;
+        if (!keepRated) L.late = rated.amount;
+      }
+    } else if (!saved.lateTouched) {
       var keepSavedLate = saved.late != null && saved.late !== "" && Number(saved.late) !== 0;
       if (!keepSavedLate) {
         var late = lateForRows(L.rows || [], L.daily);
@@ -791,8 +807,42 @@
     return round2(round2(b.gross) - round2(b.stat) - round2(b.loanP) - round2(b.loanS) - round2(b.ca) - round2(b.uni) - round2(b.late));
   }
 
-  function payField(empId, field) {
-    return { input: { empId: empId, field: field } };
+  function payField(empId, field, extra) {
+    var input = { empId: empId, field: field };
+    if (extra && extra.hint) input.hint = extra.hint;
+    if (extra && extra.caption) input.caption = extra.caption;
+    return { input: input };
+  }
+
+  function lateCaption(L) {
+    if (!L || L.lateBasis !== "rate") return "";
+    var lm = Number(L.lateLateMin) || 0;
+    var um = Number(L.lateUnderMin) || 0;
+    if (!(lm || um)) return "";
+    var bits = [];
+    if (lm) bits.push(lm + " min late");
+    if (um) bits.push(um + " min undertime");
+    var comp = 0;
+    (L.lateParts || []).forEach(function (p) { comp += Number(p && p.amount) || 0; });
+    comp = Math.round(comp * 100) / 100;
+    var text = bits.join(" · ");
+    if (comp) text += " · computed " + pesoText(comp);
+    if (Math.abs((Number(L.late) || 0) - comp) > 0.005) text += " · payroll uses " + pesoText(L.late);
+    return text;
+  }
+
+  function lateField(L) {
+    var caption = lateCaption(L);
+    var hint = caption
+      ? caption + ". Counted from the scheduled start and end, at the hourly rate (daily ÷ 8). A typed amount, including 0, stays."
+      : "";
+    if (typeof root.payLateHint === "function") {
+      try {
+        var more = root.payLateHint(L) || "";
+        if (more) hint = more;
+      } catch (eHint) { /* the page hint is optional */ }
+    }
+    return payField(L && L.empId, "late", { hint: hint, caption: caption });
   }
 
   function buildWeeklySheet(run) {
@@ -903,7 +953,7 @@
           put(row, totalDaysCol + 3, round2(L.gross) || 0,
             "SUM(" + colLetter(firstSite) + pesoRow + ":" + colLetter(firstSite + pairs * 2 - 1) + pesoRow + "," + colLetter(totalDaysCol + 2) + start + ")",
             { paybreak: "earn", empId: L.empId || "", payName: L.name || "" });
-          put(row, totalDaysCol + 4, blankMoney(L.late), null, payField(L.empId, "late"));
+          put(row, totalDaysCol + 4, blankMoney(L.late), null, lateField(L));
           put(row, totalDaysCol + 5, blankMoney(L.ca), null, payField(L.empId, "ca"));
           put(row, totalDaysCol + 6, blankMoney(L.uniform), null, payField(L.empId, "uniform"));
           put(row, totalDaysCol + 7, blankMoney(L.hdmfLoan), null, payField(L.empId, "hdmfLoan"));
@@ -1082,7 +1132,7 @@
           put(row, 21, blankMoney(L.incentive || L.addl), null, payField(L.empId, "incentive"));
           put(row, 22, round2(L.gross) || 0, "M" + start + "*O" + start + "+Q" + start + "+S" + start + "+T" + start + "+U" + start,
             { paybreak: "earn", empId: L.empId || "", payName: L.name || "" });
-          put(row, 23, blankMoney(L.late), null, payField(L.empId, "late"));
+          put(row, 23, blankMoney(L.late), null, lateField(L));
           put(row, 24, blankMoney(L.ca), null, payField(L.empId, "ca"));
           put(row, 25, blankMoney(L.uniform), null, payField(L.empId, "uniform"));
           put(row, 26, blankMoney(L.sssLoan), null, payField(L.empId, "sssLoan"));
@@ -1527,9 +1577,14 @@
       row.forEach(function (c) {
         if (c && c.input) {
           var shown = c.v === "" || c.v == null ? "" : c.v;
+          var title = c.input.hint ? ' title="' + esc(c.input.hint) + '"' : "";
+          var cap = c.input.caption
+            ? '<div class="lbl" style="text-transform:none;letter-spacing:0;white-space:normal;max-width:140px;font-weight:500">'
+              + esc(c.input.caption) + "</div>"
+            : "";
           h += '<td><input data-payf="' + esc(c.input.empId) + "|" + esc(c.input.field)
-            + '" type="number" step="0.01" value="' + esc(shown)
-            + '" style="width:78px;text-align:right;font-family:var(--f-mono);font-size:12px"></td>';
+            + '" type="number" step="0.01" value="' + esc(shown) + '"' + title
+            + ' style="width:78px;text-align:right;font-family:var(--f-mono);font-size:12px">' + cap + "</td>";
           return;
         }
         if (c && c.actions) {
@@ -2703,6 +2758,13 @@
     var partCents = 0;
     var hasParts = parts.length > 0;
     parts.forEach(function (p) { partCents += cents(p && p.amount); });
+    var lateDetail = mins + " min from attendance";
+    if (line.lateBasis === "rate") {
+      var lm = Number(line.lateLateMin) || 0;
+      var um = Number(line.lateUnderMin) || 0;
+      lateDetail = lm + " min late, " + um + " min undertime · hourly rate (daily ÷ 8)";
+    }
+    if (lateTouch) lateDetail += " · Touched override. The amount is what this payroll uses.";
     push(dedRows, {
       key: "late",
       label: "Late / undertime",
@@ -2711,11 +2773,14 @@
       source: "attendance",
       override: lateTouch,
       computed: hasParts ? fromCents(partCents) : (lateTouch ? null : null),
-      detail: mins + " min from attendance"
-        + (lateTouch ? " · Touched override. The amount is what this payroll uses." : "")
+      detail: lateDetail
     });
     parts.forEach(function (p, i) {
       var under = p && String(p.kind || "").indexOf("under") === 0;
+      var where = "";
+      if (p && p.clock) where += " · " + p.clock;
+      if (p && p.from) where += " after " + p.from;
+      if (p && p.end) where += " before " + p.end;
       push(dedRows, {
         key: "late:" + (p && p.date ? p.date : i) + ":" + (p && p.kind || ""),
         label: under ? "Undertime" : "Late",
@@ -2724,7 +2789,8 @@
         source: "attendance",
         counts: false,
         parent: "late",
-        detail: ((p && p.date) || "day") + " · " + (Number(p && p.minutes) || 0) + " min · part of late / undertime, not added again"
+        detail: ((p && p.date) || "day") + " · " + (Number(p && p.minutes) || 0) + " min" + where
+          + " · part of late / undertime, not added again"
       });
     });
 
