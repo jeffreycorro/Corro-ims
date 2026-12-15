@@ -49,7 +49,7 @@ describe("2026-12-14c Site Reports: every waiting day, in order, plainly", () =>
   afterEach(() => { global.fetch = realFetch; });
 
   it("is build 2026-12-14c", () => {
-    assert.match(fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8"), /const BUILD = "2026-12-15c"/);
+    assert.match(fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8"), /const BUILD = "2026-12-15d"/);
   });
 
   it("lists the oldest day first, so an afternoon comes before the next morning", () => {
