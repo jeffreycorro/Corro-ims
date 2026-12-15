@@ -2328,7 +2328,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-12-15f";
+const BUILD = "2026-12-15g";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -6763,6 +6763,9 @@ function normStatus(t){
   if(/has\s+not\s+yet\s+arrived|not\s+yet\s+arrived|not\s+yet\s+in|^nya\b|^nyi\b/.test(x)) return STATUS_PENDING;
   if(/present\s*\/\s*late/.test(x) || /present\s*\(\s*late\s*\)/.test(x) || x==="late" || x==="tardy") return "Present/Late";
   if(/under\s*time/.test(x)) return "Undertime";
+  /* 2026-12-15g: paid leave is its own status. Without this line a saved
+     "Leave with Pay" was read back as plain Leave, which pays nothing. */
+  if(/leave\s+with\s+pay|lw\/?p\b|paid leave/.test(x) && !/without\s+pay|unpaid/.test(x)) return "Leave with Pay";
   if(/^present/.test(x)) return "Present";
   if(/^absent/.test(x)) return "Absent";
   if(/regular holiday/.test(x)) return "Regular Holiday";
