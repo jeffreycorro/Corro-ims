@@ -68,8 +68,8 @@ function host(S, extra) {
 }
 
 describe("2026-12-15c 13th month pay in the portal", () => {
-  it("is build 2026-12-15f", () => {
-    assert.match(fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8"), /const BUILD = "2026-12-15f"/);
+  it("is build 2026-12-15g", () => {
+    assert.match(fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8"), /const BUILD = "2026-12-15g"/);
   });
 
   it("the page loads the screen after the disbursement form", () => {
