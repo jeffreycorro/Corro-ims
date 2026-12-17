@@ -2329,7 +2329,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-12-15i";
+const BUILD = "2026-12-17a";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -5152,10 +5152,11 @@ function classifyFromAttendance(){
     const paid=PAID_N[normNo(e.empNo)];
     const site=paid && paid[1]==="Daily";
     let to="", why="", hint="";
-    /* "Main Office / Motorpool" is the yard, not a project — someone based
-       there is not transferring between sites. */
+    /* "Main Office / Motorpool" is the old yard name, not a project — someone
+       based there is not transferring between sites. "Motorpool" on its own
+       is a project, as are Logistics and Operations. */
     const proj=String(e.project||"").trim();
-    const onProject = !!proj && !/main office|motorpool|^admins?$/i.test(proj);
+    const onProject = !!proj && !/main office|^admins?$/i.test(proj);
     const started=FIRST_SEEN_N[normNo(e.empNo)];
     if(!e.dateHired && started){
       /* Provably began during August 2026, so certainly inside six months. */

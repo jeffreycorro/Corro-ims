@@ -101,7 +101,7 @@ function freshMorning() {
 
 describe("2026-12-15b the Site Reports screen is easier to read", () => {
   it("is build 2026-12-15i", () => {
-    assert.match(html, /const BUILD = "2026-12-15i"/);
+    assert.match(html, /const BUILD = "2026-12-17a"/);
   });
 
   it("puts each side's help and buttons in that column, and lists only overtime on the morning", () => {
@@ -300,7 +300,7 @@ describe("2026-12-15b Mark morning done and a reason before the time is saved", 
     const button = {
       disabled: false,
       hasAttribute: (a) => a === "data-sr-ot-all",
-      getAttribute: () => "2026-12-14|north yard",
+      getAttribute: () => "2026-12-14|north yard|name:sample, filer",
     };
     try {
       listeners.find((x) => x[0] === "click")[1]({ target: { closest: () => button } });

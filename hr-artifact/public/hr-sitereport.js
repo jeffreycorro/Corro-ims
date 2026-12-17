@@ -9,10 +9,12 @@
  * site, the work done and photos (netlify/functions/site-report.js).
  *
  * This screen pairs an Afternoon report (left) with the Morning report that
- * follows it (right): the morning matched by prevPmOf, the site's latest
- * non-rejected afternoon report in the 3 days before that morning (Monday
- * with Saturday's, when Sunday has none). Dates are labeled on both sides.
- * A morning with no afternoon report from the day before stands on its own.
+ * follows it (right). The morning is matched to its own afternoon first
+ * (the plan ids it confirms, then the same filer), and to the site's only
+ * afternoon in the 3 days before when that is unambiguous (Monday with
+ * Saturday's, when Sunday has none). A different filer at the same site is
+ * a separate card. Dates are labeled on both sides. A morning with no
+ * afternoon report from the day before stands on its own.
  *
  * Each side lists only the people ticked present on that report (a present
  * head count, no absent names, and not the Daily Manpower roster). The
@@ -115,13 +117,27 @@
   }
   function hrs(n) { var x = Number(n) || 0; return (Math.round(x * 100) / 100) + " h"; }
 
-  /* ---- reports → one line per site and day ---- */
+  /* Who filed. An employee id wins; otherwise the name. "anon" groups only
+     rows that name nobody, so two named filers are never one card. */
+  function filerKey(r) {
+    var id = str(r && r.filer_emp_id).trim().toLowerCase();
+    if (id) return "id:" + id;
+    var name = str(r && r.filer_name).trim().replace(/\s+/g, " ").toLowerCase();
+    return name ? "name:" + name : "anon";
+  }
+  function sameFiler(a, b) {
+    var ka = filerKey(a), kb = filerKey(b);
+    return ka !== "anon" && ka === kb;
+  }
+
+  /* ---- one card per filer, site and day. A second filing by the same
+     filer for the same part keeps that filer's latest. ---- */
   function groupReports(rows) {
     var by = {};
     (rows || []).forEach(function (r) {
       if (!r || !r.site || !r.work_date) return;
-      var key = str(r.work_date).slice(0, 10) + "|" + siteKey(r.site);
-      var g = by[key] || (by[key] = { key: key, date: str(r.work_date).slice(0, 10), site: str(r.site), reports: [] });
+      var key = str(r.work_date).slice(0, 10) + "|" + siteKey(r.site) + "|" + filerKey(r);
+      var g = by[key] || (by[key] = { key: key, date: str(r.work_date).slice(0, 10), site: str(r.site), filerKey: filerKey(r), reports: [] });
       g.reports.push(r);
     });
     return Object.keys(by).map(function (k) {
@@ -130,15 +146,16 @@
       var live = g.reports.filter(function (r) { return r.status !== "Rejected"; });
       ["am", "pm"].forEach(function (p) {
         var mine = live.filter(function (r) { return r.part === p; });
-        g[p] = mine.length ? mine[mine.length - 1] : null; /* the latest counts */
+        g[p] = mine.length ? mine[mine.length - 1] : null; /* this filer's latest */
         g[p + "Count"] = mine.length;
       });
+      g.filer = str((g.pm && g.pm.filer_name) || (g.am && g.am.filer_name) || "");
       g.waiting = live.filter(function (r) { return r.status === "New"; });
       g.status = g.waiting.length ? "New" : live.some(function (r) { return r.status === "Accepted"; }) ? "Accepted" : "Rejected";
       return g;
     /* 2026-12-14c: oldest day first, so a day's afternoon (its overtime plan)
        is accepted before the next morning's report */
-    }).sort(function (a, b) { return a.date.localeCompare(b.date) || a.site.localeCompare(b.site); });
+    }).sort(function (a, b) { return a.date.localeCompare(b.date) || a.site.localeCompare(b.site) || str(a.filer).localeCompare(str(b.filer)); });
   }
 
   /* Everyone on the site's reports that day: here in the morning, the
@@ -257,19 +274,47 @@
     return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getUTCDay()] + " " + d.getUTCDate() + " "
       + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()];
   }
-  /* 09g: the afternoon report a morning is matched with: the site's latest
-     afternoon report in the 3 days before (netlify/lib/site-report prevPmOf) */
-  function prevPmFor(g, rows) {
-    var from = addDays(g.date, -3), to = addDays(g.date, -1);
+  function latestReport(list) {
     var best = null;
+    (list || []).forEach(function (r) {
+      var d = str(r.work_date).slice(0, 10);
+      if (best) {
+        var bd = str(best.work_date).slice(0, 10);
+        if (d < bd || (d === bd && timeOf(r) <= timeOf(best))) return;
+      }
+      best = r;
+    });
+    return best;
+  }
+  /* The afternoon a morning is paired with. The plan the morning confirms
+     (planIds → otp_<afternoon id>) first, then the same filer's latest
+     afternoon in the 3 days before. The site's latest is used only when
+     every candidate is that one filer. Two other filers are not a match. */
+  function prevPmFor(g, rows) {
+    if (!g) return null;
+    var from = addDays(g.date, -3), to = addDays(g.date, -1);
+    var cands = [];
     (rows || []).forEach(function (r) {
       if (!r || r.part !== "pm" || r.status === "Rejected" || siteKey(r.site) !== siteKey(g.site)) return;
       var d = str(r.work_date).slice(0, 10);
       if (d < from || d > to) return;
-      if (best && (d < str(best.work_date).slice(0, 10) || (d === str(best.work_date).slice(0, 10) && timeOf(r) <= timeOf(best)))) return;
-      best = r;
+      cands.push(r);
     });
-    return best;
+    if (!cands.length) return null;
+    var am = g.am;
+    var ids = (am && am.ot && am.ot.planIds) || [];
+    if (ids.length) {
+      var byPlan = cands.filter(function (r) { return r.id && ids.indexOf("otp_" + r.id) >= 0; });
+      if (byPlan.length) return latestReport(byPlan);
+    }
+    if (am && filerKey(am) !== "anon") {
+      var mine = cands.filter(function (r) { return sameFiler(r, am); });
+      if (mine.length) return latestReport(mine);
+    }
+    var filers = {};
+    cands.forEach(function (r) { filers[filerKey(r)] = true; });
+    if (Object.keys(filers).length === 1) return latestReport(cands);
+    return null;
   }
   /* Who was here in that afternoon and not ticked this morning, and the reverse */
   function matchOf(am, prev) {
@@ -1096,7 +1141,7 @@
       + '<details><summary style="cursor:pointer">More: overtime, late reports, payroll</summary><div style="margin-top:6px">'
       + "The afternoon Accept marks the people not ticked Absent and the ones ticked Present where the day still has the default. Anything you set yourself (late, undertime, half day, leave) is kept. The morning Accept does not change Present or Absent. "
       + "<b>Overtime:</b> the afternoon report ticks who will work overtime tonight; its Accept makes the Afternoon OT Plan. The next morning lists who reported overtime. Accept on a person adds those hours (Accept all overtime does each of them), and the OT sync puts the hours on Daily Manpower. You can change a person's start or until time before Accept; a reason is required, and the hours are recalculated. Accepting a person again does not add the hours twice. "
-      + "<b>Matching:</b> each morning sits beside the afternoon report it follows (Monday beside Saturday's, when that is the latest). Names that differ are flagged in yellow. A morning with no afternoon report from the day before cannot be accepted until that afternoon is filed. "
+      + "<b>Matching:</b> each morning sits beside the afternoon report it follows — the same filer's, or the only afternoon for that site when there is just one (Monday beside Saturday's). Names that differ are flagged in yellow. A morning with no afternoon report from the day before cannot be accepted until that afternoon is filed. "
       + "<b>Late:</b> a report sent for an earlier day (up to 2 days) is marked <i>filed late</i>, with the reason and who filed it. If its overtime date is already in a submitted or approved payroll, Accept will not change that payroll. "
       + "<b>Printed days:</b> on a Daily Manpower day already printed, Accept still saves, and the change is listed under Edits after the first print.</div></details></div>"
       + '<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">' + (qrBox ? '<div style="width:132px">' + qrBox + "</div>" : "")
@@ -1302,11 +1347,19 @@
     return Promise.resolve(host.dailySave(rec, "site report — HR accepted " + g.site + " (" + wrote.length + " " + (wrote.length === 1 ? "person" : "people") + ")"))
       .then(function () { return true; });
   }
+  /* Waiting reports on this card for one part. Another filer's report is a
+     different card and is not included. */
+  function waitingPartIds(g, part) {
+    var who = g && g[part];
+    return ((g && g.waiting) || []).filter(function (r) {
+      return r && r.part === part && who && filerKey(r) === filerKey(who);
+    }).map(function (r) { return r.id; });
+  }
   function accept(host, key) {
     var f = findGroup(host, key);
     if (!f.g || f.g.status === "Rejected") return Promise.resolve(false);
     var g = f.g;
-    var ids = (g.waiting || []).filter(function (r) { return r.part === "pm"; }).map(function (r) { return r.id; });
+    var ids = waitingPartIds(g, "pm");
     if (!ids.length) {
       toast(host, g.site + ": " + (morningBlock(g) || "Accept the afternoon report here. The morning is accepted person by person."), "err");
       return Promise.resolve(false);
@@ -1353,7 +1406,7 @@
      did, Mark morning done closes it without writing hours. */
   function closeMorning(host, f, g, note) {
     var applied = { date: g.date, site: g.site, set: {}, handled: [], morning: true, todo: [], notOnDay: 0, notOnDayNames: [], wroteDaily: false, ot: null };
-    var ids = (g.waiting || []).filter(function (r) { return r.part === "am"; }).map(function (r) { return r.id; });
+    var ids = waitingPartIds(g, "am");
     if (!ids.length) return Promise.resolve(false);
     return api({ action: "decide", ids: ids, status: "Accepted", applied: applied }).then(function (j) {
       if (j && j.rows) mergeRows(f.sr, j.rows);
@@ -1429,7 +1482,7 @@
       var all = !reportersNow.length || reportersNow.every(function (p) { return doneMap[p.empId]; });
       var applied = { date: g.date, site: g.site, set: {}, handled: handled.slice(), morning: true, todo: [], notOnDay: 0, notOnDayNames: [], wroteDaily: false, ot: (done && done.applied) || null };
       var call = all
-        ? api({ action: "decide", ids: (g.waiting || []).filter(function (r) { return r.part === "am"; }).map(function (r) { return r.id; }), status: "Accepted", applied: applied })
+        ? api({ action: "decide", ids: waitingPartIds(g, "am"), status: "Accepted", applied: applied })
         : api({ action: "handled", id: g.am.id, empIds: handled });
       return call.then(function (j) {
         if (j && j.rows) mergeRows(f.sr, j.rows);
@@ -1862,7 +1915,9 @@
     editsHtml: editsHtml,
     filedLate: filedLate,
     flagsFor: flagsFor,
+    filerKey: filerKey,
     groupReports: groupReports,
+    waitingPartIds: waitingPartIds,
     matchOf: matchOf,
     morningBlock: morningBlock,
     morningDuty: morningDuty,

@@ -74,7 +74,7 @@ describe("2026-12-08q the phone asks about a plan once", () => {
 
   it("the server reads morning reports too, and the Morning OT Reports' plan ids", () => {
     const src = fs.readFileSync(path.join(ROOT, "netlify/functions/site-report.js"), "utf8");
-    assert.match(src, /select=id,work_date,part,site,status,counted_at,submitted_at,ot&status=neq\.Rejected"/);
+    assert.match(src, /select=id,work_date,part,site,status,counted_at,submitted_at,filer_emp_id,filer_name,ot&status=neq\.Rejected"/);
     assert.match(src, /collection=eq\.otreps&data->>otDate=gte\." \+ enc\(from\) \+ "&data->>otDate=lte\." \+ enc\(to\) \+ "&select=id,planId:data->>planId/);
   });
 });
@@ -110,6 +110,6 @@ describe("2026-12-08q Accept never makes a second Morning OT Report for one plan
 
 describe("the current build", () => {
   it("this is build 2026-12-09h", () => {
-    assert.match(html, /const BUILD = "2026-12-15i"/);
+    assert.match(html, /const BUILD = "2026-12-17a"/);
   });
 });

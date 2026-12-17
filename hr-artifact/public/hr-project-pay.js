@@ -29,6 +29,10 @@ var PAY_CANONICAL_PROJECTS = [
   "26HH0078 Tagbao FMR P3",
   "24HH0142 Labangon Chapel (Package B)",
   "Tawason Yard 2",
+  "Tawason Yard 1",
+  "Logistics",
+  "Motorpool",
+  "Operations",
   "Danao Guinacot",
   "Banawa Pickleball & Tennis Court",
   "Danlag Yard",
@@ -138,7 +142,9 @@ function paySiteText(raw) {
     .replace(/^\s+|\s+$/g, "");
 }
 
-/* A ticked alias is the only rename. Case and spacing stay as stored when the box is off. */
+/* A ticked alias is the only rename, and only when the whole name matches.
+   "Tawason" is Tawason Yard 2; "Tawason Yard 1" is not. "Main Office / Motorpool"
+   is the office; "Motorpool" is not. Case and spacing stay as stored when the box is off. */
 function payAliasTarget(name, opts) {
   opts = opts || {};
   var confirmed = opts.confirmed || {};
@@ -1076,6 +1082,8 @@ function openDailyBulkAssign(deps) {
 /* 2026-12-08o: the project a site name means, for finding its map pin.
    Jeffrey's alias list of 4 Dec 2026 (above), read only: "ADMINS" and
    "Admins 2" are CORCONDEV Office, "Tawason" is Tawason Yard 2, and so on.
+   The match is the whole name. "Tawason Yard 1" is not "Tawason", and
+   "Motorpool", "Logistics" and "Operations" are not an older name.
    The Settings tick still only groups the pay summary; nothing stored is
    rewritten. The time clock warning, HR's off-site flag and the site report
    crew use this, so a person filed under an old name still meets their pin. */

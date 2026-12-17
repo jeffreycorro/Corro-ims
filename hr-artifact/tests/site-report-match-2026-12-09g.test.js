@@ -214,7 +214,7 @@ describe("2026-12-09g the morning matched with the last afternoon", () => {
     const down = await run(handler(s), { action: "crew", site: "Tawason Yard 2" });
     assert.equal(down.status, 200);
     assert.equal(down.body.prevPm, null);
-    assert.match(fnSrc, /select=id,work_date,part,site,status,counted_at,submitted_at,filer_name,people&part=eq\.pm&status=neq\.Rejected/);
+    assert.match(fnSrc, /select=id,work_date,part,site,status,counted_at,submitted_at,filer_emp_id,filer_name,people&part=eq\.pm&status=neq\.Rejected/);
   });
 
   it("the phone notes who differs both ways, or that there is no afternoon report", () => {
