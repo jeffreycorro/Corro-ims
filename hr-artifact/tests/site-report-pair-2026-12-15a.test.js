@@ -100,7 +100,7 @@ function groupsOf(rows) {
 
 describe("2026-12-15a morning follows the previous afternoon", () => {
   it("is build 2026-12-15a", () => {
-    assert.match(html, /const BUILD = "2026-12-15i"/);
+    assert.match(html, /const BUILD = "2026-12-17a"/);
   });
 
   it("pairs Monday's morning with Saturday's afternoon, oldest afternoon first", () => {
@@ -121,8 +121,8 @@ describe("2026-12-15a morning follows the previous afternoon", () => {
     assert.match(out, /Morning after · Mon 14 Dec/);
     assert.match(out, /Person 1 — 3 hrs OT \(until 9:00 PM\)/);
     assert.match(out, /No afternoon report from the day before/);
-    assert.match(out, /data-sr-ot="2026-12-14\|tawason yard 2"/);
-    assert.match(out, /data-sr-ot-all="2026-12-14\|tawason yard 2"/);
+    assert.match(out, /data-sr-ot="2026-12-14\|tawason yard 2\|name:dela cruz, juan"/);
+    assert.match(out, /data-sr-ot-all="2026-12-14\|tawason yard 2\|name:dela cruz, juan"/);
     assert.match(out, /disabled/);
     assert.ok(out.indexOf("Saturday, December 12, 2026") < out.indexOf("Tuesday, December 15, 2026") || !/December 15/.test(out));
     assert.doesNotMatch(out, /Absent, Guy/);
@@ -262,7 +262,7 @@ describe("2026-12-15a morning follows the previous afternoon", () => {
       listeners.find((x) => x[0] === "click")[1]({ target: { closest: () => button } });
     };
     try {
-      click("data-sr-ot", "2026-12-14|tawason yard 2", "e1");
+      click("data-sr-ot", "2026-12-14|tawason yard 2|name:dela cruz, juan", "e1");
       for (let i = 0; i < 20 && !calls.length; i++) await new Promise((r) => setTimeout(r, 5));
       await new Promise((r) => setTimeout(r, 20));
       assert.equal(saved.length, 0, "morning Accept does not write Daily Manpower attendance");
@@ -270,11 +270,11 @@ describe("2026-12-15a morning follows the previous afternoon", () => {
       assert.equal(S.otreps["otr_" + AM_ID].rows[0].hours, 3);
       assert.equal(S.ui.sr.rows.find((r) => r.id === AM_ID).status, "New", "Person 2 is still open");
       const before = calls.length;
-      click("data-sr-ot", "2026-12-14|tawason yard 2", "e1");
+      click("data-sr-ot", "2026-12-14|tawason yard 2|name:dela cruz, juan", "e1");
       await new Promise((r) => setTimeout(r, 20));
       assert.equal(calls.length, before, "accepting Person 1 again does not save or sync");
       assert.equal(S.otreps["otr_" + AM_ID].rows.length, 1);
-      click("data-sr-ot", "2026-12-14|tawason yard 2", "e2");
+      click("data-sr-ot", "2026-12-14|tawason yard 2|name:dela cruz, juan", "e2");
       for (let i = 0; i < 20 && !calls.some((c) => c[1] === "decide"); i++) await new Promise((r) => setTimeout(r, 5));
       await new Promise((r) => setTimeout(r, 20));
       const decided = calls.filter((c) => c[1] === "decide").pop();

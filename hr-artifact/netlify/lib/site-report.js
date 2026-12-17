@@ -223,22 +223,72 @@ function lateOtPayrunBlock(date, runs) {
   return null;
 }
 
-/* The afternoon report a morning report is matched with: the site's latest
-   afternoon report in the 3 days before `date` (Monday → Saturday's when
-   Sunday has none). null = none to match. */
-function prevPmOf(o) {
+/* Afternoon reports a morning can be matched with: the site's non-rejected
+   afternoon reports in the 3 days before `date` (Monday → Saturday's when
+   Sunday has none). */
+function prevPmCands(o) {
   const from = addDays(o.date, -OT_LOOKBACK_DAYS);
   const to = addDays(o.date, -1);
-  let best = null;
+  const out = [];
   (o.reports || []).forEach(function (r) {
     if (!r || r.part !== "pm" || r.status === "Rejected" || !sameSite(r.site, o.site)) return;
     const d = str(r.work_date).slice(0, 10);
     if (d < from || d > to) return;
-    const at = str(r.counted_at || r.submitted_at);
-    if (best && (d < best.date || (d === best.date && at <= best.at))) return;
-    best = { id: str(r.id), date: d, at: at, filer: str(r.filer_name), people: Array.isArray(r.people) ? r.people : [] };
+    out.push({
+      id: str(r.id),
+      date: d,
+      at: str(r.counted_at || r.submitted_at),
+      filer: str(r.filer_name),
+      filerEmpId: str(r.filer_emp_id),
+      filerKey: filerKey(r),
+      people: Array.isArray(r.people) ? r.people : [],
+    });
+  });
+  return out;
+}
+function latestPm(list) {
+  let best = null;
+  (list || []).forEach(function (r) {
+    if (best && (r.date < best.date || (r.date === best.date && r.at <= best.at))) return;
+    best = r;
   });
   return best;
+}
+/* The afternoon this morning is matched with. The filer's own report first
+   (o.filerEmpId / o.filerName), or the report they picked (o.reportId).
+   With no filer, the site's latest, as before. When the filer has none and
+   more than one other filer filed, null — the phone lists those to pick. */
+function prevPmOf(o) {
+  const cands = prevPmCands(o);
+  if (!cands.length) return null;
+  const want = str(o && o.reportId);
+  if (want) {
+    const hit = cands.filter(function (r) { return r.id === want; })[0];
+    if (hit) return hit;
+  }
+  const fk = askedFilerKey(o);
+  if (fk) {
+    const mine = cands.filter(function (r) { return r.filerKey === fk; });
+    if (mine.length) return latestPm(mine);
+    const filers = {};
+    cands.forEach(function (r) { filers[r.filerKey || r.id] = true; });
+    if (Object.keys(filers).length === 1) return latestPm(cands);
+    return null;
+  }
+  return latestPm(cands);
+}
+/* One open afternoon per filer (that filer's latest), so the phone can
+   confirm someone else's plan. */
+function prevPmChoices(o) {
+  const by = {};
+  prevPmCands(o).forEach(function (r) {
+    const k = r.filerKey || r.id;
+    const prev = by[k];
+    if (!prev || r.date > prev.date || (r.date === prev.date && r.at >= prev.at)) by[k] = r;
+  });
+  return Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) {
+    return a.at.localeCompare(b.at) || a.id.localeCompare(b.id);
+  });
 }
 
 /* For the phone: opaque ids only. A person no longer on the list keeps the
@@ -625,6 +675,21 @@ function addDays(date, n) {
 function sameSite(a, b) {
   return !!siteKey(a) && siteKey(clock.sitePin(a)) === siteKey(clock.sitePin(b));
 }
+
+/* Who filed a report. An employee id wins; otherwise the name. Empty when
+   the row has neither, so two unnamed rows are not treated as one person. */
+function filerKey(r) {
+  const id = str(r && r.filer_emp_id).trim().toLowerCase();
+  if (id) return "id:" + id;
+  const name = str(r && r.filer_name).trim().replace(/\s+/g, " ").toLowerCase();
+  return name ? "name:" + name : "";
+}
+function askedFilerKey(o) {
+  const id = str(o && o.filerEmpId).trim().toLowerCase();
+  if (id) return "id:" + id;
+  const name = str(o && o.filerName).trim().replace(/\s+/g, " ").toLowerCase();
+  return name ? "name:" + name : "";
+}
 function nameOf(c, empId) {
   const hit = ((c && c.list) || []).filter(function (p) { return p.empId === empId; })[0];
   return hit ? hit.name : "";
@@ -662,17 +727,21 @@ function otPlanOf(raw, ctx, people) {
   return { ot: { kind: "plan", start: start, task: task, reason: reason, rows: rows } };
 }
 
-/* Last night's plan for a site, for the morning report: the latest day in
-   the 3 days before `date` with an afternoon report that planned OT, or an
-   Afternoon OT Plan HR made in the portal. o = {reports, plans, confirmed,
-   site, date}: reports = site reports of those days (afternoon plans and
-   morning confirmations); plans = otplans documents; confirmed = the planIds
-   of Morning OT Reports already in the portal.
+/* Last night's plan for a site, for the morning report: an afternoon report
+   that planned OT in the 3 days before `date`, or an Afternoon OT Plan HR
+   made in the portal. o = {reports, plans, confirmed, site, date, filerEmpId,
+   filerName, planId}: reports = site reports of those days (afternoon plans
+   and morning confirmations); plans = otplans documents; confirmed = the
+   planIds of Morning OT Reports already in the portal.
    08q: a plan is skipped once it is answered — a Morning OT Report has it,
    or a morning site report after it has passed (that morning was the one to
    confirm it). Asking again would make a second Morning OT Report, and the
-   OT sync adds a second clock span: double pay. */
-function lastNightOf(o) {
+   OT sync adds a second clock span: double pay.
+   When several filers each filed an afternoon plan, the filer's own plan is
+   the one confirmed. o.planId picks another filer's still-open plan. With
+   no filer and no pick, the latest afternoon on the latest day is used, and
+   HR's own plans on that day are added, as before. */
+function openNightCands(o) {
   const from = addDays(o.date, -OT_LOOKBACK_DAYS);
   const to = addDays(o.date, -1);
   const done = {};
@@ -692,7 +761,11 @@ function lastNightOf(o) {
     if (d < from || d > to || !sameSite(r.site, o.site)) return;
     const ot = r.ot || {};
     if (ot.kind !== "plan" || !Array.isArray(ot.rows) || !ot.rows.length) return;
-    cands.push({ date: d, at: str(r.counted_at || r.submitted_at), id: "otp_" + r.id, start: ot.start || OT_START, task: ot.task || "", rows: ot.rows, phone: true });
+    cands.push({
+      date: d, at: str(r.counted_at || r.submitted_at), id: "otp_" + r.id, start: ot.start || OT_START,
+      task: ot.task || "", rows: ot.rows, phone: true, reportId: str(r.id),
+      filer: str(r.filer_name), filerEmpId: str(r.filer_emp_id), filerKey: filerKey(r),
+    });
   });
   (o.plans || []).forEach(function (p) {
     if (!p || typeof p !== "object") return;
@@ -703,17 +776,13 @@ function lastNightOf(o) {
       return { empId: str(x.empId), name: str(x.name), until: otTime(x.timeTo), hours: Number(x.expectedHours) || otHours(otTime(x.timeFrom) || OT_START, otTime(x.timeTo)) || 0, start: otTime(x.timeFrom) };
     });
     if (!rows.length || p.noOt) return;
-    cands.push({ date: d, at: str(p.filedOn), id: str(p.id), start: (rows[0] && rows[0].start) || OT_START, task: "", rows: rows, phone: false });
+    cands.push({ date: d, at: str(p.filedOn), id: str(p.id), start: (rows[0] && rows[0].start) || OT_START, task: "", rows: rows, phone: false, reportId: "", filer: "", filerEmpId: "", filerKey: "" });
   });
-  const open = cands.filter(function (c) { return !done[c.id] && c.date >= lastMorning; });
-  if (!open.length) return null;
-  cands.length = 0;
-  open.forEach(function (c) { cands.push(c); });
-  const day = cands.map(function (c) { return c.date; }).sort().pop();
-  const onDay = cands.filter(function (c) { return c.date === day; });
-  /* the latest afternoon report counts (as on HR's screen); HR's own plans add */
-  const phone = onDay.filter(function (c) { return c.phone; }).sort(function (a, b) { return a.at.localeCompare(b.at); }).pop();
-  const used = (phone ? [phone] : []).concat(onDay.filter(function (c) { return !c.phone; }));
+  return cands.filter(function (c) { return !done[c.id] && c.date >= lastMorning; });
+}
+function nightFrom(phones, hrs) {
+  const used = (phones || []).concat(hrs || []);
+  if (!used.length) return null;
   const seen = {};
   const rows = [];
   used.forEach(function (c) {
@@ -723,7 +792,70 @@ function lastNightOf(o) {
       rows.push({ empId: x.empId, name: x.name, until: x.until || "", hours: Number(x.hours) || 0, start: x.start || c.start });
     });
   });
-  return { otDate: day, start: used[0].start, task: (phone && phone.task) || "", planIds: used.map(function (c) { return c.id; }), rows: rows };
+  const phone = phones && phones[0];
+  return {
+    otDate: used[0].date,
+    start: used[0].start,
+    task: (phone && phone.task) || "",
+    planIds: used.map(function (c) { return c.id; }),
+    rows: rows,
+    reportId: phone ? phone.reportId : "",
+    filer: phone ? phone.filer : "",
+    filerEmpId: phone ? phone.filerEmpId : "",
+    filerKey: phone ? phone.filerKey : "",
+  };
+}
+/* One choice per filer (that filer's latest afternoon plan). HR's own plan
+   is folded into that choice only when it is the only phone plan that day;
+   otherwise it is its own choice. */
+function nightChoices(open) {
+  const phones = [];
+  const byFiler = {};
+  (open || []).filter(function (c) { return c.phone; }).slice().sort(function (a, b) { return a.at.localeCompare(b.at); }).forEach(function (p) {
+    const k = p.filerKey || p.id;
+    byFiler[k] = p;
+  });
+  Object.keys(byFiler).map(function (k) { return byFiler[k]; }).sort(function (a, b) { return a.at.localeCompare(b.at); }).forEach(function (p) { phones.push(p); });
+  const hrs = (open || []).filter(function (c) { return !c.phone; });
+  const choices = [];
+  const used = {};
+  phones.forEach(function (p) {
+    const sameDay = phones.filter(function (x) { return x.date === p.date; });
+    const hrSame = sameDay.length === 1 ? hrs.filter(function (h) { return h.date === p.date; }) : [];
+    hrSame.forEach(function (h) { used[h.id] = true; });
+    const night = nightFrom([p], hrSame);
+    if (night) choices.push(night);
+  });
+  hrs.forEach(function (h) {
+    if (used[h.id]) return;
+    const night = nightFrom([], [h]);
+    if (night) choices.push(night);
+  });
+  return choices;
+}
+function nightChoicesOf(o) {
+  return nightChoices(openNightCands(o || {}));
+}
+function lastNightOf(o) {
+  const open = openNightCands(o || {});
+  if (!open.length) return null;
+  const choices = nightChoices(open);
+  const want = str(o && o.planId);
+  if (want) {
+    const hit = choices.filter(function (c) { return (c.planIds || []).indexOf(want) >= 0; })[0];
+    if (hit) return hit;
+  }
+  const fk = askedFilerKey(o);
+  if (fk) {
+    const mine = choices.filter(function (c) { return c.filerKey === fk; });
+    if (mine.length) return mine[mine.length - 1];
+    if (choices.length === 1) return choices[0];
+    return null;
+  }
+  const day = open.map(function (c) { return c.date; }).sort().pop();
+  const onDay = open.filter(function (c) { return c.date === day; });
+  const phone = onDay.filter(function (c) { return c.phone; }).sort(function (a, b) { return a.at.localeCompare(b.at); }).pop();
+  return nightFrom(phone ? [phone] : [], onDay.filter(function (c) { return !c.phone; }));
 }
 
 /* Morning: who really did OT last night. raw = {description, people:[{id,
@@ -808,7 +940,13 @@ function lastNightForPhone(lastNight, list) {
     return p ? { id: p.id, name: p.name, until: x.until, hours: x.hours } : null;
   }).filter(Boolean);
   if (!rows.length) return null;
-  return { otDate: lastNight.otDate, start: lastNight.start, task: lastNight.task, people: rows };
+  return {
+    otDate: lastNight.otDate,
+    start: lastNight.start,
+    task: lastNight.task,
+    planId: (lastNight.planIds && lastNight.planIds[0]) || "",
+    people: rows,
+  };
 }
 
 function receipt(row) {
@@ -954,9 +1092,11 @@ module.exports = {
   fileKindOf,
   fileName,
   filesOf,
+  filerKey,
   findSite,
   lastNightForPhone,
   lastNightOf,
+  nightChoicesOf,
   lateOtPayrunBlock,
   lateReasonOf,
   otDatesToGuard,
@@ -966,6 +1106,7 @@ module.exports = {
   otHours,
   otPlanOf,
   otSummary,
+  prevPmChoices,
   prevPmForPhone,
   prevPmOf,
   receipt,

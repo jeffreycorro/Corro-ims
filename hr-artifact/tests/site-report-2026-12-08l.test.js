@@ -353,7 +353,7 @@ describe("2026-12-08l HR collates", () => {
     assert.match(out, /https:\/\/signed\.example\/a-1/);
     assert.match(out, /Afternoon · Tue 8 Dec/);
     assert.match(out, /Use the report: site Tawason Yard 2/);
-    assert.match(out, /data-sr-accept="2026-12-08\|tawason yard 2"/);
+    assert.match(out, /data-sr-accept="2026-12-08\|tawason yard 2\|name:dela cruz, juan"/);
     assert.match(out, /here in the morning, not in the afternoon/);
     /* 14c: the same promise, in three steps; the day's print is under One day */
     assert.match(out, /Nothing goes on Daily Manpower until you press Accept/);
@@ -529,6 +529,6 @@ describe("2026-12-08l wiring", () => {
   });
 
   it("is build 2026-12-09h", () => {
-    assert.match(html, /const BUILD = "2026-12-15i"/);
+    assert.match(html, /const BUILD = "2026-12-17a"/);
   });
 });

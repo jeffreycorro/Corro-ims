@@ -274,7 +274,7 @@ function defaultStore() {
        the mornings that already answered them */
     async recentReports(from, to) {
       try {
-        const query = "select=id,work_date,part,site,status,counted_at,submitted_at,ot&status=neq.Rejected"
+        const query = "select=id,work_date,part,site,status,counted_at,submitted_at,filer_emp_id,filer_name,ot&status=neq.Rejected"
           + "&work_date=gte." + enc(from) + "&work_date=lte." + enc(to) + "&order=counted_at.asc&limit=500";
         const rows = await supabase.rest({ method: "GET", path: TABLE, query: query });
         return Array.isArray(rows) ? rows : [];
@@ -286,13 +286,13 @@ function defaultStore() {
     /* 09g: the afternoon reports a morning report is matched with */
     /* 2026-12-14c: the site and day of every report still waiting */
     async waitingKeys(from, to) {
-      const query = "select=work_date,site&status=eq.New"
+      const query = "select=work_date,site,filer_emp_id,filer_name&status=eq.New"
         + "&work_date=gte." + enc(from) + "&work_date=lte." + enc(to) + "&order=work_date.asc&limit=2000";
       const rows = await supabase.rest({ method: "GET", path: TABLE, query: query });
       return Array.isArray(rows) ? rows : [];
     },
     async pmReports(from, to) {
-      const query = "select=id,work_date,part,site,status,counted_at,submitted_at,filer_name,people&part=eq.pm&status=neq.Rejected"
+      const query = "select=id,work_date,part,site,status,counted_at,submitted_at,filer_emp_id,filer_name,people&part=eq.pm&status=neq.Rejected"
         + "&work_date=gte." + enc(from) + "&work_date=lte." + enc(to) + "&order=counted_at.asc&limit=500";
       const rows = await supabase.rest({ method: "GET", path: TABLE, query: query });
       return Array.isArray(rows) ? rows : [];
@@ -397,7 +397,14 @@ function makeHandler(deps) {
 
   /* 08p: last night's overtime plan for the site, for the morning report.
      Never stops the report: no plan found is the same as no plan. */
-  async function lastNight(site, date) {
+  function nightArgs(site, date, reports, plans, confirmed, who) {
+    const w = who || {};
+    return {
+      reports: reports, plans: plans, confirmed: confirmed, site: site, date: date,
+      filerEmpId: w.empId || "", filerName: w.name || "", planId: w.planId || "",
+    };
+  }
+  async function nightSources(site, date) {
     if (typeof store.recentReports !== "function" && typeof store.otPlans !== "function") return null;
     const from = new Date(Date.parse(date + "T00:00:00Z") - 3 * 86400000).toISOString().slice(0, 10);
     const to = new Date(Date.parse(date + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
@@ -410,16 +417,47 @@ function makeHandler(deps) {
       typeof store.otConfirmed === "function" ? store.otConfirmed(from, to).then(function (x) { return x; }, function () { return null; }) : [],
     ]);
     if (confirmed === null) return null;
-    return sr.lastNightOf({ reports: reports, plans: plans, confirmed: confirmed, site: site, date: date });
+    return { reports: reports, plans: plans, confirmed: confirmed };
+  }
+  async function lastNight(site, date, who) {
+    const src = await nightSources(site, date);
+    if (!src) return null;
+    return sr.lastNightOf(nightArgs(site, date, src.reports, src.plans, src.confirmed, who));
   }
 
-  /* 09g: the afternoon report this morning's is matched with */
-  async function prevPm(site, date) {
-    if (typeof store.pmReports !== "function") return null;
+  /* 09g: the afternoon report this morning's is matched with. who, when
+     set, prefers that filer's own afternoon. */
+  async function prevBundle(site, date, who) {
+    if (typeof store.pmReports !== "function") return { prev: null, choices: [] };
     const from = new Date(Date.parse(date + "T00:00:00Z") - 3 * 86400000).toISOString().slice(0, 10);
     const to = new Date(Date.parse(date + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
     const reports = await store.pmReports(from, to).catch(function () { return []; });
-    return sr.prevPmOf({ reports: reports, site: site, date: date });
+    const args = { reports: reports, site: site, date: date, filerEmpId: who && who.empId, filerName: who && who.name, reportId: who && who.reportId };
+    return { prev: sr.prevPmOf(args), choices: sr.prevPmChoices(args) };
+  }
+
+  function byEmpId(list) {
+    const byEmp = {};
+    (list || []).forEach(function (p) { if (p && p.empId) byEmp[p.empId] = p.id; });
+    return byEmp;
+  }
+  /* Public ids only. planId is the afternoon plan the morning will confirm. */
+  function phoneNight(night, list) {
+    const phone = sr.lastNightForPhone(night, list);
+    if (!phone || !night) return phone;
+    const byEmp = byEmpId(list);
+    phone.reportId = night.reportId || "";
+    phone.filer = night.filer || "";
+    phone.filerId = night.filerEmpId && byEmp[night.filerEmpId] ? byEmp[night.filerEmpId] : "";
+    return phone;
+  }
+  function phonePrev(prev, list) {
+    const phone = sr.prevPmForPhone(prev, list);
+    if (!phone || !prev) return phone;
+    const byEmp = byEmpId(list);
+    phone.id = prev.id || "";
+    phone.filerId = prev.filerEmpId && byEmp[prev.filerEmpId] ? byEmp[prev.filerEmpId] : "";
+    return phone;
   }
 
   async function crew(body) {
@@ -436,12 +474,23 @@ function makeHandler(deps) {
       const hit = r.byPid[p.id];
       return Object.assign({}, p, { dm: hit ? dm.of(hit.empId) : "" });
     });
-    const [night, prev] = await Promise.all([lastNight(site, date), prevPm(site, date)]);
+    const filer = body.filerId ? (r.byPid[String(body.filerId).slice(0, 40)] || null) : null;
+    const who = filer ? { empId: filer.empId, name: filer.name } : null;
+    const [src, prevB] = await Promise.all([nightSources(site, date), prevBundle(site, date, who)]);
+    let night = null;
+    let choices = [];
+    if (src) {
+      const args = nightArgs(site, date, src.reports, src.plans, src.confirmed, who);
+      night = sr.lastNightOf(args);
+      choices = sr.nightChoicesOf(args);
+    }
     return json(200, {
       ok: true, now: at.toISOString(), site: site, date: date, late: when.late, people: people,
-      lastNight: sr.lastNightForPhone(night, r.list),
+      lastNight: phoneNight(night, r.list),
+      openNights: choices.map(function (n) { return phoneNight(n, r.list); }).filter(Boolean),
       dmStarted: dm.started,
-      prevPm: sr.prevPmForPhone(prev, r.list),
+      prevPm: phonePrev(prevB.prev, r.list),
+      openPrev: (prevB.choices || []).map(function (p) { return phonePrev(p, r.list); }).filter(Boolean),
     });
   }
 
@@ -458,13 +507,15 @@ function makeHandler(deps) {
       return json(429, { code: "rate_limited", error: "Too many reports from this phone. Wait 15 minutes or ask HR." });
     }
     const [r, projects] = await Promise.all([liveRoster(at), store.projects()]);
+    const filer = r.byPid[String(body.filerId || "").slice(0, 40)] || null;
     /* 08p: the morning report confirms last night's plan for its own day,
-       including when the report is filed late */
+       including when the report is filed late. The filer's own afternoon
+       plan, or the open plan they picked (otPlanId). */
     let night = null;
     const when = sr.workDateOf(body.forDate, clock.manilaDate(clock.countedTime(at, body).at));
     if (String(body.part) === "am" && !when.status) {
       const site = sr.findSite(sr.activeSites(projects), body.site);
-      if (site) night = await lastNight(site, when.date);
+      if (site) night = await lastNight(site, when.date, { empId: filer && filer.empId, name: filer && filer.name, planId: String(body.otPlanId || "") });
     }
     let payruns = [];
     if (!when.status && when.late && typeof store.payruns === "function") {
@@ -476,7 +527,7 @@ function makeHandler(deps) {
       }
     }
     const made = sr.reportRow(body, {
-      filer: r.byPid[String(body.filerId || "").slice(0, 40)] || null,
+      filer: filer,
       byPid: r.byPid,
       list: r.list,
       lastNight: night,
@@ -506,21 +557,24 @@ function makeHandler(deps) {
     let keys;
     if (typeof store.waitingKeys === "function") keys = await store.waitingKeys(from, today);
     else keys = (await store.listReports(from, today)).filter(function (r) { return r && r.status === "New"; });
-    const want = {};
+    const days = {};
+    const cards = {};
     let first = "";
     let last = "";
     (keys || []).forEach(function (k) {
       const d = String((k && k.work_date) || "").slice(0, 10);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !k.site) return;
-      want[d + "|" + sr.siteKey(k.site)] = true;
+      const dayKey = d + "|" + sr.siteKey(k.site);
+      days[dayKey] = true;
+      cards[dayKey + "|" + (sr.filerKey(k) || "anon")] = true;
       if (!first || d < first) first = d;
       if (!last || d > last) last = d;
     });
-    const count = Object.keys(want).length;
+    const count = Object.keys(cards).length;
     if (body.count) return { count: count };
     if (!count) return { count: 0, from: today, to: today, rows: [] };
     const rows = (await store.listReports(first, last)).filter(function (r) {
-      return r && want[String(r.work_date || "").slice(0, 10) + "|" + sr.siteKey(r.site)];
+      return r && days[String(r.work_date || "").slice(0, 10) + "|" + sr.siteKey(r.site)];
     });
     return { count: count, from: first, to: last, rows: rows };
   }

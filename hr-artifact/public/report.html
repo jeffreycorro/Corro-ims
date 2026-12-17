@@ -253,7 +253,11 @@
   var OT_REASONS = [["Weather", "Weather · Panahon"], ["Materials/Equipment", "Materials/Equipment · Materyales/Gamit"], ["Other", "Other · Uban pa"]];
   var otPm = { on: false, start: "18:00", task: "", reason: "", pick: {} };   /* pick: {crewId: until} */
   var otAm = { ans: {}, extra: [], description: "" };                         /* ans: {crewId: {did, until, noReason, noNote}} */
-  var lastNight = null;     /* {otDate, start, task, people:[{id, name, until, hours}]} from the server */
+  var lastNight = null;     /* {otDate, start, task, planId, people:[{id, name, until, hours}]} the plan this morning confirms */
+  var openNights = [];      /* other open afternoon OT plans at this site, so a filer can confirm someone else's */
+  var openPrev = [];        /* open afternoon reports at this site, one per filer */
+  var pickedNightId = "";
+  var pickedPrevId = "";
   /* Same window as LATE_OT_FILING_DAYS in netlify/lib/site-report.js */
   var LATE_OT_FILING_DAYS = 2;
   var forDate = "";         /* "" = today; an earlier date, at most LATE_OT_FILING_DAYS back */
@@ -390,6 +394,15 @@
     $("picked-name").textContent = p.name;
     $("picked").hidden = false;
     $("name-search").hidden = true;
+    pickedNightId = "";
+    pickedPrevId = "";
+    applyFilerMatch();
+    if (part === "am") {
+      otAm = { ans: {}, extra: [], description: "" };
+      seedMorningFromAfternoon();
+    }
+    if (crew.length) drawCrew();
+    else { drawOt(); drawMatch(); ready(); }
     show();
   }
   function unpickMe() {
@@ -479,6 +492,13 @@
         h = "No afternoon report from " + esc(shortDay(addDay(day, -1))) + " to match this morning with. HR will see it."
           + " The afternoon report must be filed first. You can still send this morning report, but HR cannot accept it until that afternoon report is filed."
           + '<span class="ceb">I-file una ang report sa hapon. Ma-send ra ni, pero dili kini ma-accept sa HR hangtod naa ang hapon.</span>';
+        if (openPrev.length) {
+          h = '<label>Afternoon report<span class="ceb">Report sa hapon</span><select data-prev-pm><option value="">Pick an afternoon report…</option>'
+            + openPrev.map(function (p) {
+              return '<option value="' + esc(p.id) + '">' + esc((p.filer || "Another team") + " · " + shortDay(p.date)) + "</option>";
+            }).join("")
+            + "</select></label><br>" + h;
+        }
       } else {
         var then = {};
         prevPm.people.forEach(function (x) { if (x.present && x.id) then[x.id] = true; });
@@ -488,6 +508,14 @@
         var gone = prevPm.people.filter(function (x) { return x.present && !(x.id && nowIds[x.id]); });
         var fresh = nowHere.filter(function (p) { return !then[p.id]; });
         h = "Matched with the afternoon report of " + esc(shortDay(prevPm.date)) + (prevPm.filer ? " (" + esc(prevPm.filer) + ")" : "") + ".";
+        if (openPrev.length > 1) {
+          h = '<label>Afternoon report<span class="ceb">Report sa hapon</span><select data-prev-pm>'
+            + openPrev.map(function (p) {
+              var on = prevPm && prevPm.id && p.id === prevPm.id;
+              return '<option value="' + esc(p.id) + '"' + (on ? " selected" : "") + ">" + esc((p.filer || "Another team") + " · " + shortDay(p.date)) + "</option>";
+            }).join("")
+            + "</select></label><br>" + h;
+        }
         if (gone.length) { warn = true; h += "<br><b>Here that afternoon, not ticked now:</b> " + namesOf(gone) + '<span class="ceb">Naa niadtong hapon, wala ma-tsek karon.</span>'; }
         if (fresh.length) { warn = true; h += "<br><b>Not in that afternoon's report:</b> " + namesOf(fresh) + '<span class="ceb">Wala sa report sa hapon.</span>'; }
         if (!gone.length && !fresh.length) h += " Same people.";
@@ -524,17 +552,28 @@
     $("crew").innerHTML = '<div class="none">Loading the names of ' + esc(want) + "…</div>";
     var cached = crewCache()[want];
     lastNight = !wantDay && cached && cached.nightDate === today() ? cached.lastNight || null : null;
+    openNights = !wantDay && cached && cached.nightDate === today() && Array.isArray(cached.openNights) ? cached.openNights : [];
+    openPrev = !wantDay && cached && cached.nightDate === today() && Array.isArray(cached.openPrev) ? cached.openPrev : [];
+    pickedNightId = "";
+    pickedPrevId = "";
+    applyFilerMatch();
     var ask = { action: "crew", site: want };
+    if (me && me.id) ask.filerId = me.id;
     if (wantDay) ask.date = wantDay;
     call(ask).then(function (out) {
       if (site !== want || forDate !== wantDay) return;
       lastNight = out.lastNight || null;
+      openNights = Array.isArray(out.openNights) ? out.openNights : [];
       prevPm = out.prevPm || null;
+      openPrev = Array.isArray(out.openPrev) ? out.openPrev : [];
+      pickedNightId = "";
+      pickedPrevId = "";
+      applyFilerMatch();
       dmStarted = !!out.dmStarted;
       setCrew(out.people || []);
       if (wantDay) return; /* the names kept for no signal are today's */
       var all = crewCache();
-      all[want] = Object.assign({}, all[want], { people: (out.people || []).map(function (p) { return { id: p.id, name: p.name }; }), date: today(), lastNight: lastNight, nightDate: today() });
+      all[want] = Object.assign({}, all[want], { people: (out.people || []).map(function (p) { return { id: p.id, name: p.name }; }), date: today(), lastNight: lastNight, nightDate: today(), openNights: openNights, openPrev: openPrev });
       keep(CREW_KEY, all);
     }).catch(function () {
       if (site !== want || forDate !== wantDay) return;
@@ -564,6 +603,47 @@
     });
     if (part === "am") seedMorningFromAfternoon();
     drawCrew();
+  }
+  /* Own afternoon plan first. A picked plan (another filer or team) wins. */
+  function applyFilerMatch() {
+    var nights = openNights || [];
+    var prevs = openPrev || [];
+    if (pickedNightId) {
+      var picked = nights.filter(function (n) { return n.planId === pickedNightId; })[0];
+      if (picked) lastNight = picked;
+    } else if (me) {
+      var mine = nights.filter(function (n) { return n.filerId && n.filerId === me.id; });
+      if (mine.length) lastNight = mine[mine.length - 1];
+    }
+    if (pickedPrevId) {
+      var pp = prevs.filter(function (p) { return p.id === pickedPrevId; })[0];
+      if (pp) prevPm = pp;
+    } else if (me) {
+      var mineP = prevs.filter(function (p) { return p.filerId && p.filerId === me.id; });
+      if (mineP.length) prevPm = mineP[mineP.length - 1];
+    }
+  }
+  function pickNight(planId) {
+    pickedNightId = planId || "";
+    var n = (openNights || []).filter(function (x) { return x.planId === pickedNightId; })[0];
+    if (n && n.reportId) {
+      var prev = (openPrev || []).filter(function (p) { return p.id === n.reportId; })[0];
+      if (prev) pickedPrevId = prev.id;
+    }
+    applyFilerMatch();
+    otAm = { ans: {}, extra: [], description: "" };
+    if (part === "am") seedMorningFromAfternoon();
+  }
+  function pickPrev(id) {
+    pickedPrevId = id || "";
+    var prev = (openPrev || []).filter(function (p) { return p.id === pickedPrevId; })[0];
+    if (prev) {
+      var n = (openNights || []).filter(function (x) { return x.reportId === prev.id; })[0];
+      if (n) pickedNightId = n.planId;
+    }
+    applyFilerMatch();
+    otAm = { ans: {}, extra: [], description: "" };
+    if (part === "am") seedMorningFromAfternoon();
   }
   /* Morning starts from the previous afternoon's people: tick who was here,
      and add anyone from that report who is not already on this list. */
@@ -674,6 +754,16 @@
     $("ot-title").textContent = "Overtime last night";
     $("ot-ceb").textContent = "Kinsa ang nag-overtime kagabii";
     var n = lastNight, h = "", planned = {};
+    if (openNights.length > 1) {
+      h += '<label>Which overtime plan?<span class="ceb">Kinsa nga plano</span><select data-ot-plan>'
+        + openNights.map(function (x) {
+          var on = n && n.planId && x.planId === n.planId;
+          return '<option value="' + esc(x.planId) + '"' + (on ? " selected" : "") + ">"
+            + esc((x.filer || "Another team") + " · " + dayLabel(x.otDate) + (x.task ? " — " + x.task : ""))
+            + "</option>";
+        }).join("")
+        + "</select></label>";
+    }
     if (n && n.people && n.people.length) {
       h += '<div class="muted small">Plan for ' + esc(dayLabel(n.otDate)) + (n.task ? " — " + esc(n.task) : "") + ", from " + esc(tlabel(n.start)) + ". Did each one work overtime?<span class=\"ceb\">Nag-overtime ba sila?</span></div>";
       h += n.people.map(function (p) {
@@ -981,6 +1071,7 @@
     if (forDate) payload.lateReason = lateReason.trim();
     var ot = otPayload();
     if (ot) payload.ot = ot;
+    if (part === "am" && lastNight && lastNight.planId) payload.otPlanId = lastNight.planId;
     if (files.length) payload.files = files.map(function (f) { return { name: f.name, data: f.data }; });
     /* 2026-12-09d: one report goes in one request, at most 6 MB */
     if (JSON.stringify(payload).length > MAX_BODY) {
@@ -1132,6 +1223,13 @@
   Array.prototype.forEach.call(document.querySelectorAll("[data-part]"), function (b) {
     b.addEventListener("click", function () { setPart(b.getAttribute("data-part")); });
   });
+  $("match").addEventListener("change", function (ev) {
+    var t = ev.target;
+    if (!t || !t.hasAttribute || !t.hasAttribute("data-prev-pm")) return;
+    pickPrev(t.value);
+    if (crew.length) drawCrew();
+    else { drawOt(); drawMatch(); ready(); }
+  });
   $("crew").addEventListener("change", function (ev) {
     var t = ev.target;
     if (!t || !t.hasAttribute("data-crew")) return;
@@ -1145,6 +1243,7 @@
     var t = ev.target;
     if (!t || !t.hasAttribute) return;
     if (t.hasAttribute("data-ot-on")) otPm.on = t.checked;
+    else if (t.hasAttribute("data-ot-plan")) { pickNight(t.value); drawCrew(); return; }
     else if (t.hasAttribute("data-ot-start")) {
       otPm.start = t.value || "18:00";
       /* a new start keeps each until only if it is still 30 min to 12 h later, past midnight included */

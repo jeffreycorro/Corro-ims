@@ -71,7 +71,7 @@ function baseLine(over) {
 
 describe("HR-editable holiday pay", () => {
   it("keeps the build stamp on the next letter after main's 2026-12-14c", () => {
-    assert.match(html, /const BUILD = "2026-12-15i"/);
+    assert.match(html, /const BUILD = "2026-12-17a"/);
     assert.equal(P.OT_MULTIPLIER, 1);
     assert.match(html, /if\(st==="Special Holiday"\) return 0/);
   });
