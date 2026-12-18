@@ -36,6 +36,7 @@ function engineStub() {
     payCloneRun: ctx.payCloneRun,
     payPeriod: ctx.payPeriod || function () { return { from: "2026-11-19", to: "2026-11-25" }; },
     payProjectSummary: ctx.payProjectSummary,
+    payPersonSplit: ctx.payPersonSplit,
     payAliasConfirmedMap: ctx.payAliasConfirmedMap,
     hrPaySheet: ctx.hrPaySheet,
   };
@@ -49,6 +50,8 @@ function lineWithException() {
     ot: 0,
     gross: 500,
     net: 500,
+    site: "Tawason",
+    rows: [{ date: "2026-11-20", site: "Tawason", day: 1, ot: 0, lateMin: 0 }],
     exceptions: [{ code: "missing-day", text: "No daily manpower record for 2026-11-19.", date: "2026-11-19" }],
   }];
 }
@@ -169,6 +172,7 @@ describe("HR bot approval", function () {
     assert.ok(rfdWrite, "approving a payrun files one request for disbursement");
     assert.equal(rfdWrite.id, "weekly|2026-11-19");
     assert.equal(rfdWrite.data.status, "For approval");
+    assert.deepEqual(JSON.parse(JSON.stringify(rfdWrite.data.payees[0].projects.map((x) => [x.site, x.net]))), [["Tawason", 500]], "the RFD carries the project split");
     assert.match(rfdWrite.data.no, /^RFD2026-\d{3}$/);
     assert.equal(writes[0].data.status, "approved");
     assert.equal(writes[0].data.approvedBy, "Jeffrey James M. Corro");

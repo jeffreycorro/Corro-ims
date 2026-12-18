@@ -30,6 +30,7 @@ function engineStub() {
     payCloneRun: ctx.payCloneRun,
     payPeriod: ctx.payPeriod || function () { return { from: "2026-12-03", to: "2026-12-09" }; },
     payProjectSummary: ctx.payProjectSummary,
+    payPersonSplit: ctx.payPersonSplit,
     payAliasConfirmedMap: ctx.payAliasConfirmedMap,
     hrPaySheet: ctx.hrPaySheet,
   };
@@ -43,6 +44,8 @@ function lineWithException() {
     ot: 0,
     gross: 500,
     net: 500,
+    site: "Tawason",
+    rows: [{ date: "2026-12-04", site: "Tawason", day: 1, ot: 0, lateMin: 0 }],
     exceptions: [{ code: "missing-day", text: "No daily manpower record for 2026-12-03.", date: "2026-12-03" }],
   }];
 }
