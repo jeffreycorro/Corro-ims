@@ -59,6 +59,9 @@
 [functions.doc-sign]
   timeout = 20
 
+[functions.notice-sign]
+  timeout = 20
+
 # HR's phone editor for Daily Manpower (2026-12-09f)
 [functions.dm-edit]
   timeout = 20
@@ -153,6 +156,12 @@
 [[redirects]]
   from = "/sign"
   to = "/sign.html"
+  status = 200
+
+# Notice and written warning e-sign: corcondev-hr.netlify.app/notice#t=<token> (no login).
+[[redirects]]
+  from = "/notice"
+  to = "/notice.html"
   status = 200
 
 # HR's phone editor for one day of Daily Manpower: /dm#<token> from the QR (2026-12-09f).

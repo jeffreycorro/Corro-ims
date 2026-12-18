@@ -1130,6 +1130,9 @@
     loadCompanion("/hr-201-faces.js", "data-hr-201-faces");
     /* after hr-doc-approval.js: send approved documents to employees to sign */
     loadCompanion("/hr-doc-sign.js", "data-hr-doc-sign");
+    /* Notices and written warnings: office iPad e-sign, QR in the portal */
+    loadCompanion("/hr-notice-pdf.js", "data-hr-notice-pdf");
+    loadCompanion("/hr-notice-admin.js", "data-hr-notice-admin");
   }
 
   var apiObj = {
