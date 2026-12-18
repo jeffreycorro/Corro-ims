@@ -673,7 +673,7 @@ describe("wiring", () => {
     assert.match(shim, /loadCompanion\("\/hr-notice-pdf\.js", "data-hr-notice-pdf"\)/);
     assert.match(html, /src="\/hr-notice-admin\.js"/);
     assert.match(html, /data-hr-notice-admin="1"/);
-    assert.match(html, /const BUILD = "2026-12-18b"/);
+    assert.match(html, /const BUILD = "2026-12-18c"/);
     assert.match(sql, /create table if not exists public\.hr_notice_signs/);
     assert.match(sql, /token_hash text not null/);
     assert.match(sql, /token_cipher text not null/);

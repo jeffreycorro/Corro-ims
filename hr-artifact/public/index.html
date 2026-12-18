@@ -118,6 +118,11 @@ a{color:var(--accent);text-underline-offset:2px}
 .btn[disabled]{opacity:.45;cursor:not-allowed}
 
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow)}
+/* AOTP (afternoon OT plan) beside MOR (next morning's OT report).
+   Phones stack the two panels; wider screens keep them side by side. */
+.sr-aotp-mor{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+.sr-pair-h{font-weight:700;margin:0 0 6px}
+@media(max-width:720px){.sr-aotp-mor{grid-template-columns:1fr}}
 .card-h{padding:12px 15px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .card-h h3{font-size:13.5px;font-weight:600}
 .card-h .sp{margin-left:auto;display:flex;gap:7px;align-items:center}
@@ -2331,7 +2336,7 @@ async function importRoster(){
   return {added,enriched};
 }
 
-const BUILD = "2026-12-18b";
+const BUILD = "2026-12-18c";
 const SEED_VERSION = 22;   /* 1 = April payroll roster; 2 = HR MASTERLIST.xlsx;
                              3 = merged with the Contractor Foreman directory */
 
@@ -3034,9 +3039,12 @@ function empPosition(e){
 function dayStatusOf(row){
   if(typeof canonDayStatus==="function"){
     const st=canonDayStatus(row);
-    return st || "Present";
+    if(st) return st;
+    if(row && row._sundayBlank) return "";
+    return "Present";
   }
   const s=String((row&&(row.s||row.status))||"").trim();
+  if(!s && row && row._sundayBlank) return "";
   return s || "Present";
 }
 async function loadKnownSep(){
@@ -10351,6 +10359,13 @@ function applyHrSigsToRec(rec){
      write. The shared store rejected it, then a redraw wiped the boxes. */
   return rec;
 }
+/* Sunday is not a default workday. A blank Sunday stays off until HR or an
+   accepted site report marks Present. Weekdays still start at Present. */
+function isSundayIso(date){
+  const d=String(date||"").slice(0,10);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+  return new Date(d+"T00:00:00Z").getUTCDay()===0;
+}
 /* Write the people and sites currently on the day onto extra/rows so a later
    blank day, or a stale snapshot, cannot put yesterday's standing list back. */
 function persistRosterOnDay(rec){
@@ -10370,12 +10385,15 @@ function persistRosterOnDay(rec){
     const site=prev.site || dailySiteOf(rec,e) || e.project || "CORCONDEV Office";
     /* OT belongs to this document only. A row created for the day starts blank;
        yesterday's hours are never the seed. A saved late stays a late — the
-       standing Present default is only for a row that was not already filed. */
-    const next=Object.assign({s:"Present", r:"", in:"", out:"", ot:null, day:null, hol:null}, prev, {site:site});
+       standing Present default is only for a row that was not already filed.
+       Sunday does not get that default: an unmarked Sunday stays off. */
+    const sunDay=String(rec&&rec.date||"").slice(0,10);
+    const sunday=/^\d{4}-\d{2}-\d{2}$/.test(sunDay) && new Date(sunDay+"T00:00:00Z").getUTCDay()===0;
+    const next=Object.assign({s: sunday ? "" : "Present", r:"", in:"", out:"", ot:null, day:null, hol:null}, prev, {site:site});
     if(!existed) next.ot=null;
     const kept=typeof canonDayStatus==="function" ? canonDayStatus(next) : "";
     if(kept) next.s=kept;
-    if(!next.s) next.s="Present";
+    if(!next.s && !sunday) next.s="Present";
     rec.rows[e.id]=next;
     extra.add(e.id);
   });
@@ -10415,8 +10433,12 @@ function dailyGroups(rec){
 /* What a day counts as for pay, read off the status the timekeeper set.
    HR can type over any of it on the Daily Manpower screen — the typed value
    always wins, which is why these are shown as placeholders, not values. */
-function dayCredit(r){
+function dayCredit(r, date){
   const st=(r&&r.s)||"";
+  /* A blank Sunday is not a worked day. An explicit Present still is.
+     Kept inside this function so a test that loads dayCredit alone still has it. */
+  const sunDay=String(date||"").slice(0,10);
+  if(/^\d{4}-\d{2}-\d{2}$/.test(sunDay) && new Date(sunDay+"T00:00:00Z").getUTCDay()===0 && !String(st).trim()) return 0;
   if(st==="Absent") return 0;
   if(st===STATUS_PENDING) return 0;   /* nobody is paid for a day still being watched */
   if(st==="Half Day") return 0.5;
@@ -10495,7 +10517,7 @@ function holidayScopeLabel(h){
 }
 function holEligible(date, r, empId){
   const st=(r&&r.s)||"";
-  if(dayCredit(r)<=0) return false;
+  if(dayCredit(r, date)<=0) return false;
   if(empId!=null && empId!=="" && !holidayPremiumApplies(date, empId, r)) return false;
   if(st==="Special Holiday" || st==="Regular Holiday") return true;
   if(holidayOn(date)) return true;                              /* on the calendar */
@@ -10672,12 +10694,17 @@ function applyDailyLeave(rec, e, r){
 }
 function dailyRow(rec,e){
   const found=typeof savedAttendanceRow==="function" ? savedAttendanceRow(rec, e) : ((rec&&rec.rows||{})[e&&e.id]||null);
-  const r=found ? Object.assign({}, found) : {s:"Present", r:"", in:"", out:"", ot:null, day:null, hol:null};
+  const sunDay=String(rec&&rec.date||"").slice(0,10);
+  const sunday=/^\d{4}-\d{2}-\d{2}$/.test(sunDay) && new Date(sunDay+"T00:00:00Z").getUTCDay()===0;
+  const r=found ? Object.assign({}, found) : {s: sunday ? "" : "Present", r:"", in:"", out:"", ot:null, day:null, hol:null};
   if((r.ot==null || String(r.ot).trim()==="") && r.otHours!=null && String(r.otHours).trim()!=="") r.ot=r.otHours;
   if((r.ot==null || String(r.ot).trim()==="") && r.overtime!=null && String(r.overtime).trim()!=="") r.ot=r.overtime;
   const st=typeof canonDayStatus==="function" ? canonDayStatus(r) : "";
   if(st) r.s=st;
-  else if(!r.s) r.s="Present";
+  else if(!r.s){
+    if(sunday){ r.s=""; r._sundayBlank=true; }
+    else r.s="Present";
+  }
   if(typeof applyDailyLeave==="function") return applyDailyLeave(rec, e, r);
   return r;
 }
@@ -12664,9 +12691,10 @@ function viewDaily(){
     h+='<div class="note" style="border-left-color:var(--warn);margin:14px 0">'
      + '<b>No report has been filed for '+esc(longDate(d))+' yet.</b> The '+head+' people below are the '
      + 'standing list. Anyone with a filed leave covering this date already shows as on leave, and the '
-     + 'LRF number is in the reason. Everyone else is showing Present because that is where the form starts — '
-     + 'not because anybody has said so. Save it as it stands and that is what the day will say, and what '
-     + 'payroll will pay. Change the exceptions first.</div>';
+     + 'LRF number is in the reason. '+(isSundayIso(d)
+       ? 'Sunday starts <b>Off</b>. Only people you mark <b>Present</b> (or a Sunday site report you accept) are paid for this day. Saving does not turn the others into Present.'
+       : 'Everyone else is showing Present because that is where the form starts — not because anybody has said so. Save it as it stands and that is what the day will say, and what payroll will pay. Change the exceptions first.')
+     + '</div>';
   }
 
   const leavers=leaversOnList();
@@ -12699,7 +12727,9 @@ function viewDaily(){
    + 'Absent, late, half day, undertime, time in, time out, day credit, holiday, reason, and area still edit and save as before. '
    + '<button class="btn sm" type="button" data-goto="otplan">Afternoon OT Plan</button> '
    + '<button class="btn sm" type="button" data-goto="otrep">Morning OT Report</button> '
-   + 'Everyone starts as <b>Present</b> — mark <b>Has not yet arrived</b> for anyone still on the way, then change the other exceptions. '
+   + (isSundayIso(d)
+     ? '<b>Sunday 8:00 AM–5:00 PM is regular attendance.</b> The list starts <b>Off</b>. Mark <b>Present</b> for someone who worked. That counts as one day. File overtime only for hours after 5:00 PM. The Sunday premium stays a manual choice (+30%, +100%, or As is). '
+     : 'Everyone starts as <b>Present</b> — mark <b>Has not yet arrived</b> for anyone still on the way, then change the other exceptions. ')
    + 'then Save. <b>Drag a name</b> onto another area, or use the Area column, when someone works somewhere '
    + 'else for the day; that changes this report only. <b>Make areas permanent</b> copies the day’s areas onto '
    + 'the 201 records when a move is a real transfer.</div>';
@@ -12860,13 +12890,14 @@ function viewDaily(){
        /* 2026-12-09a: Jeffrey, "time in and out and present status is not clear here" —
           the wide OT and reason columns squeezed these to one letter; a floor keeps them readable */
        + dmCellOpen(rec, e.id, "s")+'<select data-dms="'+esc(e.id)+'" style="'+sty+';min-width:136px'+dmEditedStyle(rec,e.id,"s")+'">'
+       + (isSundayIso(rec.date)?'<option value=""'+(dayStatusOf(r)===""?" selected":"")+'>Off</option>':"")
        + DAY_STATUS.map(x=>'<option'+(dayStatusOf(r)===x?" selected":"")+'>'+x+'</option>').join("")+'</select>'
        + dmEdited(rec,e.id,"s")+'</td>'
        + dmCellOpen(rec, e.id, "in")+dailyClockCell(e.id, r, "in", sty)+dmEdited(rec,e.id,"in")+'</td>'
        + dmCellOpen(rec, e.id, "out")+dailyClockCell(e.id, r, "out", sty)+dmEdited(rec,e.id,"out")+'</td>'
        + '<td>'+otEntryBox(e.id, rec.date, dailySiteOf(rec,e), r.ot, sty, 'data-dmot="'+esc(e.id)+'"', r)
        + (typeof otClockFlagHtml==="function"?otClockFlagHtml(e.id, rec.date, r):"")+'</td>'
-       + dmCellOpen(rec, e.id, "day")+'<input data-dmday="'+esc(e.id)+'" type="number" step="0.5" min="0" max="1" value="'+esc(r.day!=null?r.day:"")+'" placeholder="'+dayCredit(r)+'" style="'+sty+';text-align:right'+dmEditedStyle(rec,e.id,"day")+'">'
+       + dmCellOpen(rec, e.id, "day")+'<input data-dmday="'+esc(e.id)+'" type="number" step="0.5" min="0" max="1" value="'+esc(r.day!=null?r.day:"")+'" placeholder="'+dayCredit(r, rec.date)+'" style="'+sty+';text-align:right'+dmEditedStyle(rec,e.id,"day")+'">'
        + dmEdited(rec,e.id,"day")+'</td>'
        + (function(){
            const holStyle=covered && holEligible(rec.date,r,e.id)?'background:var(--warn-soft)':'';
@@ -12968,7 +12999,9 @@ function dailyCollect(){
       if(!Object.prototype.hasOwnProperty.call(out,"ot")) out.ot=null;
       return out;
     })();
-    const built=Object.assign({ s:sel.value||"Present", r:reason, site,
+    const sunDay=String(d||"").slice(0,10);
+    const sunday=/^\d{4}-\d{2}-\d{2}$/.test(sunDay) && new Date(sunDay+"T00:00:00Z").getUTCDay()===0;
+    const built=Object.assign({ s:sel.value||(sunday?"":"Present"), r:reason, site,
       in:clock.in, out:clock.out,
       day:num(g("data-dmday")),
       hol:(function(){ const el=document.querySelector('[data-dmhol="'+id+'"]');
@@ -24498,8 +24531,16 @@ function payDayAmount(r, empId, date){
     const n=Number(r.day);
     if(!isNaN(n)) return n;
   }
+  const sunDay=String(date||"").slice(0,10);
+  const sunday=/^\d{4}-\d{2}-\d{2}$/.test(sunDay) && new Date(sunDay+"T00:00:00Z").getUTCDay()===0;
   let st=String((r&&r.s)||"");
-  if(typeof effectiveStatus==="function")
+  if(sunday){
+    const explicit=typeof canonDayStatus==="function" ? canonDayStatus(r) : st.trim();
+    if(!explicit) return 0;
+    st=explicit;
+    if(typeof effectiveStatus==="function")
+      st=effectiveStatus(empId, date, st, (r&&(r.r||r.reason))||"") || st;
+  }else if(typeof effectiveStatus==="function")
     st=effectiveStatus(empId, date, st||"Present", (r&&(r.r||r.reason))||"") || st || "Present";
   else if(!st) st="Present";
   if(st==="Leave with Pay" && typeof hrPaySheet!=="undefined" && hrPaySheet && typeof hrPaySheet.leaveDayCredit==="function")

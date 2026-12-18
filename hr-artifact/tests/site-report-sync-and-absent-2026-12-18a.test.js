@@ -31,7 +31,7 @@ function person(empId, name, present) {
 
 describe("2026-12-18a payroll audit fixes", () => {
   it("is build 2026-12-18a", () => {
-    assert.match(html, /const BUILD = "2026-12-18b"/);
+    assert.match(html, /const BUILD = "2026-12-18c"/);
   });
 
   it("does not auto-flip an already Present worker to Absent, and still marks a blank or not-yet-arrived worker Absent", () => {
@@ -375,7 +375,7 @@ describe("2026-12-18a nightly OT sync and the report cache", () => {
   });
 
   it("bumps the /report cache and drops the previous one on activate", async () => {
-    assert.match(swSrc, /var CACHE = "ccd-report-2026-12-18a"/);
+    assert.match(swSrc, /var CACHE = "ccd-report-2026-12-18c"/);
     assert.match(swSrc, /k\.indexOf\("ccd-report-"\) === 0 && k !== CACHE/);
     const caches = {};
     const handlers = {};

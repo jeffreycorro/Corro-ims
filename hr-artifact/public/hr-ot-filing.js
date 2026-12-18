@@ -48,6 +48,71 @@
     return t.getFullYear() + "-" + pad(t.getMonth() + 1) + "-" + pad(t.getDate());
   }
 
+  function dotDate(date) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayOf(date));
+    return m ? m[2] + "." + m[3] + "." + m[1] : dayOf(date);
+  }
+  function aotpLabel(date) { return date ? "AOTP - " + dotDate(date) : "AOTP"; }
+  function morLabel(date) { return date ? "MOR - " + dotDate(date) : "MOR"; }
+  function isSundayIso(date) {
+    var d = dayOf(date);
+    var t = Date.parse(d + "T00:00:00Z");
+    return /^\d{4}-\d{2}-\d{2}$/.test(d) && isFinite(t) && new Date(t).getUTCDay() === 0;
+  }
+  var SUNDAY_NOTE = "Sunday 8:00 AM–5:00 PM is regular attendance (Present) — only file OT for hours beyond 5:00 PM (beyond 8h).";
+  var SUNDAY_OT_MESSAGE = "Sunday 8:00 AM–5:00 PM is regular attendance (Present). File overtime only for hours after 5:00 PM.";
+  function clockMins(v) {
+    var m = /^(\d{1,2}):(\d{2})$/.exec(String(v || "").trim());
+    if (!m) return null;
+    var h = Number(m[1]);
+    var mi = Number(m[2]);
+    if (h > 23 || mi > 59) return null;
+    return h * 60 + mi;
+  }
+  function sundayOtAdjust(date, start, until, present) {
+    var a0 = clockMins(start);
+    var b0 = clockMins(until);
+    var plain = 0;
+    if (a0 != null && b0 != null && a0 !== b0) {
+      var span = b0 - a0;
+      if (span < 0) span += 1440;
+      plain = round2(span / 60);
+    }
+    if (!isSundayIso(date) || !present || a0 == null || b0 == null || a0 === b0) {
+      return { start: start || "", until: until || "", hours: plain, clipped: false };
+    }
+    var a = a0;
+    var b = b0;
+    if (b < a) b += 1440;
+    var from = 8 * 60;
+    var to = 17 * 60;
+    function overlap(x, y, c, d) {
+      var lo = Math.max(x, c);
+      var hi = Math.min(y, d);
+      return hi > lo ? hi - lo : 0;
+    }
+    var cut = overlap(a, b, from, to) + overlap(a, b, from + 1440, to + 1440);
+    var left = (b - a) - cut;
+    if (left <= 0) return { error: SUNDAY_OT_MESSAGE };
+    var startsInside = a < to && a >= from;
+    var endsAfter = b > to;
+    var endsInside = b <= to && b > from;
+    return {
+      start: cut > 0 && endsAfter && startsInside ? "17:00" : String(start || ""),
+      until: cut > 0 && endsInside && a < from ? "08:00" : String(until || ""),
+      hours: round2(left / 60),
+      clipped: cut > 0,
+    };
+  }
+  function markedSundayPresent(ctx, empId, date) {
+    var pack = ctxOrState(ctx);
+    var S = pack.S || state();
+    var rec = S && S.daily && S.daily["d" + String(date || "").replace(/-/g, "")];
+    var row = rec && rec.rows && rec.rows[empId];
+    if (!row) return false;
+    return /^(present|present\/late|undertime)$/i.test(String(row.s || row.status || "").trim());
+  }
+
   function round2(n) {
     return Math.round((Number(n) || 0) * 100) / 100;
   }
@@ -423,6 +488,23 @@
       if (repRes && !repRes.ok) errors = errors.concat(repRes.errors || []);
     }
     if (prepared && prepared !== doc && !prepared.attachments && doc.attachments) prepared.attachments = doc.attachments;
+    if (isSundayIso(doc && doc.otDate)) {
+      var sunDoc = prepared && prepared.rows ? prepared : doc;
+      if (sunDoc === doc) sunDoc = clone(doc);
+      (sunDoc.rows || []).forEach(function (r, i) {
+        if (!r || r.noOt || sunDoc.noOt) return;
+        var present = markedSundayPresent(ctx, r.empId, doc.otDate);
+        var adj = sundayOtAdjust(doc.otDate, r.timeFrom, r.timeTo, present);
+        if (adj.error) errors.push("Row " + (i + 1) + ": " + adj.error);
+        else if (present && adj.clipped) {
+          r.timeFrom = adj.start;
+          r.timeTo = adj.until;
+          r.hours = adj.hours;
+          if (r.expectedHours != null && String(r.expectedHours) !== "") r.expectedHours = adj.hours;
+          prepared = sunDoc;
+        }
+      });
+    }
     var uniq = [];
     errors.forEach(function (e) { if (uniq.indexOf(e) < 0) uniq.push(e); });
     return { ok: uniq.length === 0, errors: uniq, doc: prepared };
@@ -538,7 +620,12 @@
         site: plan.site || "",
         deptHead: plan.deptHead || "",
         reports: hits.map(function (hit) {
-          return { id: hit.report.id || "", suggested: hit.suggested, otDate: dayOf(hit.report.otDate) };
+          return {
+            id: hit.report.id || "",
+            suggested: hit.suggested,
+            otDate: dayOf(hit.report.otDate),
+            reportDate: dayOf(hit.report.reportDate) || addDays(dayOf(plan.otDate), 1),
+          };
         }),
         people: Object.keys(people).map(function (id) { return people[id]; }).sort(function (a, b) {
           return String(a.name).localeCompare(String(b.name), "en");
@@ -734,6 +821,7 @@
       + '<option value="report"' + (kind === "report" ? " selected" : "") + ">Morning Report</option>"
       + "</select></div>"
       + '<div class="f" style="width:160px"><label>Date</label><input id="otf-date" type="date" value="' + esc(draft.otDate || "") + '"></div>'
+      + (isSundayIso(draft.otDate) ? '<div class="note" id="otf-sun" style="flex-basis:100%">' + esc(SUNDAY_NOTE) + "</div>" : "")
       + (kind === "report" ? '<div class="f" style="width:160px"><label>Report date</label><input id="otf-rdate" type="date" value="' + esc(draft.reportDate || "") + '"></div>' : "")
       + '<div class="f" style="width:220px"><label>Project / site</label><select id="otf-site">' + options(sites, draft.site, "— select site —") + "</select></div>"
       + '<div class="f" style="width:200px"><label>Department head</label><input id="otf-head" value="' + esc(draft.deptHead || "") + '"></div>'
@@ -801,18 +889,32 @@
     pairs.forEach(function (pair) {
       var linked = (pair.reports || []).filter(function (r) { return !r.suggested; });
       var suggested = (pair.reports || []).filter(function (r) { return r.suggested; });
-      html += "<h3 style=\"margin:8px 0\">" + esc(pair.otDate) + " · " + esc(pair.site || "—") + "</h3>";
+      var morDate = "";
+      (pair.reports || []).forEach(function (r) { if (!morDate && r.reportDate) morDate = r.reportDate; });
+      if (!morDate) morDate = addDays(pair.otDate, 1);
+      html += '<div class="sr-aotp-mor" data-otf-pair="' + esc(pair.planId || pair.otDate) + '" style="margin:10px 0">';
+      html += '<div class="sr-aotp-col" style="border:1px solid var(--line,#ddd);border-radius:8px;padding:10px">';
+      html += '<div class="sr-pair-h">' + esc(aotpLabel(pair.otDate)) + "</div>";
+      html += '<div class="lbl">' + esc(pair.site || "—") + "</div>";
+      html += '<div class="tw"><table><thead><tr><th>Name</th><th class="num">Plan hours</th></tr></thead><tbody>';
+      if (!(pair.people || []).length) html += '<tr><td colspan="2"><span class="lbl">No hours on this plan.</span></td></tr>';
+      (pair.people || []).forEach(function (p) {
+        html += "<tr><td>" + esc(p.name) + "</td><td class=\"num\">" + esc(String(p.planHours)) + "</td></tr>";
+      });
+      html += "</tbody></table></div></div>";
+      html += '<div class="sr-aotp-col" style="border:1px solid var(--line,#ddd);border-radius:8px;padding:10px">';
+      html += '<div class="sr-pair-h">' + esc(morLabel(morDate)) + "</div>";
       html += '<div class="lbl">' + (linked.length ? "Linked morning report" : "No morning report linked yet") + "</div>";
       suggested.forEach(function (rep) {
         html += '<div class="row"><span class="lbl">Matching morning report ' + esc(rep.id) + "</span>"
           + '<button class="btn sm" type="button" data-otf-link="' + esc(rep.id) + '" data-otf-plan="' + esc(pair.planId) + '">Link</button></div>';
       });
-      html += '<div class="tw"><table><thead><tr><th>Name</th><th class="num">Plan hours</th><th class="num">Morning hours</th></tr></thead><tbody>';
-      if (!(pair.people || []).length) html += '<tr><td colspan="3"><span class="lbl">No hours on this plan.</span></td></tr>';
+      html += '<div class="tw"><table><thead><tr><th>Name</th><th class="num">Morning hours</th></tr></thead><tbody>';
+      if (!(pair.people || []).length) html += '<tr><td colspan="2"><span class="lbl">No morning hours yet.</span></td></tr>';
       (pair.people || []).forEach(function (p) {
-        html += "<tr><td>" + esc(p.name) + "</td><td class=\"num\">" + esc(String(p.planHours)) + "</td><td class=\"num\">" + esc(String(p.reportHours)) + "</td></tr>";
+        html += "<tr><td>" + esc(p.name) + "</td><td class=\"num\">" + esc(String(p.reportHours)) + "</td></tr>";
       });
-      html += "</tbody></table></div>";
+      html += "</tbody></table></div></div></div>";
     });
     html += "</div></div>";
     return html;
@@ -1508,6 +1610,12 @@
     pageHtml: pageHtml,
     paint: paint,
     planActual: planActual,
+    aotpLabel: aotpLabel,
+    morLabel: morLabel,
+    dotDate: dotDate,
+    isSundayIso: isSundayIso,
+    sundayOtAdjust: sundayOtAdjust,
+    sundayNote: function () { return SUNDAY_NOTE; },
     reportsForPlan: reportsForPlan,
     signBlock: signBlock,
     summary: summary,

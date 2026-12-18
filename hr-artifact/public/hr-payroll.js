@@ -545,10 +545,22 @@
   }
 
   /* A typed day credit on the manpower row wins. Status is the fallback. */
+  function isSundayIso(date) {
+    var d = String(date || "").slice(0, 10);
+    var t = Date.parse(d + "T00:00:00Z");
+    return /^\d{4}-\d{2}-\d{2}$/.test(d) && isFinite(t) && new Date(t).getUTCDay() === 0;
+  }
+
   function payDayCredit(row, empId, date, ctx) {
     if (row && row.day != null && String(row.day).trim() !== "") {
       var n = Number(row.day);
       if (!isNaN(n)) return n;
+    }
+    /* A blank Sunday is not paid. Present on that Sunday is one regular day.
+       The premium stays whatever HR stored on the row. */
+    if (isSundayIso(date)) {
+      var raw = String((row && (row.s || row.status)) || "").trim();
+      if (!raw) return 0;
     }
     return dayCredit(row && (row.s || row.status), row, empId, date, ctx);
   }
@@ -1781,6 +1793,7 @@
     ensureHolidayCalendar: ensureHolidayCalendar,
     dayCredit: dayCredit,
     payDayCredit: payDayCredit,
+    isSundayIso: isSundayIso,
     holEligible: holEligible,
     holidayGranted: holidayGranted,
     holidayPremiumCode: holidayPremiumCode,
