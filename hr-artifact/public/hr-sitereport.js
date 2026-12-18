@@ -24,10 +24,11 @@
  * What Accept writes:
  *   - Afternoon: attendance on Daily Manpower, as before. Ticked here:
  *     "Has not yet arrived" (or nothing) becomes Present, and an Absent this
- *     portal wrote earlier is undone. Not ticked: Present or "Has not yet
- *     arrived" becomes Absent. Anything HR set more precisely (late,
- *     undertime, half day, leave, holiday) is kept; where the report
- *     disagrees HR sees both and picks. A person the report puts on another
+ *     portal wrote earlier is undone. Not ticked: a blank or "Has not yet
+ *     arrived" becomes Absent. Someone already Present is not flipped to
+ *     Absent — HR sees both, and Present stays unless they pick the report.
+ *     Anything HR set more precisely (late, undertime, half day, leave,
+ *     holiday) is kept the same way. A person the report puts on another
  *     site is shown the same way. Accept writes through dailySave, so it
  *     lands in the day's edit log, and refuses a day Daily Manpower has not
  *     started.
@@ -246,7 +247,12 @@
         if (!at) set.site = g.site;
         else if (!samePlace(at, g.site, pin)) push("site", at, g.site);
       } else {
-        if (PENDING.test(have) || /^present$/i.test(have)) set.s = "Absent";
+        /* 2026-12-18a: already Present (HR, a QR punch, or another filer's
+           crew at this site) is not flipped to Absent because this report
+           left them unticked. Blank / "Has not yet arrived" still becomes
+           Absent. Present is a conflict and stays Present unless HR picks
+           the report. */
+        if (PENDING.test(have)) set.s = "Absent";
         else if (!AWAY_OK.test(have)) push("s", have, "Absent");
       }
       if (Object.keys(set).length) {
@@ -453,7 +459,9 @@
     return ids;
   }
   /* The Morning OT Report rows for these people, merged onto the report HR
-     already accepted. A person already on it is not added again. */
+     already accepted. acceptMorning loads otr_<morning id> from the shared
+     store first, so this merge uses the current rows. A person already on
+     it is not added again. */
   function morningOtFor(host, S, g, empIds, now) {
     var block = morningBlock(g);
     if (block) return { error: (g && g.site ? g.site + ": " : "") + block };
@@ -1030,29 +1038,37 @@
       + '<button class="btn sm" data-sr-ot-save="' + esc(am.id) + '" data-sr-emp="' + esc(p.empId) + '">Save time</button>'
       + "</div>";
   }
+  function morningIsBusy(S, am) {
+    var id = am && am.id;
+    var busy = S && S.ui && S.ui.sr && S.ui.sr.morningBusy;
+    return !!(id && busy && busy[id]);
+  }
   /* Morning: present count stays in the report cell. Accept rows are only people who did OT. */
   function morningSideHtml(S, g) {
     if (!g || !g.am) return '<div class="lbl">Morning report not filed yet</div>';
     var am = g.am;
     var block = am.status === "New" ? morningBlock(g) : "";
+    var busy = morningIsBusy(S, am);
+    var hold = !!(block || busy);
     var handled = morningHandled(S, am);
     var people = otReporters(am);
     var h = "";
     if (block) h += '<div class="pill warn" style="white-space:normal;display:inline-block;margin:4px 0">' + esc(block) + "</div>";
+    if (busy) h += '<div class="lbl">Saving this morning report…</div>';
     if (am.ot && am.ot.description && people.length) h += '<div class="lbl" style="margin-top:6px">Done: ' + esc(am.ot.description) + "</div>";
     if (!people.length) {
       h += '<div style="margin-top:8px">No overtime last night</div>';
-      if (am.status === "New") h += '<div style="margin-top:6px"><button class="btn sm pri" data-sr-ot-all="' + esc(g.key) + '"' + (block ? " disabled" : "") + ">Mark morning done</button></div>";
+      if (am.status === "New") h += '<div style="margin-top:6px"><button class="btn sm pri" data-sr-ot-all="' + esc(g.key) + '"' + (hold ? " disabled" : "") + ">Mark morning done</button></div>";
       return h;
     }
     var open = people.filter(function (p) { return !handled[p.empId]; });
     if (am.status === "New" && open.length) {
-      h += '<div style="margin:6px 0"><button class="btn sm pri" data-sr-ot-all="' + esc(g.key) + '"' + (block ? " disabled" : "") + ">Accept all overtime</button></div>";
+      h += '<div style="margin:6px 0"><button class="btn sm pri" data-sr-ot-all="' + esc(g.key) + '"' + (hold ? " disabled" : "") + ">Accept all overtime</button></div>";
     }
     h += people.map(function (p) {
       var done = !!handled[p.empId];
       var btn = "";
-      if (am.status === "New" && !done) btn = ' <button class="btn sm pri" data-sr-ot="' + esc(g.key) + '" data-sr-emp="' + esc(p.empId) + '"' + (block ? " disabled" : "") + ">Accept</button>";
+      if (am.status === "New" && !done) btn = ' <button class="btn sm pri" data-sr-ot="' + esc(g.key) + '" data-sr-emp="' + esc(p.empId) + '"' + (hold ? " disabled" : "") + ">Accept</button>";
       else if (done) btn = ' <span class="pill ok">Accepted</span>';
       var plan = p.notOnPlan ? ' <span class="pill warn">not on the plan' + (p.notInPlanReason ? ": " + esc(p.notInPlanReason) : "") + "</span>" : "";
       var editor = am.status === "New" && !done ? timeEditor(am, p) : "";
@@ -1139,7 +1155,7 @@
       + "<li><b>Check the yellow lines.</b> The afternoon lists who is ticked present and what Accept would change. The morning lists last night's overtime. Names wrong? Press <b>Edit afternoon</b> or <b>Edit morning</b>.</li>"
       + "<li><b>Press Accept afternoon (fills Daily Manpower)</b> on the left. On the morning, press Accept beside someone who did overtime, or <b>Accept all overtime</b>. If nobody did, press <b>Mark morning done</b>.</li></ol>"
       + '<details><summary style="cursor:pointer">More: overtime, late reports, payroll</summary><div style="margin-top:6px">'
-      + "The afternoon Accept marks the people not ticked Absent and the ones ticked Present where the day still has the default. Anything you set yourself (late, undertime, half day, leave) is kept. The morning Accept does not change Present or Absent. "
+      + "The afternoon Accept marks someone not ticked Absent only when Daily Manpower is still blank or \"Has not yet arrived\". Someone already Present stays Present unless you pick the report's Absent. Someone ticked becomes Present where the day still has the default. Anything you set yourself (late, undertime, half day, leave) is kept. The morning Accept does not change Present or Absent. "
       + "<b>Overtime:</b> the afternoon report ticks who will work overtime tonight; its Accept makes the Afternoon OT Plan. The next morning lists who reported overtime. Accept on a person adds those hours (Accept all overtime does each of them), and the OT sync puts the hours on Daily Manpower. You can change a person's start or until time before Accept; a reason is required, and the hours are recalculated. Accepting a person again does not add the hours twice. "
       + "<b>Matching:</b> each morning sits beside the afternoon report it follows — the same filer's, or the only afternoon for that site when there is just one (Monday beside Saturday's). Names that differ are flagged in yellow. A morning with no afternoon report from the day before cannot be accepted until that afternoon is filed. "
       + "<b>Late:</b> a report sent for an earlier day (up to 2 days) is marked <i>filed late</i>, with the reason and who filed it. If its overtime date is already in a submitted or approved payroll, Accept will not change that payroll. "
@@ -1447,10 +1463,36 @@
       return false;
     });
   }
+  /* The shared Morning OT Report, so a second Accept merges onto the rows
+     the server has now rather than a copy this screen loaded earlier. */
+  function refreshMorningOt(host, S, am) {
+    var id = "otr_" + (am && am.id);
+    if (!am || !am.id) return Promise.resolve(null);
+    var db = (S && S.db) || (host && host.db) || null;
+    if (!db || typeof db.doc !== "function") return Promise.resolve(null);
+    return Promise.resolve().then(function () { return db.doc("otreps/" + id).get(); }).then(function (snap) {
+      if (!snap || snap.exists === false) return null;
+      var data = typeof snap.data === "function" ? snap.data() : snap.data;
+      if (!data || typeof data !== "object") return null;
+      var doc = JSON.parse(JSON.stringify(data));
+      if (!doc.id) doc.id = id;
+      S.otreps = S.otreps || {};
+      S.otreps[id] = doc;
+      return doc;
+    });
+  }
+  function releaseMorning(host, sr, busyId, value) {
+    if (sr && sr.morningBusy) delete sr.morningBusy[busyId];
+    rerender(host);
+    return value;
+  }
   function acceptMorning(host, key, empId) {
     var f = findGroup(host, key);
     if (!f.g || !f.g.am) return Promise.resolve(false);
     var g = f.g;
+    var busyId = str(g.am.id || g.key);
+    f.sr.morningBusy = f.sr.morningBusy || {};
+    if (f.sr.morningBusy[busyId]) return Promise.resolve(false);
     if (g.am.status !== "New") {
       toast(host, g.site + ": this morning report is already accepted.", "ok");
       return Promise.resolve(false);
@@ -1458,45 +1500,56 @@
     var block = morningBlock(g);
     if (block) { toast(host, g.site + ": " + block, "err"); return Promise.resolve(false); }
     var reporters = otReporters(g.am);
-    if (!empId && !reporters.length) return closeMorning(host, f, g, "No overtime last night.");
-    var work = morningOtFor(host, f.S, g, empId ? [empId] : null, new Date());
-    if (work.error) { toast(host, work.error, "err"); return Promise.resolve(false); }
-    if (!work.addedEmpIds.length) {
-      toast(host, g.site + ": already accepted.", "ok");
-      rerender(host);
-      return Promise.resolve(true);
-    }
-    var chain = work.writeDoc && work.doc
-      ? saveOt(host, f.S, { plans: [], reports: [work.doc], syncDates: work.syncDates || [], notes: [] })
-      : Promise.resolve({ notes: [], applied: null });
-    return chain.then(function (done) {
-      var handled = work.handled || [];
-      g.am.applied = Object.assign({}, g.am.applied || {}, { handled: handled.slice(), set: {} });
-      if (work.doc) {
-        f.S.otreps = f.S.otreps || {};
-        f.S.otreps[work.doc.id] = work.doc;
-      }
-      var doneMap = {};
-      handled.forEach(function (id) { doneMap[id] = true; });
-      var reportersNow = otReporters(g.am);
-      var all = !reportersNow.length || reportersNow.every(function (p) { return doneMap[p.empId]; });
-      var applied = { date: g.date, site: g.site, set: {}, handled: handled.slice(), morning: true, todo: [], notOnDay: 0, notOnDayNames: [], wroteDaily: false, ot: (done && done.applied) || null };
-      var call = all
-        ? api({ action: "decide", ids: waitingPartIds(g, "am"), status: "Accepted", applied: applied })
-        : api({ action: "handled", id: g.am.id, empIds: handled });
-      return call.then(function (j) {
-        if (j && j.rows) mergeRows(f.sr, j.rows);
-        else if (j && j.row) mergeRows(f.sr, [j.row]);
-        if (f.sr.loadedFor !== "waiting") refreshCount(host);
-        var who = work.addedEmpIds.length === 1 ? (morningDuty(g.am).filter(function (p) { return p.empId === work.addedEmpIds[0]; })[0] || {}).name : "";
-        toast(host, g.site + ": " + (who ? who + " — overtime accepted" : "morning overtime accepted") + (all ? ". Morning report accepted." : ".") + ((done && done.notes && done.notes.length) ? " " + done.notes.join(". ") : ""), "ok");
-        rerender(host);
-        return true;
+    f.sr.morningBusy[busyId] = true;
+    rerender(host);
+    var released = false;
+    var finish = function (value) {
+      if (released) return value;
+      released = true;
+      return releaseMorning(host, f.sr, busyId, value);
+    };
+    var fail = function (err) {
+      toast(host, (err && err.message) || "The morning report did not save.", "err");
+      return finish(false);
+    };
+    var run = (!empId && !reporters.length)
+      ? closeMorning(host, f, g, "No overtime last night.")
+      : refreshMorningOt(host, f.S, g.am).then(function () {
+        var work = morningOtFor(host, f.S, g, empId ? [empId] : null, new Date());
+        if (work.error) { toast(host, work.error, "err"); return false; }
+        if (!work.addedEmpIds.length) {
+          toast(host, g.site + ": already accepted.", "ok");
+          return true;
+        }
+        var chain = work.writeDoc && work.doc
+          ? saveOt(host, f.S, { plans: [], reports: [work.doc], syncDates: work.syncDates || [], notes: [] })
+          : Promise.resolve({ notes: [], applied: null });
+        return chain.then(function (done) {
+          var handled = work.handled || [];
+          g.am.applied = Object.assign({}, g.am.applied || {}, { handled: handled.slice(), set: {} });
+          if (work.doc) {
+            f.S.otreps = f.S.otreps || {};
+            f.S.otreps[work.doc.id] = work.doc;
+          }
+          var doneMap = {};
+          handled.forEach(function (id) { doneMap[id] = true; });
+          var reportersNow = otReporters(g.am);
+          var all = !reportersNow.length || reportersNow.every(function (p) { return doneMap[p.empId]; });
+          var applied = { date: g.date, site: g.site, set: {}, handled: handled.slice(), morning: true, todo: [], notOnDay: 0, notOnDayNames: [], wroteDaily: false, ot: (done && done.applied) || null };
+          var call = all
+            ? api({ action: "decide", ids: waitingPartIds(g, "am"), status: "Accepted", applied: applied })
+            : api({ action: "handled", id: g.am.id, empIds: handled });
+          return call.then(function (j) {
+            if (j && j.rows) mergeRows(f.sr, j.rows);
+            else if (j && j.row) mergeRows(f.sr, [j.row]);
+            if (f.sr.loadedFor !== "waiting") refreshCount(host);
+            var who = work.addedEmpIds.length === 1 ? (morningDuty(g.am).filter(function (p) { return p.empId === work.addedEmpIds[0]; })[0] || {}).name : "";
+            toast(host, g.site + ": " + (who ? who + " — overtime accepted" : "morning overtime accepted") + (all ? ". Morning report accepted." : ".") + ((done && done.notes && done.notes.length) ? " " + done.notes.join(". ") : ""), "ok");
+            return true;
+          });
+        });
       });
-    }).catch(function (err) {
-      toast(host, err.message, "err");
-      return false;
-    });
+    return Promise.resolve(run).then(finish, fail);
   }
 
   /* ---- 08p: overtime on Accept ----
@@ -1779,6 +1832,16 @@
     btn.innerHTML = '<svg><use href="#i-doc"/></svg><span>Site Reports</span>' + (n ? '<span class="cnt">' + n + "</span>" : "");
   }
 
+  /* Every Accept on this morning report, so a second click cannot start
+     another save while the first one is still writing. */
+  function lockMorningButtons(doc, key) {
+    if (!doc || typeof doc.querySelectorAll !== "function" || !key) return;
+    var mates = doc.querySelectorAll("[data-sr-ot], [data-sr-ot-all]");
+    for (var i = 0; i < mates.length; i++) {
+      var mate = mates[i];
+      if ((mate.getAttribute("data-sr-ot") || mate.getAttribute("data-sr-ot-all")) === key) mate.disabled = true;
+    }
+  }
   function bindClicks(host) {
     if (host.__hrSiteReportClicks) return;
     host.__hrSiteReportClicks = true;
@@ -1814,8 +1877,13 @@
       var done = function () { t.disabled = false; };
       if (t.hasAttribute("data-sr-accept")) accept(host, t.getAttribute("data-sr-accept")).then(done, done);
       else if (t.hasAttribute("data-sr-ot-save")) saveOtTime(host, t).then(done, done);
-      else if (t.hasAttribute("data-sr-ot")) acceptMorning(host, t.getAttribute("data-sr-ot"), t.getAttribute("data-sr-emp")).then(done, done);
-      else if (t.hasAttribute("data-sr-ot-all")) acceptMorning(host, t.getAttribute("data-sr-ot-all")).then(done, done);
+      else if (t.hasAttribute("data-sr-ot")) {
+        lockMorningButtons(doc, t.getAttribute("data-sr-ot"));
+        acceptMorning(host, t.getAttribute("data-sr-ot"), t.getAttribute("data-sr-emp")).then(done, done);
+      } else if (t.hasAttribute("data-sr-ot-all")) {
+        lockMorningButtons(doc, t.getAttribute("data-sr-ot-all"));
+        acceptMorning(host, t.getAttribute("data-sr-ot-all")).then(done, done);
+      }
       else if (t.hasAttribute("data-sr-reject")) decideOnly(host, t.getAttribute("data-sr-reject"), "Rejected").then(done, done);
       else if (t.hasAttribute("data-sr-reopen")) decideOnly(host, t.getAttribute("data-sr-reopen"), "New").then(done, done);
       else if (t.hasAttribute("data-sr-ed-save")) saveEdit(host).then(done, done);
@@ -1923,6 +1991,7 @@
     morningDuty: morningDuty,
     morningLine: morningLine,
     morningOtFor: morningOtFor,
+    acceptMorning: acceptMorning,
     pairReports: pairReports,
     presentOf: presentOf,
     prevPmFor: prevPmFor,

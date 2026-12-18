@@ -1203,6 +1203,36 @@
     ui.detailKind = coll === "otplans" ? "plan" : "report";
     if (typeof toast === "function") toast(coll === "otplans" ? "Afternoon OT plan saved." : "Morning OT report saved.", "ok");
     redraw();
+    /* The doc is already stored. A signed Morning OT Report syncs that date
+       now; a failure only toasts. The nightly sync is the backup. */
+    if (coll === "otreps") {
+      try { await queueSignedOtSync(saved); }
+      catch (err) { /* queueSignedOtSync already keeps the saved doc */ }
+    }
+  }
+
+  function queueSignedOtSync(saved) {
+    if (!saved || !signaturesOn(saved)) return Promise.resolve(null);
+    var date = dayOf(saved.otDate);
+    if (!isoOk(date)) return Promise.resolve(null);
+    var f = (root && typeof root.fetch === "function") ? root.fetch : (typeof fetch === "function" ? fetch : null);
+    if (!f) return Promise.resolve(null);
+    return Promise.resolve().then(function () {
+      return f.call(root, "/.netlify/functions/ot-sync", {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ op: "sync", from: date, to: date }),
+      });
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (j) {
+        if (!res.ok) throw new Error((j && j.error) || ("The OT sync did not answer (" + res.status + ")."));
+        return j;
+      });
+    }).catch(function (err) {
+      if (typeof toast === "function") toast("The OT sync did not run now (" + ((err && err.message) || "it did not answer") + "); the nightly sync puts the hours on Daily Manpower.", "err");
+      return null;
+    });
   }
 
   async function linkPair(reportId, planId) {
@@ -1482,6 +1512,7 @@
     signBlock: signBlock,
     summary: summary,
     summaryCsv: summaryCsv,
+    saveDraft: saveDraft,
     validate: validate
   };
 
