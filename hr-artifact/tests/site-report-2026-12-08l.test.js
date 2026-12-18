@@ -289,7 +289,7 @@ describe("2026-12-08l HR collates", () => {
     assert.deepEqual([p.e1256.am, p.e1256.pm, p.e1256.here], [true, null, true]);
   });
 
-  it("Accept: the default Present becomes Absent, a pending one Present; what HR set is kept unless HR picks the report", () => {
+  it("Accept: a ticked pending person becomes Present; an already Present person who is not ticked is not flipped to Absent", () => {
     const g = sr.groupReports([Object.assign({}, am, { part: "pm" })])[0];
     const dm = {
       e1253: { onDay: true, s: "Has not yet arrived", site: "Tawason Yard 2" },
@@ -298,8 +298,15 @@ describe("2026-12-08l HR collates", () => {
       e1256: { onDay: true, s: "Leave", site: "" },
     };
     const plan = sr.planAccept(g, (id) => dm[id]);
-    assert.deepEqual(plan.set, { e1253: { s: "Present" }, e1255: { s: "Absent" }, e1256: { site: "Tawason Yard 2" } });
-    assert.deepEqual(plan.conflicts.map((c) => [c.empId, c.f, c.have, c.report]), [["e1256", "s", "Leave", "Present"], ["e1254", "site", "CORCONDEV Office", "Tawason Yard 2"]]);
+    assert.deepEqual(plan.set, { e1253: { s: "Present" }, e1256: { site: "Tawason Yard 2" } });
+    assert.equal(plan.set.e1255, undefined, "already Present and unticked stays Present");
+    assert.deepEqual(plan.conflicts.map((c) => [c.empId, c.f, c.have, c.report]), [
+      ["e1256", "s", "Leave", "Present"],
+      ["e1254", "site", "CORCONDEV Office", "Tawason Yard 2"],
+      ["e1255", "s", "Present", "Absent"],
+    ]);
+    const pickedAbsent = sr.planAccept(g, (id) => dm[id], { "e1255:s": "report" });
+    assert.deepEqual(pickedAbsent.set.e1255, { s: "Absent" }, "HR can still choose the report's Absent");
     const picked = sr.planAccept(g, (id) => dm[id], { "e1256:s": "report", "e1254:site": "report" });
     assert.deepEqual(picked.set.e1256, { s: "Present", site: "Tawason Yard 2" });
     assert.deepEqual(picked.set.e1254, { site: "Tawason Yard 2" });
@@ -529,6 +536,6 @@ describe("2026-12-08l wiring", () => {
   });
 
   it("is build 2026-12-09h", () => {
-    assert.match(html, /const BUILD = "2026-12-17a"/);
+    assert.match(html, /const BUILD = "2026-12-18a"/);
   });
 });

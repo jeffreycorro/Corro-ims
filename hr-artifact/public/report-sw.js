@@ -6,7 +6,9 @@
  * here: the page keeps them on the phone and sends them when the signal is
  * back, and the site and name lists are kept by the page itself.
  */
-var CACHE = "ccd-report-v1";
+/* Bump with the HR build so a pinned phone drops the previous /report page
+   (activate deletes every other ccd-report- cache). */
+var CACHE = "ccd-report-2026-12-18a";
 var PAGE = "/report";
 var ASSETS = ["/report.webmanifest", "/favicon.svg", "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png"];
 

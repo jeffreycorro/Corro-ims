@@ -100,7 +100,7 @@ function groupsOf(rows) {
 
 describe("2026-12-15a morning follows the previous afternoon", () => {
   it("is build 2026-12-15a", () => {
-    assert.match(html, /const BUILD = "2026-12-17a"/);
+    assert.match(html, /const BUILD = "2026-12-18a"/);
   });
 
   it("pairs Monday's morning with Saturday's afternoon, oldest afternoon first", () => {
@@ -163,7 +163,10 @@ describe("2026-12-15a morning follows the previous afternoon", () => {
 
     const pm = sr.groupReports([saturday])[0];
     const afternoon = sr.planAccept(pm, (id) => dm[id]);
-    assert.deepEqual(afternoon.set.e9, { s: "Absent" }, "unticked on the afternoon still becomes Absent");
+    assert.equal(afternoon.set.e9, undefined, "already Present and unticked: not flipped to Absent");
+    assert.deepEqual(afternoon.conflicts.filter((c) => c.empId === "e9").map((c) => [c.have, c.report]), [["Present", "Absent"]]);
+    const chosen = sr.planAccept(pm, (id) => dm[id], { "e9:s": "report" });
+    assert.deepEqual(chosen.set.e9, { s: "Absent" }, "HR can still pick the report's Absent");
     assert.equal(afternoon.set.e1, undefined, "ticked and already Present: no rewrite");
     const ours = sr.groupReports([Object.assign({}, saturday, { people: [P("e9", "Absent, Guy", true)] })])[0];
     ours.reports = [{ status: "Accepted", applied: { set: { e9: { s: "Absent" } } } }];
