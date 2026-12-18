@@ -100,7 +100,7 @@ function groupsOf(rows) {
 
 describe("2026-12-15a morning follows the previous afternoon", () => {
   it("is build 2026-12-15a", () => {
-    assert.match(html, /const BUILD = "2026-12-18a"/);
+    assert.match(html, /const BUILD = "2026-12-18b"/);
   });
 
   it("pairs Monday's morning with Saturday's afternoon, oldest afternoon first", () => {
