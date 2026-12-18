@@ -325,7 +325,7 @@ describe("2026-12-15h wiring", () => {
   it("the matching screen loads after the filing page and shows as a tab", () => {
     assert.ok(html.indexOf('src="/hr-ot-match.js"') > html.indexOf('src="/hr-ot-filing.js"'));
     assert.match(fs.readFileSync(path.join(ROOT, "public/hr-ot-filing.js"), "utf8"), /data-otf-tab="match">Match with phone</);
-    assert.match(html, /const BUILD = "2026-12-18a"/);
+    assert.match(html, /const BUILD = "2026-12-18b"/);
   });
   it("the matching screen itself writes nothing to Daily Manpower, payroll or the report store", () => {
     const src = fs.readFileSync(path.join(ROOT, "public/hr-ot-match.js"), "utf8");

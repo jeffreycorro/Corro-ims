@@ -346,7 +346,30 @@ function rfdMigrationHint() {
   return "Apply hr-artifact/supabase/migrations/20261129000001_hr_rfds.sql in the Supabase SQL editor so a request for disbursement can be saved. This deploy does not apply that migration.";
 }
 
-async function fileDisbursement(store, deps, run, lines, now) {
+/* Each person's project split (2026-12-18, Jeffrey: "it's always a standing rule that all payroll will be split per project
+   assigned"). hr-disburse.js looks for payPersonSplit as a global, which exists in the browser but not in this Node copy of the
+   module, so every RFD filed on approval here went out with no projects (RFD2026-001 … 007). The split now comes from the
+   payroll engine, the same rule as the "Summary by project" card. */
+function personSplit(engine, store, lines) {
+  if (!engine || typeof engine.payPersonSplit !== "function") return null;
+  if (store && engine.S !== store) engine.S = Object.assign(engine.S || {}, { projects: store.projects || {}, settings: store.settings || {} });
+  return engine.payPersonSplit(lines || [], store || {}) || null;
+}
+
+/* Who is paid but not charged to a project, or whose parts do not add up to their pay. */
+function splitProblems(rfd) {
+  const out = [];
+  ((rfd && rfd.payees) || []).forEach(function (p) {
+    const net = Math.round((Number(p.net) || 0) * 100);
+    if (!net) return;
+    const parts = Math.round(((p.projects || []).reduce(function (n, x) { return n + (Number(x.net) || 0); }, 0)) * 100);
+    if (!(p.projects || []).length) out.push((p.name || p.empNo || "?") + " has no project");
+    else if (Math.abs(parts - net) > 5) out.push((p.name || p.empNo || "?") + "'s projects add up to " + (parts / 100).toFixed(2) + ", not " + (net / 100).toFixed(2));
+  });
+  return out;
+}
+
+async function fileDisbursement(store, deps, run, lines, now, engine) {
   const hrDisburse = require("../../public/hr-disburse");
   store.rfds = store.rfds || null;
   if (!store.rfds) {
@@ -367,8 +390,13 @@ async function fileDisbursement(store, deps, run, lines, now) {
       store.series.RFD = {};
     }
   }
-  const plan = hrDisburse.sync(store, run, lines, { mode: "finalize", now: now });
+  const plan = hrDisburse.sync(store, run, lines, { mode: "finalize", now: now, split: personSplit(engine, store, lines) });
   if (!plan.ok) throw fail(409, plan.error || "The request for disbursement was not filed.", "not_approved");
+  const missing = plan.frozen ? [] : splitProblems(plan.rfd);
+  if (missing.length) {
+    throw fail(409, "Every payroll is charged to the projects each person worked on. Not approved: " + missing.slice(0, 8).join("; ") +
+      (missing.length > 8 ? "; and " + (missing.length - 8) + " more" : "") + ". Check their sites in Daily Manpower.", "no_project_split");
+  }
   if (plan.rfd) store.rfds[plan.rfd.id] = plan.rfd;
   if (plan.series) store.series.RFD = plan.series;
   return plan;
@@ -657,7 +685,7 @@ async function approvePayrun(body, deps, dryRun) {
       other: sums.other,
     }, exceptionInfo));
   }
-  rfdPlan = await fileDisbursement(store, deps, next, lines, now);
+  rfdPlan = await fileDisbursement(store, deps, next, lines, now, engine);
   if (deps.clock) deps.clock.mark("rfd");
   if (rfdPlan && rfdPlan.rfd) {
     next.rfdId = rfdPlan.rfd.id;
@@ -1932,4 +1960,6 @@ module.exports = {
   perform: perform,
   sha256: sha256,
   safeSegment: safeSegment,
+  personSplit: personSplit,
+  splitProblems: splitProblems,
 };

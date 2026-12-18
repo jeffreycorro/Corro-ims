@@ -31,7 +31,7 @@ function person(empId, name, present) {
 
 describe("2026-12-18a payroll audit fixes", () => {
   it("is build 2026-12-18a", () => {
-    assert.match(html, /const BUILD = "2026-12-18a"/);
+    assert.match(html, /const BUILD = "2026-12-18b"/);
   });
 
   it("does not auto-flip an already Present worker to Absent, and still marks a blank or not-yet-arrived worker Absent", () => {

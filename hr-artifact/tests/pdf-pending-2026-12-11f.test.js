@@ -216,6 +216,7 @@ describe("background PDF render", function () {
         payCloneRun: function (run) { return Object.assign({}, run); },
         payPeriod: function () { return { from: "2026-12-03", to: "2026-12-09" }; },
         payProjectSummary: function () { return []; },
+        payPersonSplit: function () { return { e1: [{ site: "Tawason", days: 1, net: 500 }] }; },
         payAliasConfirmedMap: function () { return {}; },
         hrPaySheet: { openExceptions: function () { return []; } },
       },
