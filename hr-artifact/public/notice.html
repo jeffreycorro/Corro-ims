@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#1f2a3c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Notice — CORCONDEV HR</title>
+<link rel="icon" href="/favicon.svg">
+<style>
+  :root{
+    --ink:#1d2430; --muted:#5c6675; --line:#d5dbe3; --ground:#eef1f5;
+    --paper:#fff; --brand:#1f2a3c; --ok:#1d6b3a; --err:#9c3131; --pen:#13245f;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--ground);color:var(--ink);
+    font:17px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-text-size-adjust:100%}
+  header.bar{background:var(--brand);color:#f4f1ea;
+    padding:calc(12px + env(safe-area-inset-top,0px)) 18px 12px;font-weight:700;letter-spacing:.02em}
+  header.bar small{display:block;font-weight:500;opacity:.8;font-size:13px;letter-spacing:0}
+  main{max-width:920px;margin:0 auto;padding:16px 14px calc(32px + env(safe-area-inset-bottom,0px))}
+  .paper{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:22px 18px 18px;
+    box-shadow:0 1px 2px rgba(20,28,40,.04)}
+  .co-name{font-size:13px;font-weight:750;letter-spacing:.04em;text-align:center;line-height:1.35}
+  .co-sub{text-align:center;color:var(--muted);font-size:13px;margin:2px 0 12px}
+  h1{font-size:26px;line-height:1.2;margin:8px 0 12px;text-align:center}
+  h2{font-size:18px;margin:0 0 8px}
+  h3{font-size:17px;margin:0 0 8px}
+  .meta{margin:8px 0 14px}
+  .meta-row{display:grid;grid-template-columns:7.2rem 1fr;gap:8px;padding:4px 0;font-size:16px}
+  .meta-row span{color:var(--muted);font-weight:650}
+  .prose{margin:0 0 12px}
+  .bullets{margin:0 0 12px;padding-left:1.2rem}
+  .bullets li{margin:4px 0}
+  .table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 0 14px}
+  .table-title{font-weight:700;margin-bottom:6px}
+  table.data{border-collapse:collapse;width:100%;min-width:280px;font-size:15px}
+  table.data th,table.data td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+  table.data th{background:#f4f6f8;font-weight:700}
+  table.data tfoot td{font-weight:700;background:#f8fafc}
+  .card{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}
+  label.field{display:block;font-weight:700;margin:12px 0 6px}
+  .req{color:var(--err);font-size:13px;font-weight:650}
+  .help,.count,.save-state{color:var(--muted);font-size:14px;font-weight:500}
+  .help{display:block;margin-top:2px}
+  textarea{width:100%;font:inherit;font-size:17px;line-height:1.45;padding:12px;border:1px solid #b7c0cc;
+    border-radius:10px;min-height:140px;resize:vertical;background:#fff}
+  .pad{position:relative;border:2px dashed #9aa6b6;border-radius:12px;background:#fbfcfe;
+    touch-action:none;height:220px}
+  .pad canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+  .pad .base{position:absolute;left:16px;right:16px;bottom:42px;border-bottom:1.5px solid #c5ccd6;pointer-events:none}
+  .pad .x{position:absolute;left:16px;bottom:46px;color:#9aa6b6;font-size:22px;pointer-events:none}
+  .pad-grid{display:flex;flex-direction:column;gap:14px}
+  .pad-card h3 .role{font-weight:550;color:var(--muted)}
+  .done-sig{display:block;max-width:100%;max-height:120px;margin:8px 0;background:#fff}
+  .when{margin:4px 0}
+  .issuer-name{font-size:18px;font-weight:750}
+  .issuer-title{color:var(--muted)}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}
+  .row.spread{justify-content:space-between}
+  button,.btn{font:inherit;font-weight:680;border-radius:12px;padding:12px 16px;min-height:48px;
+    cursor:pointer;border:1px solid #b7c0cc;background:#fff;color:var(--ink)}
+  button.pri{background:var(--brand);border-color:var(--brand);color:#fff}
+  button.block{width:100%;margin-top:12px}
+  button:disabled{opacity:.55;cursor:default}
+  .msg{padding:12px 14px;border-radius:12px;margin:0 0 12px;background:#fff;border:1px solid var(--line)}
+  .msg.err{background:#fbecec;color:var(--err);border-color:#efc7c7}
+  .msg.ok{background:#e8f6ee;color:var(--ok);border-color:#bfe0cb}
+  .muted{color:var(--muted)}
+  @media (orientation:landscape){
+    main{max-width:1100px}
+    h1{font-size:28px}
+    .pad-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+    .paper{padding:28px 32px}
+  }
+  @media (orientation:portrait){
+    .meta-row{grid-template-columns:6.2rem 1fr}
+  }
+  @media print{
+    header.bar,.no-print,.card button,.msg{display:none!important}
+    body{background:#fff}
+    main{padding:0;max-width:none}
+    .paper,.card{border:0;box-shadow:none}
+  }
+</style>
+</head>
+<body data-page="notice">
+<header class="bar">CORCONDEV HR<small>Notice &amp; written warning</small></header>
+<main id="app"><p class="muted">Opening the notice…</p></main>
+<script src="/pdf-lib.min.js"></script>
+<script src="/hr-notice-pdf.js"></script>
+<script src="/hr-notice-sign.js"></script>
+</body>
+</html>
