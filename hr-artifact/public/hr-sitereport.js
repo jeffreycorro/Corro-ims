@@ -86,6 +86,71 @@
     });
   }
   function siteKey(name) { return str(name).trim().replace(/\s+/g, " ").toLowerCase(); }
+  function digits(v) { return str(v).replace(/[^0-9]/g, ""); }
+  function normPerson(v) { return str(v).toLowerCase().replace(/[.,]/g, "").replace(/\s+/g, " ").trim(); }
+  function rowBlank(row) {
+    if (!row || typeof row !== "object") return true;
+    var st = str(row.s || row.status).trim();
+    if (st && !/^present$/i.test(st)) return false;
+    if (row.ot != null && str(row.ot).trim() !== "") return false;
+    if (str(row.r || row.reason).trim()) return false;
+    if (row.day != null && str(row.day).trim() !== "") return false;
+    var hol = row.hol;
+    if (hol != null && hol !== "" && hol !== 0 && hol !== "0" && hol !== false) return false;
+    return true;
+  }
+  /* Same rule as netlify/lib/site-report.js manpowerKey. The id row wins
+     when it holds real attendance. Otherwise one employee-number or exact
+     name. Two matches are not used. */
+  function manpowerKey(rows, emp, known) {
+    rows = rows && typeof rows === "object" ? rows : {};
+    var id = str(emp && (emp.id || emp.empId));
+    var direct = id && Object.prototype.hasOwnProperty.call(rows, id) ? id : "";
+    var ids = {};
+    if (Array.isArray(known)) known.forEach(function (e) { if (e && e.id) ids[str(e.id)] = true; });
+    else if (known && typeof known === "object") Object.keys(known).forEach(function (k) { if (known[k]) ids[str(k)] = true; });
+    var no = digits(emp && emp.empNo);
+    var name = normPerson(emp && emp.name);
+    var hits = [];
+    Object.keys(rows).forEach(function (k) {
+      if (!k || k === id) return;
+      if (ids[k]) return;
+      var row = rows[k];
+      if (!row || typeof row !== "object") return;
+      var rowNo = digits(row.empNo || row.no);
+      var keyNo = digits(k);
+      var noHit = !!no && ((rowNo && rowNo === no) || (keyNo && keyNo === no));
+      var nameHit = !!name && normPerson(row.name || row.empName) === name;
+      if (noHit || nameHit) hits.push(k);
+    });
+    var uniq = [];
+    hits.forEach(function (k) { if (uniq.indexOf(k) < 0) uniq.push(k); });
+    if (direct && !rowBlank(rows[direct])) return direct;
+    if (uniq.length > 1) return direct || "";
+    if (uniq.length === 1) return uniq[0];
+    return direct || "";
+  }
+  function applyAcceptRows(rec, set, employees) {
+    var wrote = [];
+    if (!rec) return wrote;
+    rec.rows = rec.rows || {};
+    Object.keys(set || {}).forEach(function (id) {
+      var emp = (employees && employees[id]) || { id: id };
+      if (!emp.id) emp.id = id;
+      var key = manpowerKey(rec.rows, emp, employees);
+      if (!key || !rec.rows[key]) return;
+      rec.rows[key] = Object.assign({}, rec.rows[key], set[id]);
+      wrote.push(key);
+    });
+    return wrote;
+  }
+  /* HR, 18 Dec 2026: "AOTP - 12.12.2026" beside "MOR - 12.13.2026". */
+  function dotDate(date) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str(date).slice(0, 10));
+    return m ? m[2] + "." + m[3] + "." + m[1] : str(date);
+  }
+  function aotpLabel(date) { return date ? "AOTP - " + dotDate(date) : "AOTP"; }
+  function morLabel(date) { return date ? "MOR - " + dotDate(date) : "MOR"; }
   function todayManila(now) {
     return new Date((now ? now.getTime() : Date.now()) + MANILA_MS).toISOString().slice(0, 10);
   }
@@ -670,12 +735,13 @@
       of: function (empId) {
         var emp = (S.employees || {})[empId] || null;
         if (!rec || !emp) return { onDay: false, exists: !!rec };
-        var raw = rec.rows ? rec.rows[empId] : null;
+        var key = manpowerKey(rec.rows || {}, emp, S.employees);
+        var raw = key && rec.rows ? rec.rows[key] : null;
         var shown = raw;
-        try { if (typeof host.dailyRow === "function") shown = host.dailyRow(rec, emp); } catch (e) { /* raw row */ }
+        try { if (raw && typeof host.dailyRow === "function") shown = host.dailyRow(rec, emp) || raw; } catch (e) { /* raw row */ }
         var site = raw && raw.site;
-        try { if (!site && typeof host.dailySiteOf === "function") site = host.dailySiteOf(rec, emp); } catch (e) { /* none */ }
-        return { onDay: !!raw, exists: true, s: str(shown && shown.s), site: str(site) };
+        try { if (!site && typeof host.dailySiteOf === "function") site = host.dailySiteOf(rec, emp); } catch (e2) { /* none */ }
+        return { onDay: !!raw, exists: true, s: str(shown && (shown.s || shown.status)), site: str(site), rowKey: key };
       },
     };
   }
@@ -1100,6 +1166,9 @@
     var amG = card.amGroup;
     var pm = card.pmReport;
     var pmDate = pm ? str(pm.work_date || pm.date).slice(0, 10) : "";
+    var amDate = (amG && amG.date) || (pmDate ? addDays(pmDate, 1) : "");
+    var leftHead = '<div class="sr-pair-h">' + esc(aotpLabel(pmDate)) + "</div>";
+    var rightHead = '<div class="sr-pair-h">' + esc(morLabel(amDate)) + "</div>";
     var leftBody = pm
       ? reportCell(pm, sr.photos, "pm", sr.files, "Afternoon · " + shortDate(pmDate))
       : '<div class="lbl">' + (card.noAfternoon ? "No afternoon report from the day before" : "Afternoon report not filed") + "</div>";
@@ -1130,9 +1199,9 @@
     var editingNote = editing ? '<div class="lbl" style="margin-top:10px">Editing who is here…</div>' : "";
     return '<div class="card" style="margin-bottom:14px"><div class="card-h"><h3>' + esc(card.site) + "</h3>" + '<span class="sub">' + esc(shortDate(card.date)) + "</span>"
       + '<span class="pill ' + (waiting ? "warn" : "ok") + '">' + (waiting ? "waiting" : "accepted") + "</span></div><div class=\"card-b\">"
-      + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">'
-      + '<div style="border:1px solid var(--line,#ddd);border-radius:8px;padding:10px">' + sideHelp(HELP_PM) + leftActs + leftBody + "</div>"
-      + '<div style="border:1px solid var(--line,#ddd);border-radius:8px;padding:10px">' + sideHelp(HELP_AM) + rightActs + rightBody + "</div></div>"
+      + '<div class="sr-aotp-mor">'
+      + '<div class="sr-aotp-col" style="border:1px solid var(--line,#ddd);border-radius:8px;padding:10px">' + leftHead + sideHelp(HELP_PM) + leftActs + leftBody + "</div>"
+      + '<div class="sr-aotp-col" style="border:1px solid var(--line,#ddd);border-radius:8px;padding:10px">' + rightHead + sideHelp(HELP_AM) + rightActs + rightBody + "</div></div>"
       + (flags.length ? '<div style="margin-top:8px">' + flags.map(flagHtml).join("") + "</div>" : "")
       + dayNote + todo + editingNote
       + (editing ? '<div class="tbl-wrap" style="margin-top:10px"><table class="tbl"><thead><tr><th>Name</th><th>Morning</th><th>Afternoon</th><th>Daily Manpower now</th><th>On Accept</th></tr></thead><tbody>' + editing.rows + "</tbody></table></div>" + editing.foot : "")
@@ -1243,8 +1312,9 @@
         var pm = g.pmReport;
         var am = g.amGroup && g.amGroup.am;
         var pmDate = pm ? str(pm.work_date || pm.date).slice(0, 10) : "";
-        var left = pm ? printReportBit(pm, "Afternoon · " + shortDate(pmDate)) : "<b>Afternoon</b> <i>" + (g.noAfternoon ? "No afternoon report from the day before" : "not filed") + "</i>";
-        var right = am ? printReportBit(am, (pm ? "Morning after · " : "Morning · ") + shortDate(g.amGroup.date)) : "<b>Morning</b> <i>not filed</i>";
+        var printAmDate = (g.amGroup && g.amGroup.date) || (pmDate ? addDays(pmDate, 1) : "");
+        var left = pm ? printReportBit(pm, aotpLabel(pmDate) + " · Afternoon · " + shortDate(pmDate)) : "<b>" + esc(aotpLabel(pmDate)) + "</b> <i>" + (g.noAfternoon ? "No afternoon report from the day before" : "not filed") + "</i>";
+        var right = am ? printReportBit(am, morLabel(g.amGroup.date) + " · " + (pm ? "Morning after · " : "Morning · ") + shortDate(g.amGroup.date)) : "<b>" + esc(morLabel(printAmDate)) + "</b> <i>not filed</i>";
         var accepted = (pm && pm.status === "Accepted") || (g.amGroup && g.amGroup.status === "Accepted");
         body += printPairBlock(g.site, left, right, pm, am, photos, accepted);
         return;
@@ -1352,13 +1422,7 @@
     if (!base) return Promise.reject(new Error("Daily Manpower for " + g.date + " is not started yet. Open that day on Daily Manpower first, then accept."));
     var rec = typeof host.clone === "function" ? host.clone(base) : JSON.parse(JSON.stringify(base));
     if (typeof host.persistRosterOnDay === "function") host.persistRosterOnDay(rec);
-    var wrote = [];
-    ids.forEach(function (id) {
-      var row = rec.rows && rec.rows[id];
-      if (!row) return;
-      rec.rows[id] = Object.assign({}, row, g.plan.set[id]);
-      wrote.push(id);
-    });
+    var wrote = applyAcceptRows(rec, g.plan.set, (bindStore(host).employees) || {});
     if (!wrote.length) return Promise.resolve(false);
     return Promise.resolve(host.dailySave(rec, "site report — HR accepted " + g.site + " (" + wrote.length + " " + (wrote.length === 1 ? "person" : "people") + ")"))
       .then(function () { return true; });
@@ -1604,7 +1668,7 @@
       department: "",
       deptHead: str(r.filer_name),
       rows: (ot.rows || []).map(function (x) {
-        return { empId: x.empId, empNo: empNoOf(S, x.empId), name: str(x.name), task: str(ot.task), reason: str(ot.reason), description: "", expectedHours: Number(x.hours) || 0, timeFrom: str(ot.start), timeTo: str(x.until), noOt: false, noOtReason: "", noOtNote: "", proof: [] };
+        return { empId: x.empId, empNo: empNoOf(S, x.empId), name: str(x.name), task: str(ot.task), reason: str(ot.reason), description: "", expectedHours: Number(x.hours) || 0, timeFrom: str(x.start || ot.start), timeTo: str(x.until), noOt: false, noOtReason: "", noOtNote: "", proof: [] };
       }),
       noOt: false,
       deptSign: { signed: true, name: str(r.filer_name), at: str(r.counted_at || r.submitted_at), by: "Site report (phone)" },
@@ -1993,6 +2057,11 @@
     morningOtFor: morningOtFor,
     acceptMorning: acceptMorning,
     pairReports: pairReports,
+    aotpLabel: aotpLabel,
+    morLabel: morLabel,
+    dotDate: dotDate,
+    manpowerKey: manpowerKey,
+    applyAcceptRows: applyAcceptRows,
     presentOf: presentOf,
     prevPmFor: prevPmFor,
     longDate: longDate,

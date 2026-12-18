@@ -144,7 +144,7 @@ describe("staff concern sheet — live 18a HTML", () => {
     assert.match(html, /cassieSig\(rec\)/);
     assert.match(html, /hrSigSrc\(rec\|\|null, "prepared"\)/);
     assert.match(html, /Object\.keys\(rec\.rows\|\|\{\}\)\.forEach\(id=>\{ if\(id\) seen\[id\]=true/);
-    assert.match(html, /const BUILD = "2026-12-18b"/);
+    assert.match(html, /const BUILD = "2026-12-18c"/);
     assert.match(html, /Has not yet arrived/);
     assert.match(html, /OT HRS/);
     assert.match(html, /Last name/);
@@ -716,8 +716,8 @@ describe("staff concern sheet — live 18a HTML", () => {
     assert.match(html, /function dayStatusOf/);
     assert.match(html, /function fillBlankPositionsFromMaster/);
     assert.match(html, /esc\(empPosition\(e\)\|\|"—"\)/);
-    assert.match(html, /s:sel\.value\|\|"Present"/);
-    assert.match(html, /if\(!next\.s\) next\.s="Present"/);
+    assert.match(html, /sel\.value\|\|\(sunday\?"":"Present"\)/);
+    assert.match(html, /if\(!next\.s && !sunday\) next\.s="Present"/);
 
     ctx.S.employees = {
       e1351: { id: "e1351", empNo: "1351", name: "Pasion, Ben", status: "Project-based", project: "Balaga" },

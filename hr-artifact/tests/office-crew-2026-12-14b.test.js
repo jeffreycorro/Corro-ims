@@ -20,7 +20,7 @@ const TODAY = "2026-12-14";
 describe("2026-12-14b empty 201 records and the office list", () => {
   it("is build 2026-12-14c", () => {
     const html = fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8");
-    assert.match(html, /const BUILD = "2026-12-18b"/);
+    assert.match(html, /const BUILD = "2026-12-18c"/);
   });
 
   it("a record with only a name is not on the time clock or the report name list", () => {

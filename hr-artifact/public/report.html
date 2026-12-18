@@ -160,6 +160,7 @@
       <input type="date" id="rep-date" aria-label="Report date">
     </div>
     <div class="muted small" id="day-note" hidden></div>
+    <div class="match warn" id="sun-note" hidden></div>
     <div id="late-reason-box" hidden>
       <label for="late-reason">Why this report is late<span class="ceb">Nganong na-late</span>
         <input type="text" id="late-reason" maxlength="300" placeholder="Short reason" autocomplete="off">
@@ -457,6 +458,7 @@
           + '<span class="ceb">Late nga report. Puwede gihapon ang overtime. Kinahanglan ang rason.</span>'
         : "";
     }
+    drawSundayNote();
     var box = $("late-reason-box");
     if (box) box.hidden = !late;
   }
@@ -700,7 +702,36 @@
   }
 
   /* ---- overtime (2026-12-08p) ---- */
+  function isSundayDate(d) {
+    var t = Date.parse(String(d || "").slice(0, 10) + "T00:00:00Z");
+    return isFinite(t) && new Date(t).getUTCDay() === 0;
+  }
+  function sundayOtDate() {
+    if (isSundayDate(reportDate())) return reportDate();
+    if (part === "am" && lastNight && isSundayDate(lastNight.otDate)) return lastNight.otDate;
+    return "";
+  }
+  function drawSundayNote() {
+    var sun = $("sun-note");
+    if (!sun) return;
+    var on = !!sundayOtDate();
+    sun.hidden = !on;
+    sun.innerHTML = on
+      ? "Sunday 8:00 AM–5:00 PM is regular attendance (Present) — only file OT for hours beyond 5:00 PM (beyond 8h)."
+        + '<span class="ceb">Ang Domingo 8:00 AM–5:00 PM regular nga attendance. OT lang ang human sa 5:00 PM.</span>'
+      : "";
+  }
   function hm(t) { var m = /^(\d\d):(\d\d)$/.exec(t || ""); return m ? Number(m[1]) * 60 + Number(m[2]) : null; }
+  /* True when the whole span sits inside Sunday 8:00 AM–5:00 PM. */
+  function sundayRegularOnly(start, until) {
+    var a = hm(start), b = hm(until);
+    if (a == null || b == null || a === b) return false;
+    if (b < a) b += 1440;
+    var cut = 0;
+    function overlap(x, y, c, d) { var lo = Math.max(x, c), hi = Math.min(y, d); return hi > lo ? hi - lo : 0; }
+    cut = overlap(a, b, 8 * 60, 17 * 60) + overlap(a, b, 8 * 60 + 1440, 17 * 60 + 1440);
+    return (b - a) - cut <= 0;
+  }
   function tval(mins) { mins = ((mins % 1440) + 1440) % 1440; var h = Math.floor(mins / 60), m = mins % 60; return (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m; }
   function tlabel(v) { var x = hm(v); if (x == null) return v || ""; var h = Math.floor(x / 60), m = x % 60; return (h % 12 === 0 ? 12 : h % 12) + ":" + (m < 10 ? "0" : "") + m + " " + (h < 12 ? "AM" : "PM"); }
   /* 30 min steps up to maxHours. A clock time before the start is after midnight. */
@@ -730,6 +761,7 @@
     if (!site || !me || !part) { box.hidden = true; return; }
     box.hidden = false;
     if (part === "pm") drawOtPm(); else drawOtAm();
+    drawSundayNote();
   }
   function drawOtPm() {
     $("ot-title").textContent = "Overtime tonight";
@@ -823,6 +855,14 @@
           return "Overtime: until what time for " + (who ? who.name : "the ones ticked") + "?";
         }
       }
+      if (isSundayDate(reportDate())) {
+        for (var s = 0; s < ids.length; s++) {
+          var person = crew.filter(function (p) { return p.id === ids[s]; })[0];
+          if (person && person.present && sundayRegularOnly(otPm.start, otPm.pick[ids[s]])) {
+            return "Sunday 8:00 AM–5:00 PM is regular attendance (Present). File overtime only for hours after 5:00 PM. (" + person.name + ")";
+          }
+        }
+      }
       return "";
     }
     var n = lastNight;
@@ -831,6 +871,9 @@
         var p = n.people[j], a = otAm.ans[p.id] || {};
         if (a.did !== true && a.did !== false) return "Overtime last night: Yes or No for " + p.name + ".";
         if (a.did === true && !a.until) return "Overtime last night: until what time for " + p.name + "?";
+        if (a.did === true && isSundayDate(n.otDate) && sundayRegularOnly(a.start || n.start || "18:00", a.until)) {
+          return "Sunday 8:00 AM–5:00 PM is regular attendance (Present). File overtime only for hours after 5:00 PM. (" + p.name + ")";
+        }
         if (a.did === false && !a.noReason) return "Overtime last night: why no OT for " + p.name + "?";
         if (a.did === false && a.noReason === "Other" && !String(a.noNote || "").trim()) return "Overtime last night: write the reason for " + p.name + ".";
       }
@@ -838,6 +881,10 @@
     for (var k = 0; k < otAm.extra.length; k++) {
       var x = otAm.extra[k];
       if (!x.until) return "Overtime last night: until what time for " + x.name + "?";
+      var extraDay = (n && n.otDate) || addDay(reportDate(), -1);
+      if (isSundayDate(extraDay) && sundayRegularOnly(x.start || (n && n.start) || "18:00", x.until)) {
+        return "Sunday 8:00 AM–5:00 PM is regular attendance (Present). File overtime only for hours after 5:00 PM. (" + x.name + ")";
+      }
       if (!x.why.trim()) return "Overtime last night: why " + x.name + " was not on the plan.";
     }
     if (otAmAnyDid() && !otAm.description.trim()) return "Overtime last night: write what was done.";

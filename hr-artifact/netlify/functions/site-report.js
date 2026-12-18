@@ -526,11 +526,28 @@ function makeHandler(deps) {
         return json(503, { code: "payrun_unknown", error: "Payroll status could not be checked. Try again before filing this late report." });
       }
     }
+    let sundayPresent = {};
+    if (!when.status && typeof store.latestDay === "function") {
+      const otDay = String(body.part) === "pm" ? when.date : (night && (night.otDate || night.date)) || "";
+      if (sr.isSundayIso(otDay)) {
+        try {
+          const day = await store.latestDay(otDay);
+          const want = "d" + String(otDay).replace(/-/g, "");
+          if (day && day.id === want && day.rows) {
+            Object.keys(day.rows).forEach(function (id) {
+              const st = String((day.rows[id] && (day.rows[id].s || day.rows[id].status)) || "").trim();
+              if (/^(present|present\/late|undertime)$/i.test(st)) sundayPresent[id] = true;
+            });
+          }
+        } catch (e) { sundayPresent = {}; }
+      }
+    }
     const made = sr.reportRow(body, {
       filer: filer,
       byPid: r.byPid,
       list: r.list,
       lastNight: night,
+      sundayPresent: sundayPresent,
       payruns: payruns,
       sites: sr.activeSites(projects),
       pins: clock.pinnedSites(projects),

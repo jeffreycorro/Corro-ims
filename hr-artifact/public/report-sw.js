@@ -8,7 +8,7 @@
  */
 /* Bump with the HR build so a pinned phone drops the previous /report page
    (activate deletes every other ccd-report- cache). */
-var CACHE = "ccd-report-2026-12-18a";
+var CACHE = "ccd-report-2026-12-18c";
 var PAGE = "/report";
 var ASSETS = ["/report.webmanifest", "/favicon.svg", "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png"];
 

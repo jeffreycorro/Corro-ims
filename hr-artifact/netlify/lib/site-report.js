@@ -81,6 +81,103 @@ function str(v) {
 function siteKey(name) {
   return str(name).trim().replace(/\s+/g, " ").toLowerCase();
 }
+function digits(v) {
+  return str(v).replace(/[^0-9]/g, "");
+}
+function normPerson(v) {
+  return str(v).toLowerCase().replace(/[.,]/g, "").replace(/\s+/g, " ").trim();
+}
+/* A default Present shell is not a filed row. A real status, hours, reason,
+   day credit or premium is. Site alone is where they stand, not attendance. */
+function rowBlank(row) {
+  if (!row || typeof row !== "object") return true;
+  const st = str(row.s || row.status).trim();
+  if (st && !/^present$/i.test(st)) return false;
+  if (row.ot != null && str(row.ot).trim() !== "") return false;
+  if (str(row.r || row.reason).trim()) return false;
+  if (row.day != null && str(row.day).trim() !== "") return false;
+  const hol = row.hol;
+  if (hol != null && hol !== "" && hol !== 0 && hol !== "0" && hol !== false) return false;
+  return true;
+}
+/* The Daily Manpower row for this person. The employee id wins when that row
+   holds real attendance. Otherwise the unique employee-number key, or the
+   unique exact name. Two matches are not a guess — a worker must not land
+   on someone else's row. */
+function manpowerKey(rows, emp, known) {
+  rows = rows && typeof rows === "object" ? rows : {};
+  const id = str(emp && (emp.id || emp.empId));
+  const direct = id && Object.prototype.hasOwnProperty.call(rows, id) ? id : "";
+  const ids = {};
+  if (Array.isArray(known)) known.forEach(function (e) { if (e && e.id) ids[str(e.id)] = true; });
+  else if (known && typeof known === "object") Object.keys(known).forEach(function (k) { if (known[k]) ids[str(k)] = true; });
+  const no = digits(emp && emp.empNo);
+  const name = normPerson(emp && emp.name);
+  const hits = [];
+  Object.keys(rows).forEach(function (k) {
+    if (!k || k === id) return;
+    if (ids[k]) return;
+    const row = rows[k];
+    if (!row || typeof row !== "object") return;
+    const rowNo = digits(row.empNo || row.no);
+    const keyNo = digits(k);
+    const noHit = !!no && ((rowNo && rowNo === no) || (keyNo && keyNo === no));
+    const nameHit = !!name && normPerson(row.name || row.empName) === name;
+    if (noHit || nameHit) hits.push(k);
+  });
+  const uniq = [];
+  hits.forEach(function (k) { if (uniq.indexOf(k) < 0) uniq.push(k); });
+  if (direct && !rowBlank(rows[direct])) return direct;
+  /* Two aliases are not a guess, even when only one of them looks "filed". */
+  if (uniq.length > 1) return direct || "";
+  if (uniq.length === 1) return uniq[0];
+  return direct || "";
+}
+function isSundayIso(date) {
+  const d = str(date).slice(0, 10);
+  const t = Date.parse(d + "T00:00:00Z");
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(t) && new Date(t).getUTCDay() === 0;
+}
+const SUNDAY_OT_MESSAGE = "Sunday 8:00 AM–5:00 PM is regular attendance (Present). File overtime only for hours after 5:00 PM.";
+/* When this person is Present on a Sunday, hours inside 8:00 AM–5:00 PM are
+   the regular day, not overtime. A span that is only that window is refused.
+   A longer span keeps the hours outside it. Weekdays are unchanged. */
+function sundayOtAdjust(date, start, until, present) {
+  const s = otTime(start);
+  const u = otTime(until);
+  const plain = s && u ? otHours(s, u) : 0;
+  if (!isSundayIso(date) || !present || !s || !u) return { start: s || str(start), until: u || str(until), hours: plain, clipped: false };
+  const a0 = otMinutes(s);
+  let b0 = otMinutes(u);
+  if (a0 == null || b0 == null || a0 === b0) return { start: s, until: u, hours: 0, clipped: false };
+  let a = a0;
+  let b = b0;
+  if (b < a) b += 1440;
+  const from = 8 * 60;
+  const to = 17 * 60;
+  const overlap = function (x, y, c, d) {
+    const lo = Math.max(x, c);
+    const hi = Math.min(y, d);
+    return hi > lo ? hi - lo : 0;
+  };
+  const cut = overlap(a, b, from, to) + overlap(a, b, from + 1440, to + 1440);
+  const left = (b - a) - cut;
+  if (left <= 0) return { error: SUNDAY_OT_MESSAGE };
+  const hm = function (mins) {
+    const h = Math.floor(mins / 60);
+    const mi = mins % 60;
+    return (h < 10 ? "0" : "") + h + ":" + (mi < 10 ? "0" : "") + mi;
+  };
+  const startsInside = a < to && a >= from;
+  const endsAfter = b > to;
+  const endsInside = b <= to && b > from;
+  return {
+    start: cut > 0 && endsAfter && startsInside ? hm(to) : s,
+    until: cut > 0 && endsInside && a < from ? hm(from) : u,
+    hours: Math.round(left / 60 * 100) / 100,
+    clipped: cut > 0,
+  };
+}
 
 /* The sites on the phone's list: every project not Closed, the office
    included (it is a project in Settings → Projects). */
@@ -130,7 +227,10 @@ function crewOf(o) {
   const out = [];
   (o.list || []).forEach(function (r) {
     const e = emps[r.empId] || {};
-    const row = dayRows[r.empId];
+    /* The day's site may be stored under the employee number or the printed
+       name. Using only the id used to put them on their 201 project instead. */
+    const key = manpowerKey(dayRows, { id: r.empId, empNo: e.empNo, name: e.name || r.name }, o.employees);
+    const row = key ? dayRows[key] : null;
     const where = (row && row.site) || e.project || "";
     /* 08o: "ADMINS" is CORCONDEV Office, "Tawason" is Tawason Yard 2 (the alias list) */
     const here = !!where && siteKey(clock.sitePin(where)) === siteKey(clock.sitePin(o.site));
@@ -324,7 +424,10 @@ function dmCheckOf(day, date) {
       if (!started) return "";
       const row = rows[empId];
       if (!row) return "missing";
-      return DM_PRESENT_RE.test(str(row.s).trim()) ? "ok" : "not";
+      const st = str(row.s).trim();
+      /* A blank Sunday is off. It is not the weekday "not yet marked, still here". */
+      if (isSundayIso(date) && !st) return "off";
+      return DM_PRESENT_RE.test(st) ? "ok" : "not";
     },
   };
 }
@@ -565,7 +668,7 @@ function reportRow(body, ctx, now) {
   if (why.status) return why;
   /* 08p: overtime tonight (afternoon) or last night (morning). A late report
      keeps the same hours, task, times and names as one filed on the day. */
-  const otMade = part === "pm" ? otPlanOf(b.ot, c, people) : otConfirmOf(b.ot, c, day, c.lastNight);
+  const otMade = part === "pm" ? otPlanOf(b.ot, c, people, day) : otConfirmOf(b.ot, c, day, c.lastNight);
   if (otMade.status) return otMade;
   if (when.late) {
     const dates = otDatesToGuard(part, day, otMade.ot);
@@ -697,7 +800,7 @@ function nameOf(c, empId) {
 
 /* Afternoon: who will do OT tonight. Only people ticked as here can be on it.
    raw = {start, task, reason, people:[{id, until}]} */
-function otPlanOf(raw, ctx, people) {
+function otPlanOf(raw, ctx, people, workDate) {
   const r = raw && typeof raw === "object" ? raw : {};
   const picked = Array.isArray(r.people) ? r.people.slice(0, MAX_PEOPLE) : [];
   if (!picked.length) return { ot: {} };
@@ -718,10 +821,17 @@ function otPlanOf(raw, ctx, people) {
     if (!here[hit.empId]) return fail("bad_ot", "Overtime: " + hit.name + " is not ticked as here.");
     const until = otTime(picked[i].until);
     if (!until) return fail("bad_ot", "Overtime: pick until what time for " + hit.name + ".");
-    const hours = otHours(start, until);
-    if (!(hours > 0)) return fail("bad_ot", "Overtime: " + hit.name + " until " + until + " is the start time. Pick a later time.");
-    if (hours > OT_PLAN_MAX_HOURS) return fail("bad_ot", "Overtime: " + hit.name + " until " + until + " is more than " + OT_PLAN_MAX_HOURS + " hours.");
-    rows.push({ empId: hit.empId, name: hit.name, until: until, hours: hours });
+    const rawHours = otHours(start, until);
+    if (!(rawHours > 0)) return fail("bad_ot", "Overtime: " + hit.name + " until " + until + " is the start time. Pick a later time.");
+    /* Ticked on this report means they will be Present. On a Sunday that
+       makes 8:00 AM–5:00 PM the regular day, so those hours are not OT. */
+    const adj = sundayOtAdjust(workDate, start, until, true);
+    if (adj.error) return fail("bad_ot", "Overtime: " + hit.name + " — " + adj.error);
+    if (!(adj.hours > 0)) return fail("bad_ot", "Overtime: " + hit.name + " until " + until + " is the start time. Pick a later time.");
+    if (adj.hours > OT_PLAN_MAX_HOURS) return fail("bad_ot", "Overtime: " + hit.name + " until " + until + " is more than " + OT_PLAN_MAX_HOURS + " hours.");
+    const line = { empId: hit.empId, name: hit.name, until: adj.until || until, hours: adj.hours };
+    if (adj.start && adj.start !== start) line.start = adj.start;
+    rows.push(line);
   }
   if (!rows.length) return { ot: {} };
   return { ot: { kind: "plan", start: start, task: task, reason: reason, rows: rows } };
@@ -883,7 +993,12 @@ function otConfirmOf(raw, ctx, workDate, lastNight) {
       row.until = otTime(p.until);
       if (!row.until) return fail("bad_ot", "Overtime last night: until what time did " + name + " work?");
       row.start = from || start;
-      row.hours = otHours(row.start, row.until);
+      const present = !!(c.sundayPresent && c.sundayPresent[empId]);
+      const adj = sundayOtAdjust(otDate, row.start, row.until, present);
+      if (adj.error) return fail("bad_ot", "Overtime last night: " + name + " — " + adj.error);
+      row.start = adj.start || row.start;
+      row.until = adj.until || row.until;
+      row.hours = adj.hours;
       if (!(row.hours > 0)) return fail("bad_ot", "Overtime last night: " + name + " until " + row.until + " is the start time. Pick a later time.");
       if (row.hours > OT_DONE_MAX_HOURS) return fail("bad_ot", "Overtime last night: " + name + " until " + row.until + " is more than " + OT_DONE_MAX_HOURS + " hours.");
       if (!onPlan) {
@@ -1085,6 +1200,10 @@ module.exports = {
   activeSites,
   crewOf,
   decision,
+  isSundayIso,
+  manpowerKey,
+  sundayOtAdjust,
+  SUNDAY_OT_MESSAGE,
   dmCheckOf,
   editPeople,
   editOtTime,
