@@ -41,6 +41,11 @@ function isSharedLogin(session) {
   return normEmail(session && session.email) === SHARED_EMAIL;
 }
 
+/* The president's own sign-in, never the shared HR one. */
+function isPresident(session) {
+  return JEFFREY_EMAILS.indexOf(normEmail(session && session.email)) >= 0;
+}
+
 function canResetPins(session) {
   if (!session || typeof session !== "object") return false;
   if (String(session.role || "").trim().toLowerCase() === "admin") return true;
@@ -239,6 +244,7 @@ module.exports = {
   forDecision,
   hashPin,
   isHrAdminEmployee,
+  isPresident,
   isSharedLogin,
   normEmail,
   operatorCookie,
