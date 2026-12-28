@@ -62,6 +62,9 @@
 [functions.notice-sign]
   timeout = 20
 
+[functions.contract-sign]
+  timeout = 20
+
 # HR's phone editor for Daily Manpower (2026-12-09f)
 [functions.dm-edit]
   timeout = 20
@@ -162,6 +165,12 @@
 [[redirects]]
   from = "/notice"
   to = "/notice.html"
+  status = 200
+
+# Contract signing in order (employee, president, witness): corcondev-hr.netlify.app/contract#c=<id>&t=<token>
+[[redirects]]
+  from = "/contract"
+  to = "/contract.html"
   status = 200
 
 # HR's phone editor for one day of Daily Manpower: /dm#<token> from the QR (2026-12-09f).
