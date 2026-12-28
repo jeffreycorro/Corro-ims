@@ -403,6 +403,28 @@ input[data-cf]:focus{border-color:var(--accent);outline:2px solid var(--accent);
 .pf-leave-sheet .pf-details-xs{font-size:7pt;line-height:1.05}
 .pf-leave-sheet .di-print{margin-top:2px!important;line-height:1.15!important}
 .pf-leave-sheet .di-print td{padding:1px 3px!important}
+/* Real A4 pages (hr-page-fit.js): each .pf-a4 is one sheet, with its control
+   block pinned to the foot. Type is fixed so the print matches the PDF, and
+   every rule is drawn once so the lines are even and the edges line up. */
+.pf-a4{position:relative;min-height:273mm;padding-bottom:46px;font-size:9.6pt;line-height:1.33;background:#fff}
+.pf-a4 .pf-head{height:104px;border-width:1px}
+.pf-a4 .pf-a4-t{table-layout:fixed;font-size:12px;border-collapse:separate;border-spacing:0;border-top:1px solid #000;border-left:1px solid #000}
+.pf-a4 .pf-a4-t tr>td,.pf-a4 .pf-a4-t tr>th{border:0;border-right:1px solid #000;border-bottom:1px solid #000;padding:3px 6px;overflow-wrap:break-word}
+.pf-a4 .pf-a4-t tr>th{position:static;font:inherit;font-weight:700;letter-spacing:0;text-transform:none;white-space:normal;text-align:center;vertical-align:middle;color:#000;background:#ececec}
+.pf-a4 .pf-a4-t .mono{font-family:var(--f-mono);font-size:11.5px}
+.pf-a4-run{display:flex;justify-content:space-between;font-weight:700;font-size:11px;letter-spacing:.04em;padding:0 0 6px}
+.pf-a4-foot{position:absolute;left:0;right:0;bottom:0}
+.pf-a4-foot .pf-iso{border:1px solid #000}
+.pf-sheet .pf.paged{background:none;box-shadow:none}
+.pf-sheet .pf-a4{box-shadow:0 0 0 1px rgba(0,0,0,.14),0 2px 10px rgba(0,0,0,.10)}
+.pf-sheet .pf-a4+.pf-a4{margin-top:14px}
+@media print{
+  .pf-sheet .pf-a4{box-shadow:none}
+  .pf-a4+.pf-a4,.pf-sheet .pf-a4+.pf-a4{break-before:page;page-break-before:always;margin-top:0}
+  .pf-a4-t tr,.pf-keep{break-inside:avoid;page-break-inside:avoid}
+  /* Safari sets its own margins, so the sheet is not held to full height there. */
+  @supports (font:-apple-system-body){.pf-a4{min-height:0}}
+}
 @media print{
   @page{size:A4;margin:11mm}
   @page leave-request{size:A4 portrait;margin:10mm 12mm 10mm}
@@ -450,6 +472,7 @@ input[data-cf]:focus{border-color:var(--accent);outline:2px solid var(--accent);
   .pf-leave-sheet .pf-sign,.pf-leave-sheet .pf-foot,.pf-leave-sheet .pf-iso,
   .pf-leave-sheet .di-print,.pf-leave-sheet .pf-details{break-inside:avoid;page-break-inside:avoid}
   .pf-doc p{orphans:3;widows:3}
+  #print-layer tr{break-inside:avoid;page-break-inside:avoid}
 }
 
 button.pill.drill{font:inherit;cursor:pointer;border-style:dashed;text-decoration:none}
@@ -560,6 +583,7 @@ td.num .pay-break-btn{display:inline-flex;align-items:center;justify-content:fle
 <script src="/hr-ot-match.js"></script>
 <script src="/hr-bot-approve.js"></script>
 <script src="/hr-operator.js"></script>
+<script src="/hr-page-fit.js"></script>
 <script src="/hr-contract-files.js"></script>
 <script src="/hr-notice-pdf.js" defer data-hr-notice-pdf="1"></script>
 <script src="/hr-notice-admin.js" defer data-hr-notice-admin="1"></script>
@@ -3439,7 +3463,7 @@ function pfPrintCSS(){
    + '-webkit-print-color-adjust:exact;print-color-adjust:exact}'
    /* keep the parts of a form together on one page */
    + '.pf-head,.pf-title,.pf-sub,.pf-band,.pf-iso,.pf-rev,.pf-foot{break-inside:avoid;page-break-inside:avoid}'
-   + '.pf-sign,.pf-t,.kvt,table{break-inside:avoid;page-break-inside:avoid}'
+   + '.pf-sign,.pf-t,.kvt,table,tr{break-inside:avoid;page-break-inside:avoid}'
    + '.pf-doc p{orphans:3;widows:3}'
    + '.pf-doc h2,.pf-doc h3{break-after:avoid;page-break-after:avoid}'
    /* Leave request: one A4 portrait page, 10mm top and bottom, 12mm sides. */
@@ -3567,7 +3591,8 @@ let PF_LAND = false;
 function pfWrap(inner, o){
   PF_TIGHT = 0;                       /* every preview opens at full size */
   PF_LAND = !!(o && o.land);
-  return '<div class="pf-sheet guides" id="pf-sheet"><div class="pf'+(PF_LAND?" land":"")+'" id="pf-page">'+inner+'</div></div>'
+  const paged=/class="pf-a4"/.test(String(inner||""));   /* already laid out page by page */
+  return '<div class="pf-sheet'+(paged?"":" guides")+'" id="pf-sheet"><div class="pf'+(PF_LAND?" land":"")+(paged?" paged":"")+'" id="pf-page">'+inner+'</div></div>'
    + '<div class="row" id="pf-gauge" style="margin-top:8px"></div>';
 }
 /* portrait: 297 less 12mm top and 10mm bottom. landscape: 210 less the same. */
@@ -3576,6 +3601,12 @@ function pfPageMM(){ return PF_LAND ? A4_LAND_MM : A4_PORTRAIT_MM; }
 function pfMeasure(){
   const el=document.getElementById("pf-page"), g=document.getElementById("pf-gauge");
   if(!el || !g) return;
+  const sheets=el.querySelectorAll ? el.querySelectorAll(".pf-a4").length : 0;
+  if(sheets){
+    g.innerHTML='<span class="pill ok">'+sheets+' A4 page'+(sheets===1?"":"s")+'</span>'
+      + '<span class="hint">whole rows and headings on every page</span>';
+    return;
+  }
   /* 1mm at 96dpi = 3.7795px */
   const mm = el.getBoundingClientRect().height / 3.7795;
   const pages = Math.max(1, Math.ceil((mm - 0.5) / pfPageMM()));
@@ -5898,16 +5929,19 @@ function printEvaluation(e, no, opt, period){
 
 /* Their memos sign in a column, not in boxes: a label, room for the pen, then
    the name over a rule with the office beneath it. */
-function memoChain(rows){
+function memoChain(rows, o){
+  /* fixed: the signature takes the same room whether or not its picture has
+     loaded, so a page can be measured before it draws */
+  const fixed=!!(o && o.fixed);
   return '<div style="margin-top:14px">'+rows.map(r=>{
     let sig=r[3]||"";
     if(!sig && typeof companySigForChain==="function") sig=companySigForChain(r[0], r[1], r[2])||"";
     const sigHTML=sig
       ? '<img src="'+esc(sig)+'" alt="" style="max-height:42px;max-width:180px;display:block;margin:0 0 2px 52px">'
       : '<div style="height:34px"></div>';
-    return '<div style="margin-bottom:16px">'
+    return '<div class="pf-keep" style="margin-bottom:16px">'
     + '<div style="font-weight:700;font-size:11.5px">'+esc(r[0])+'</div>'
-    + sigHTML
+    + (fixed?'<div style="height:44px">'+sigHTML+'</div>':sigHTML)
     + '<div style="margin-left:52px;display:inline-block;text-align:center;min-width:230px">'
     + '<div style="border-top:1px solid #000;font-weight:700;font-size:11.5px;padding-top:2px">'
     + (r[1]?esc(r[1]):"&nbsp;")+'</div>'
@@ -13230,11 +13264,12 @@ function printDaily(rec){
   const lateBySite={};
   (lateHead.sites||[]).forEach(s=>{ lateBySite[s.site]=s.late||0; });
   const groups=dailyGroups(rec);
-  let n=0, rows="";
+  let n=0;
+  const items=[];
+  const siteBar=(site,note)=>'<tr><td colspan="8" style="background:#2aa0c0;color:#fff;font-weight:700;text-align:center;'
+      + 'letter-spacing:.04em;font-size:11px">'+esc(site)+' · '+note+'</td></tr>';
   groups.forEach(g=>{
-    rows+='<tr><td colspan="8" style="background:#2aa0c0;color:#fff;font-weight:700;text-align:center;'
-      + 'letter-spacing:.04em;font-size:11px">'+esc(g.site)
-      + ' · '+(lateBySite[g.site]||0)+' late</td></tr>';
+    items.push({bar:true, html:siteBar(g.site,(lateBySite[g.site]||0)+' late'), cont:siteBar(g.site,'continued')});
     g.people.forEach(e=>{
       n++;
       const r=dailyRow(rec,e);
@@ -13245,39 +13280,45 @@ function printDaily(rec){
       const tone = bad?' style="background:#fbeceb;color:#9c3131;font-weight:700"'
                 :warn?' style="background:#fbf3e4"'
                 :wait?' style="background:#eef3f7;color:#3a5a6e"':'';
-      rows+='<tr><td style="text-align:center">'+n+'</td>'
+      items.push({html:'<tr><td style="text-align:center">'+n+'</td>'
         + '<td class="mono" style="text-align:center">'+esc(e.empNo||"")+'</td>'
         + '<td>'+esc(nf.last)+'</td>'
         + '<td>'+esc(nf.first)+'</td>'
         + '<td>'+esc(empPosition(e)||"")+'</td>'
         + '<td'+tone+'>'+esc(dayStatusOf(r))+'</td>'
         + '<td style="text-align:center">'+esc(r.ot!=null && r.ot!==""?r.ot:"")+'</td>'
-        + '<td'+(bad?' style="background:#fbeceb;color:#9c3131"':'')+'>'+esc(r.r||"")+'</td></tr>';
+        + '<td'+(bad?' style="background:#fbeceb;color:#9c3131"':'')+'>'+esc(r.r||"")+'</td></tr>'});
     });
   });
   const otTotal=typeof fmtOtHrs==="function" ? fmtOtHrs(typeof dailyOtTotal==="function" ? dailyOtTotal(rec) : 0) : "";
   const lateBits=(lateHead.sites||[]).filter(s=>s.late).map(s=>s.site+" "+s.late);
-  rows+='<tr><td colspan="6" style="text-align:right;font-weight:700">Late employees</td>'
+  const totals='<tr><td colspan="6" style="text-align:right;font-weight:700">Late employees</td>'
     + '<td colspan="2" style="text-align:center;font-weight:700">'+esc(String(lateHead.total))
-    + (lateBits.length?' · '+esc(lateBits.join(", ")):"")+'</td></tr>';
-  rows+='<tr><td colspan="6" style="text-align:right;font-weight:700">OT total hrs</td>'
+    + (lateBits.length?' · '+esc(lateBits.join(", ")):"")+'</td></tr>'
+    + '<tr><td colspan="6" style="text-align:right;font-weight:700">OT total hrs</td>'
     + '<td style="text-align:center;font-weight:700">'+esc(otTotal)+'</td><td></td></tr>';
-  const body = pfHead()
+  const first = pfHead()
    + '<div style="text-align:center;font-weight:700;font-size:13px;letter-spacing:.05em;padding:7px 0 1px;color:#9c3131">'
    + 'DAILY MANPOWER REPORT</div>'
    + '<div style="text-align:center;font-weight:700;font-size:12px;padding-bottom:8px">'
    + esc(shortDate(rec.date))+' · OT total hrs '+esc(otTotal)
    + ' · Late '+esc(String(lateHead.total))+'</div>'
-   + printLockReprintHtml(rec)
-   + '<table class="pf-t" style="table-layout:auto"><tr>'
-   + '<td style="width:34px;font-weight:700;text-align:center;background:var(--surface3)">&nbsp;</td>'
-   + ['ID NO.','LAST NAME','FIRST NAME','POSITION','STATUS','OT HRS','REASON']
-       .map(c=>'<td style="font-weight:700;text-align:center;background:var(--surface3)">'+c+'</td>').join("")
-   + '</tr>'+rows+'</table>'
-   + memoChain([
+   + printLockReprintHtml(rec);
+  const heads='<tr><th>&nbsp;</th>'
+   + ['ID NO.','LAST NAME','FIRST NAME','POSITION','STATUS','OT HRS','REASON'].map(c=>'<th>'+c+'</th>').join("")+'</tr>';
+  const signRows=[
        ["Prepared by:", rec.preparedBy||hrStaffName(), "HR Staff", cassieSig(rec)],
-       ["Approved by:", rec.approvedBy||(S.settings.hrHead||""), "HR Officer", hrSigSrc(rec,"approved")||leaveCaSig("dept")]])
-   + pfISO("daily");
+       ["Approved by:", rec.approvedBy||(S.settings.hrHead||""), "HR Officer", hrSigSrc(rec,"approved")||leaveCaSig("dept")]];
+  /* Laid out page by page (hr-page-fit.js), so no row is cut at the edge of the
+     paper. The one-piece sheet stays as the fallback. */
+  const body = (typeof hrPageFit!=="undefined" && hrPageFit && hrPageFit.pagedSheet({
+      first, heads, items, totals,
+      running:'<div class="pf-a4-run"><span>DAILY MANPOWER REPORT</span><span>'+esc(shortDate(rec.date))+'</span></div>',
+      widths:[34,42,82,96,212,76,42,119],
+      sign:memoChain(signRows,{fixed:true}),
+      foot:(page,pages)=>pfISO("daily",{page,pages}) }))
+   || first+'<table class="pf-t" style="table-layout:auto"><thead>'+heads+'</thead><tbody>'
+      + items.map(it=>it.html).join("")+totals+'</tbody></table>'+memoChain(signRows)+pfISO("daily");
   openModal({ title:"Daily manpower report — "+shortDate(rec.date), wide:true,
     body:holidayDayBannerHtml(rec.date)+pfWrap(body),
     foot:'<button class="btn" id="dp-html"><svg><use href="#i-dl"/></svg> Save as PDF</button>'
@@ -15125,7 +15166,7 @@ function pfISO(key, o){
     ['Form No.',   no || "unassigned"],
     ['Rev. No.',   rev],
     ['Effective',  eff || "on issue"],
-    ['Page',       o.pages ? "1 of "+o.pages : "1 of 1"]
+    ['Page',       (o.page||1)+" of "+(o.pages||1)]
   ];
   return '<table class="pf-iso"><tr>'
     + cells.map(c=>'<td><span class="k">'+esc(c[0])+'</span><span class="v">'+esc(c[1])+'</span></td>').join("")
@@ -15633,6 +15674,22 @@ async function pdfLib(){
   PDFLIB={ html2canvas:window.html2canvas, jsPDF };
   return PDFLIB;
 }
+/* The picture of a tall sheet as [y, height] strips, one to a page. cuts come
+   from hr-page-fit.js and fall between rows; without them the strips are equal. */
+function pdfStrips(height, stripPx, cuts, perCss){
+  const strips=[];
+  if(cuts && cuts.length>1){
+    /* one pixel over each side of a cut keeps the rule between two rows whole */
+    cuts.forEach((c,i)=>{
+      const y0=Math.max(0, Math.floor((c.top-(i?1:0))*perCss));
+      const y1=i===cuts.length-1 ? height : Math.min(height, Math.ceil((c.bottom+1)*perCss));
+      strips.push([y0, Math.min(stripPx, y1-y0)]);
+    });
+  }else{
+    for(let y=0;y<height;y+=stripPx) strips.push([y, Math.min(stripPx, height-y)]);
+  }
+  return strips;
+}
 /* Renders off-screen at true A4 width so the PDF matches the preview exactly
    rather than whatever width the modal happened to be. */
 async function savePDF(no, body, preview){
@@ -15661,6 +15718,8 @@ async function savePDF(no, body, preview){
       const M=10, PW=297, PH=210, w=PW-M*2, maxH=PH-M*2;
       const shots=[];
       for(let i=0;i<reportPages.length;i++){
+        const cuts=(typeof hrPageFit!=="undefined" && hrPageFit)
+          ? hrPageFit.slices(reportPages[i], maxH*PX/w) : null;
         const shot=await html2canvas(reportPages[i],{
           scale:2.5, backgroundColor:"#ffffff", useCORS:true, logging:false,
           windowWidth:PX, width:PX });
@@ -15672,15 +15731,14 @@ async function savePDF(no, body, preview){
         }else{
           const pxPerMm=shot.width/w;
           const stripPx=Math.max(1, Math.floor(maxH*pxPerMm));
-          let y=0, part=0;
-          while(y<shot.height){
-            const hPx=Math.min(stripPx, shot.height-y);
+          const strips=pdfStrips(shot.height, stripPx, cuts, shot.width/PX);
+          for(let part=0;part<strips.length;part++){
+            const [y,hPx]=strips[part];
             const c2=document.createElement("canvas");
             c2.width=shot.width; c2.height=hPx;
             c2.getContext("2d").drawImage(shot,0,y,shot.width,hPx,0,0,shot.width,hPx);
             if(i||part) pdf.addPage("a4","landscape");
             pdf.addImage(c2.toDataURL("image/jpeg",0.94),"JPEG",M,M,w,hPx/pxPerMm,undefined,"FAST");
-            y+=hPx; part++;
           }
         }
       }
@@ -15704,9 +15762,7 @@ async function savePDF(no, body, preview){
       }
       return pdfPreview(canvas, {name, blob, pages, kb, no, body});
     }
-    const canvas=await html2canvas(stage.firstChild,{
-      scale:2.5, backgroundColor:"#ffffff", useCORS:true, logging:false,
-      windowWidth:PX, width:PX });
+    const sheets=Array.from(stage.querySelectorAll(".pf-a4"));
     const pdf=new jsPDF({unit:"mm", format:"a4",
       orientation: PF_LAND ? "landscape" : "portrait", compress:true});
     /* Leave request uses the named A4 page: 10mm top and bottom, 12mm sides.
@@ -15715,25 +15771,55 @@ async function savePDF(no, body, preview){
     const M=12, PW=PF_LAND?297:210, PH=PF_LAND?210:297;
     const ox=M, oy=leaveOne?10:M, ob=leaveOne?10:10;
     const w=PW-M*2;                                     /* 186mm */
-    const h=canvas.height*w/canvas.width;
     const usable=PH-oy-ob;
-    let pages=1;
-    if(h<=usable){
-      pdf.addImage(canvas.toDataURL("image/jpeg",0.94),"JPEG",ox,oy,w,h,undefined,"FAST");
-    }else{
-      const pxPerMm=canvas.width/w;
-      const stripPx=Math.floor(usable*pxPerMm);
-      let y=0, page=0;
-      while(y<canvas.height){
-        const hPx=Math.min(stripPx, canvas.height-y);
-        const c2=document.createElement("canvas");
-        c2.width=canvas.width; c2.height=hPx;
-        c2.getContext("2d").drawImage(canvas,0,y,canvas.width,hPx,0,0,canvas.width,hPx);
-        if(page) pdf.addPage();
-        pdf.addImage(c2.toDataURL("image/jpeg",0.94),"JPEG",ox,oy,w,hPx/pxPerMm,undefined,"FAST");
-        y+=hPx; page++;
+    let pages=1, canvas;
+    if(sheets.length){
+      /* Already A4 pages: one picture each, nothing to cut. 12mm all round. */
+      pages=sheets.length;
+      const maxH=PH-M*2, shots=[];
+      for(let i=0;i<pages;i++){
+        const shot=await html2canvas(sheets[i],{
+          scale:2.5, backgroundColor:"#ffffff", useCORS:true, logging:false,
+          windowWidth:PX, width:PX });
+        shots.push(shot);
+        const h=shot.height*w/shot.width, fit=Math.min(1, maxH/h);
+        if(i) pdf.addPage();
+        pdf.addImage(shot.toDataURL("image/jpeg",0.94),"JPEG",M+w*(1-fit)/2,M,w*fit,h*fit,undefined,"FAST");
       }
-      pages=page;
+      /* The preview shows them one under the other, small enough for an iPad. */
+      const gap=30, all=shots.reduce((t,c)=>t+c.height+gap,-gap);
+      const k=Math.min(1, Math.sqrt(9e6/(shots[0].width*all)));
+      canvas=document.createElement("canvas");
+      canvas.width=Math.round(shots[0].width*k); canvas.height=Math.round(all*k);
+      const ctx=canvas.getContext("2d");
+      ctx.fillStyle="#d5dade"; ctx.fillRect(0,0,canvas.width,canvas.height);
+      let at=0;
+      shots.forEach(c=>{ ctx.drawImage(c,0,at*k,c.width*k,c.height*k); at+=c.height+gap; });
+    }else{
+      /* Where the sheet may be cut, worked out before it becomes a picture, so
+         a page ends between rows and never through one. */
+      const cuts=(typeof hrPageFit!=="undefined" && hrPageFit)
+        ? hrPageFit.slices(stage.firstChild, usable*PX/w) : null;
+      canvas=await html2canvas(stage.firstChild,{
+        scale:2.5, backgroundColor:"#ffffff", useCORS:true, logging:false,
+        windowWidth:PX, width:PX });
+      const h=canvas.height*w/canvas.width;
+      if(h<=usable){
+        pdf.addImage(canvas.toDataURL("image/jpeg",0.94),"JPEG",ox,oy,w,h,undefined,"FAST");
+      }else{
+        const pxPerMm=canvas.width/w, perCss=canvas.width/PX;
+        const stripPx=Math.floor(usable*pxPerMm);
+        const strips=pdfStrips(canvas.height, stripPx, cuts, perCss);
+        strips.forEach((st,page)=>{
+          const y=st[0], hPx=st[1];
+          const c2=document.createElement("canvas");
+          c2.width=canvas.width; c2.height=hPx;
+          c2.getContext("2d").drawImage(canvas,0,y,canvas.width,hPx,0,0,canvas.width,hPx);
+          if(page) pdf.addPage();
+          pdf.addImage(c2.toDataURL("image/jpeg",0.94),"JPEG",ox,oy,w,hPx/pxPerMm,undefined,"FAST");
+        });
+        pages=strips.length;
+      }
     }
     /* A Blob, NOT a string. The contract encodes a string as UTF-8, so a
        base64 string was being saved as literal text with a .pdf extension —
