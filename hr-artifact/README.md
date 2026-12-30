@@ -382,6 +382,7 @@ HR makes slides at `/presentations` on the staff site (corcondev-applicants), no
 
 - Rules: `netlify/lib/desk.js`. Endpoint: `netlify/functions/desk.js`. Pages: `public/desk.html`, `public/hr-desk.js`. Needs `supabase/migrations/20261230000040_hr_desk.sql`, which a deploy does not run.
 - Only Jeffrey's own sign-in reads them (`isReader`), checked on the server. HR and the other admins get a 403 and see no menu.
+- One QR for everybody and every place: `public/ask-poster.html`, an A4 poster for `/ask`. Do not add a site or a code to its address: a scan must not show where it came from.
 - Leave, cash advance, pay and certificates are not taken here: HR cannot read this desk.
 - Anonymous: no name, ID number, IP, device or time sent is stored. Readers get it at the next 8 AM, 12 NN or 5 PM. Anything a reader sees must come from visible messages only, or it gives away the time.
 - Do not add to this function: a log line, a `created_at`, a cookie read on the staff actions, or the code in an address.
