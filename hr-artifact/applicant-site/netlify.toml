@@ -17,6 +17,12 @@
   status = 200
   force = true
 
+# The one QR for all staff opens this page: file a request, or message the owner.
+[[redirects]]
+  from = "/ask"
+  to = "/ask.html"
+  status = 200
+
 # Staff: handbook, training, exams and QR codes, behind their own sign-in (2026-12-30).
 [[redirects]]
   from = "/staff"
