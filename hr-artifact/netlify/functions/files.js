@@ -106,7 +106,7 @@ async function uploadUrl(body, session) {
   return { uploadUrl: signed.uploadUrl, path };
 }
 
-exports.handler = async (event) => {
+const handler = async (event) => {
   try {
     if (event.httpMethod === "OPTIONS") {
       return { statusCode: 204, body: "" };
@@ -153,3 +153,5 @@ exports.assertSafePath = assertSafePath;
 exports.buildUploadPath = buildUploadPath;
 exports.parentSegment = parentSegment;
 exports.sanitizeTitle = sanitizeTitle;
+
+exports.handler = require("../lib/claude-view").guard(handler, { get: true });

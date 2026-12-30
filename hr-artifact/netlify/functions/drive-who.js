@@ -13,7 +13,7 @@ function publicIdentity(account) {
   };
 }
 
-exports.handler = async (event) => {
+const handler = async (event) => {
   try {
     attachFunctionEvent(event);
     if (event.httpMethod === "OPTIONS") {
@@ -35,3 +35,5 @@ exports.handler = async (event) => {
 };
 
 exports.publicIdentity = publicIdentity;
+
+exports.handler = require("../lib/claude-view").guard(handler, { get: true });

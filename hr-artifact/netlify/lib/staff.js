@@ -85,6 +85,7 @@ function cleanStaff(raw) {
 }
 function fits(staff, e) {
   if (!staff.on) return false;
+  if (e === VIEWER) return true;
   if (staff.who === "all") return true;
   if (staff.who === "office") return isOffice(e);
   return staff.positions.indexOf(job(e.position)) >= 0;
@@ -148,6 +149,20 @@ function readCookie(event, secret) {
   const h = event.headers || {};
   const p = verifySession(parseCookieHeader(h.cookie || h.Cookie || "")[COOKIE], staffSecret(secret));
   return p && p.kind === "staff" && p.empId ? p : null;
+}
+
+/* Claude's view-only sign-in (lib/claude-view.js) opens every page as nobody on
+   the 201. The same cookie, so signing in as staff replaces it. */
+const VIEWER = Object.freeze({ id: "claude-view", name: "Claude (view only)", empNo: "", position: "View only", dept: "HR", project: "" });
+const VIEW_MS = 2 * 60 * 60 * 1000;
+function viewCookie(now, event, secret) {
+  const token = signSession({ kind: "staff-view", exp: now.getTime() + VIEW_MS }, staffSecret(secret));
+  return COOKIE + "=" + encodeURIComponent(token) + "; Path=" + COOKIE_PATH + "; HttpOnly; SameSite=Strict; Max-Age=" + VIEW_MS / 1000 + (cookieSecure(event) ? "; Secure" : "");
+}
+function readViewCookie(event, now, secret) {
+  const h = event.headers || {};
+  const p = verifySession(parseCookieHeader(h.cookie || h.Cookie || "")[COOKIE], staffSecret(secret));
+  return !!(p && p.kind === "staff-view" && p.exp > now.getTime());
 }
 
 /* Proof of who is signed in, for another function of this site. The page asks
@@ -293,4 +308,4 @@ function boardOf(staff, accessRows, items, records, now) {
   }).sort(function (a, b) { return a.name.localeCompare(b.name); });
 }
 
-module.exports = { COOKIE, NOTICE, PIN_RE, activeStaff, boardOf, claimPatch, cleanStaff, clearCookie, cookieFor, examDone, examRow, fits, hasFile, homeOf, isHrStaff, isOffice, itemsOf, job, line, loginPatch, moduleView, newPass, newSetup, number, pinProblem, problem, readCookie, readPass, readRow, recordFor, setupHash, staffLink };
+module.exports = { VIEWER, readViewCookie, viewCookie, COOKIE, NOTICE, PIN_RE, activeStaff, boardOf, claimPatch, cleanStaff, clearCookie, cookieFor, examDone, examRow, fits, hasFile, homeOf, isHrStaff, isOffice, itemsOf, job, line, loginPatch, moduleView, newPass, newSetup, number, pinProblem, problem, readCookie, readPass, readRow, recordFor, setupHash, staffLink };

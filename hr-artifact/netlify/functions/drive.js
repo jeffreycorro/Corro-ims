@@ -50,7 +50,7 @@ function toolArgs(body) {
   return copy;
 }
 
-exports.handler = async (event) => {
+const handler = async (event) => {
   try {
     attachFunctionEvent(event);
     if (event.httpMethod === "OPTIONS") {
@@ -123,3 +123,5 @@ exports.handler = async (event) => {
     return json(status, errorBody(err));
   }
 };
+
+exports.handler = require("../lib/claude-view").guard(handler, { get: true, keys: ["tool", "op", "name"], reads: ["search_files", "read_file_content", "download_file"] });
