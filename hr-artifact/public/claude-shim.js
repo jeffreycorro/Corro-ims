@@ -1145,6 +1145,8 @@
     loadCompanion("/hr-staff.js", "data-hr-staff");
     /* after hr-staff.js: leave, cash advance and other requests from the staff site (2026-12-30) */
     loadCompanion("/hr-asks.js", "data-hr-asks");
+    /* the short menu: reads the buttons the others add to #nav (2026-12-30) */
+    loadCompanion("/hr-menu.js", "data-hr-menu");
   }
 
   var apiObj = {

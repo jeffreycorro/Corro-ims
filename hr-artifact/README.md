@@ -388,3 +388,12 @@ HR makes slides at `/presentations` on the staff site (corcondev-applicants), no
 - Do not add to this function: a log line, a `created_at`, a cookie read on the staff actions, or the code in an address.
 - What remains: Netlify's own request log keeps the address and time of visits for a while; only someone with the Netlify account can open it. It has no message text or name.
 - A name comes from the staff sign-in (a ten-minute pass from `/api/staff`), or is typed; HR sees which, and whether a typed name agrees with the 201.
+
+## The short menu (2026-12-30)
+
+`public/hr-menu.js` puts pages that do one job under one menu item, with tabs above the page. `GROUPS` at its top is the whole list.
+
+- The long list in `#nav` is still drawn, by `VIEWS` in `index.html` and by each companion's `ensureNav`, only hidden. The short menu reads it and clicks the button there. A new page still adds its button to `#nav`; add its key to `GROUPS` too, or it shows as a menu item of its own.
+- A page shown to one person only (Staff Messages) is in the menu only when its button is in `#nav`.
+- The number on a menu item is the red ones of its pages if there are any, otherwise the plain ones. Point at it for the breakdown.
+- If the file does not load, the long menu is there.
