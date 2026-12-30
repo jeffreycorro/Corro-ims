@@ -7,7 +7,7 @@
  * and "so that during presentation other staff cant see that hr is navigating
  * through portal".
  *
- * HR edits slides in the portal. Staff only ever see /present#t=<token>, which
+ * HR edits slides on the second HR site (/presentations). Staff only ever see /present#t=<token>, which
  * needs no sign-in and gets nothing but the slides:
  *   - speaker notes and hidden slides stay on the server
  *   - a line with [[something HR still has to fill in]] is left out
@@ -16,6 +16,8 @@
 
 const crypto = require("crypto");
 const notice = require("./notice-sign");
+const { APPLICANT_SITE } = require("./hire");
+const { sessionSecret, signSession, verifySession } = require("./session");
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{32,64}$/;
 const ID_RE = /^s_[a-f0-9]{24}$/;
@@ -89,11 +91,26 @@ function newLink(secret) {
 function linkOf(row, origin, secret) {
   if (!row.token_cipher) return "";
   try {
-    return (str(origin).replace(/\/+$/, "") || "https://corcondev-hr.netlify.app") + "/present#t=" + notice.openToken(row.token_cipher, notice.cipherSecret(secret));
+    return (str(origin).replace(/\/+$/, "") || APPLICANT_SITE) + "/present#t=" + notice.openToken(row.token_cipher, notice.cipherSecret(secret));
   } catch (e) { return ""; }
 }
 function summary(row, origin, secret) {
   return { id: row.id, title: row.title, rev: row.rev, count: (row.slides || []).length, gaps: gapCount(row.slides), updatedAt: row.updated_at, updatedBy: row.updated_by, url: linkOf(row, origin, secret) };
 }
 
-module.exports = { GAP_RE, ID_RE, KINDS, MAX_LINES, MAX_SLIDES, cleanSlide, cleanSlides, forShow, gapCount, hasGap, line, newId, newLink, safeImg, summary, tokenHash };
+/* The way into the slides room on the second site, which has no HR sign-in:
+     pass  for HR staff signed in there, or for whoever came through the door
+     door  a one-time jump from the HR portal, short because it is in an address
+   Signed with a key of its own, so it opens nothing else. */
+const PASS_MS = { staff: 10 * 60000, portal: 12 * 3600000, door: 2 * 60000 };
+function passKey(secret) {
+  const base = secret || sessionSecret();
+  return base ? sha256("hr-slides-room:" + base) : "";
+}
+function newPass(kind, by, now, secret) { return signSession({ kind: "slides-" + (kind === "door" ? "door" : "pass"), by: line(by, 160), exp: now.getTime() + PASS_MS[kind] }, passKey(secret)); }
+function readPass(token, kind, secret) {
+  const p = verifySession(str(token), passKey(secret));
+  return p && p.kind === "slides-" + kind ? { by: line(p.by, 160) || "HR" } : null;
+}
+
+module.exports = { newPass, readPass, GAP_RE, ID_RE, KINDS, MAX_LINES, MAX_SLIDES, cleanSlide, cleanSlides, forShow, gapCount, hasGap, line, newId, newLink, safeImg, summary, tokenHash };
