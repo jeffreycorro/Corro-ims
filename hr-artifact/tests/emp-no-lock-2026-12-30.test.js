@@ -33,3 +33,11 @@ test("the hire takes the number from the save, for the folder and the applicant"
   assert.ok(hire.indexOf('await put("employees",e.id,e)') < hire.indexOf("const no=e.empNo"));
   assert.ok(hire.indexOf("const no=e.empNo") < hire.indexOf("createEmpFolder(e)"));
 });
+
+test('every script on the page parses: one syntax error leaves the whole app on "Loading…"', () => {
+  const vm = require('node:vm');
+  const page = require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/index.html'), 'utf8');
+  const found = [...page.matchAll(/<script(?![^>]*src=)([^>]*)>([\s\S]*?)<\/script>/g)].filter(m => !/json|module/.test(m[1]));
+  assert.ok(found.length > 0);
+  for (const m of found) assert.doesNotThrow(() => new vm.Script(m[2]));
+});
