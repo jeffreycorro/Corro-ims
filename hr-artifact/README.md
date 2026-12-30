@@ -409,3 +409,11 @@ HR ticks **Head or engineer** under Staff Training, Sign-in cards. That person t
 - A page shown to one person only (Staff Messages) is in the menu only when its button is in `#nav`.
 - The number on a menu item is the red ones of its pages if there are any, otherwise the plain ones. Point at it for the breakdown.
 - If the file does not load, the long menu is there.
+
+## The back button (2026-12-31)
+
+`public/hr-back.js` puts "‹ Back" at the top left, the same look as the main portal and Motorpool. It makes a step in the browser's history each time `S.ui.view` changes, so a phone's own back does the same instead of leaving the portal.
+
+- Tabs, filters and another person on the same view are not steps. `KEEP` lists what is put back with a view.
+- While a form is open, going back does nothing, so nothing typed is lost.
+- A view that asks for a password asks again when you go back to it after it was locked.
