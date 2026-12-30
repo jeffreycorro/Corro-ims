@@ -363,10 +363,11 @@ HR prepares slides under Presentations, and shows them on `/present#t=<token>`: 
 
 ## Message desk: staff to management (2026-12-30)
 
-`/desk` (no sign-in) sends a request, concern, idea or complaint, with a name or anonymous. HR and Jeffrey read and answer under Staff Messages. It is not the portal's "Report a problem", which is about the software.
+`/desk` (no sign-in) sends a request, concern, idea or complaint, with a name or anonymous. Only Jeffrey reads and answers, under Staff Messages in the HR portal. It is not the portal's "Report a problem", which is about the software.
 
 - Rules: `netlify/lib/desk.js`. Endpoint: `netlify/functions/desk.js`. Pages: `public/desk.html`, `public/hr-desk.js`. Needs `supabase/migrations/20261230000040_hr_desk.sql`, which a deploy does not run.
-- Messages marked "about someone in HR" are read only on Jeffrey's own sign-in (`readsAll`). HR's screen does not show that they exist.
+- Only Jeffrey's own sign-in reads them (`isReader`), checked on the server. HR and the other admins get a 403 and see no menu.
+- Leave, cash advance, pay and certificates are not taken here: HR cannot read this desk.
 - Anonymous: no name, ID number, IP, device or time sent is stored. Readers get it at the next 8 AM, 12 NN or 5 PM. Anything a reader sees must come from visible messages only, or it gives away the time.
 - Do not add to this function: a log line, a `created_at`, a cookie read on the staff actions, or the code in an address.
 - What remains: Netlify's own request log keeps the address and time of visits for a while; only someone with the Netlify account can open it. It has no message text or name.

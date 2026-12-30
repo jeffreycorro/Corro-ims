@@ -3,9 +3,9 @@
 /**
  * /.netlify/functions/desk — staff messages to management (netlify/lib/desk.js).
  *
- * POST, anyone:        send {kind, topic, aboutHr, named, pass | name, empNo, text}
+ * POST, anyone:        send {kind, named, pass | name, empNo, text}
  *                      check {code}   answer {code, text}
- * POST, HR signed in:  list   open {id}   reply {id, text, close}   reopen {id}
+ * POST, Jeffrey only:  list   open {id}   reply {id, text, close}   reopen {id}
  *
  * The three staff actions never read the cookies and nothing here writes to
  * the function log: a log line has a time on it, which could point to the
@@ -14,8 +14,6 @@
 
 const crypto = require("crypto");
 const { json, readSession } = require("../lib/session");
-const { canAccessHr } = require("../lib/hr-access");
-const { actorFrom } = require("../lib/hr-operator");
 const { clientIp } = require("../lib/rate-limit");
 const supabase = require("../lib/supabase");
 const lib = require("../lib/desk");
@@ -38,8 +36,8 @@ function defaultStore() {
     async patch(row, patch) {
       return first(await supabase.rest({ method: "PATCH", path: TABLE, query: "id=eq." + enc(row.id) + "&rev=eq." + enc(row.rev), prefer: "return=representation", body: Object.assign({}, patch, { rev: row.rev + 1 }) }));
     },
-    async list(all, now) {
-      return (await supabase.rest({ method: "GET", path: TABLE, query: "show_at=lte." + enc(now.toISOString()) + (all ? "" : "&about_hr=is.false") + "&select=*&order=show_at.desc&limit=500" })) || [];
+    async list(now) {
+      return (await supabase.rest({ method: "GET", path: TABLE, query: "show_at=lte." + enc(now.toISOString()) + "&select=*&order=show_at.desc&limit=500" })) || [];
     },
     async employeeNo(id) {
       const row = await supabase.getDoc("employees", id);
@@ -72,7 +70,6 @@ function makeHandler(deps) {
   const store = deps.store || defaultStore();
   const now = deps.now || function () { return new Date(); };
   const session = deps.session || readSession;
-  const actor = deps.actor || actorFrom;
   const passOf = deps.pass || readPass;
   const tooMany = makeCounter();
 
@@ -122,23 +119,19 @@ function makeHandler(deps) {
 
       const who = session(event);
       if (!who) return json(401, { code: "needs_reauth", error: "Sign in to the HR portal first." });
-      if (!canAccessHr(who)) return json(403, { code: "not_granted", error: "Only HR and admin can open this." });
+      if (!lib.isReader(who)) return json(403, { code: "not_granted", error: "Only Jeffrey Corro can open these messages." });
       const view = function (row) { return lib.deskView(row, now()); };
       if (action === "list") {
-        const rows = (await store.list(lib.readsAll(who), now())).filter(function (r) { return lib.mayRead(r, who, now()); });
-        return json(200, { ok: true, all: lib.readsAll(who), messages: rows.map(view) });
+        const rows = (await store.list(now())).filter(function (r) { return lib.isShown(r, now()); });
+        return json(200, { ok: true, messages: rows.map(view) });
       }
       const find = async function () {
         const row = lib.ID_RE.test(String(body.id || "")) ? await store.byId(body.id) : null;
-        return lib.mayRead(row, who, now()) ? row : null;
+        return lib.isShown(row, now()) ? row : null;
       };
       if (action === "open") return (await change(find, function () { return { status: 200, patch: { seen_at: now().toISOString() } }; }, view)) || no(missing);
       if (action === "reopen") return (await change(find, function () { return { status: 200, patch: { closed_at: null } }; }, view)) || no(missing);
-      if (action === "reply") {
-        const by = actor(event, who, now());
-        if (!by.ok) return json(by.status, by.body);
-        return (await change(find, function (row) { return lib.replyPatch(row, body, who, by.name, now()); }, view)) || no(missing);
-      }
+      if (action === "reply") return (await change(find, function (row) { return lib.replyPatch(row, body, now()); }, view)) || no(missing);
       return json(400, { error: "Unknown action" });
     } catch (err) {
       const d = (err && err.details) || {};

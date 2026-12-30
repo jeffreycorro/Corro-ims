@@ -1,5 +1,6 @@
 /**
  * Message desk, the reading side (2026-12-30): what staff sent from /desk.
+ * Jeffrey only: for anybody else the server says no and the menu never shows.
  * Rules and who reads what: netlify/lib/desk.js. Loaded by claude-shim.js.
  * Needs public.hr_desk (supabase/migrations/20261230000040_hr_desk.sql).
  */
@@ -8,7 +9,8 @@
   "use strict";
   if (typeof window === "undefined" || window.__hrDesk) return;
   window.__hrDesk = true;
-  var VIEW = "desk", list = [], all = false, error = "", loaded = false, shut = false;
+  var VIEW = "desk", list = [], mine = false, error = "", loaded = false, shut = false;
+
 
   function str(v) { return v == null ? "" : String(v); }
   function esc(s) { return str(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -19,14 +21,14 @@
   function modalOpen() { return !!document.querySelector("#modal-root .modal"); }
   function call(body) {
     return fetch("/.netlify/functions/desk", { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(str(j.error) || "The HR server said no (" + r.status + ")."); return j; });
+      return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(str(j.error) || "The HR server said no (" + r.status + ")."); e.code = j.code; throw e; } return j; });
     });
   }
   function from(m) { return m.named ? m.name + " (ID " + m.empNo + ")" : "Anonymous"; }
   function keep(m) { list = list.map(function (x) { return x.id === m.id ? m : x; }); nav(); }
 
   function refresh() {
-    return call({ action: "list" }).then(function (o) { list = o.messages; all = o.all; error = ""; }, function (e) { error = e.message; }).then(function () {
+    return call({ action: "list" }).then(function (o) { list = o.messages; mine = true; error = ""; }, function (e) { if (e.code === "not_granted") { mine = false; list = []; } else error = e.message; }).then(function () {
       loaded = true;
       nav();
       if (S.ui.view === VIEW && !modalOpen()) draw();
@@ -35,7 +37,7 @@
 
   function nav() {
     var box = el("nav");
-    if (!box || !ready()) return;
+    if (!box || !ready() || !mine) return;
     var b = box.querySelector('[data-nav="' + VIEW + '"]');
     if (!b) {
       b = document.createElement("button");
@@ -52,15 +54,15 @@
 
   function draw() {
     var rows = list.filter(function (m) { return m.closed === shut; }).sort(function (a, b) { return (b.waiting - a.waiting) || str(b.lastAt).localeCompare(a.lastAt); });
-    var link = window.location.origin + "/desk";
+    var link = "https://corcondev-applicants.netlify.app/desk";
     var h = '<div class="card"><div class="card-h"><div class="seg"><button data-dk="open"' + (shut ? "" : ' class="on"') + '>Open</button><button data-dk="shut"' + (shut ? ' class="on"' : "") + '>Closed</button></div><button class="btn sm" data-dk="reload">Refresh</button>'
-      + '<span class="hint">' + (all ? "You see everything. HR does not see the ones marked Only you." : "Messages about someone in HR go to Jeffrey Corro only.") + "</span></div>";
+      + '<span class="hint">Only you can read these. HR cannot.</span></div>';
     if (error) h += '<div class="note" style="margin:12px">' + esc(error) + "</div>";
     if (!loaded) h += '<div class="empty">Loading…</div>';
     else if (!rows.length) h += '<div class="empty">' + (shut ? "No closed messages." : "No open messages. Staff write at " + esc(link) + ".") + "</div>";
     else h += '<div style="overflow-x:auto"><table><thead><tr><th>Type</th><th>From</th><th>Message</th><th>Last message</th><th>Status</th></tr></thead><tbody>' + rows.map(function (m) {
       var t = m.messages[m.messages.length - 1].text;
-      return '<tr data-dk="read" data-id="' + esc(m.id) + '" style="cursor:pointer"><td><b>' + esc(m.kind) + "</b>" + (m.topic ? "<br>" + esc(m.topic) : "") + "</td><td>" + esc(from(m)) + (m.aboutHr ? '<br><span style="color:var(--crit)">About HR. Only you.</span>' : "")
+      return '<tr data-dk="read" data-id="' + esc(m.id) + '" style="cursor:pointer"><td><b>' + esc(m.kind) + "</b>" + "</td><td>" + esc(from(m))
         + '</td><td><button type="button" class="btn sm" data-dk="read" data-id="' + esc(m.id) + '" style="float:right;margin-left:8px">Open</button>' + esc(t.length > 140 ? t.slice(0, 140) + "…" : t) + "</td><td>" + esc(when(m.lastAt)) + "</td><td>" + (m.closed ? "Closed" : m.isNew ? "<b>New</b>" : m.waiting ? "Needs a reply" : "Replied") + "</td></tr>";
     }).join("") + "</tbody></table></div>";
     el("view").innerHTML = h + "</div>";
@@ -71,10 +73,10 @@
     var who = m.signedIn ? esc(from(m)) + ". They signed in on the staff site." : m.named ? esc(from(m)) + (m.match ? ". The ID number matches this name on the 201." : '. <b style="color:var(--crit)">The ID number and name do not match the 201.</b> Check with them first.') + " They typed this without signing in."
       : "Anonymous. The portal does not know who sent this. Please do not try to find out.";
     openModal({
-      title: m.kind + (m.topic ? ": " + m.topic : ""),
+      title: m.kind,
       body: '<div class="note" style="margin-bottom:12px">' + who + "</div>" + m.messages.map(function (x) {
         var staff = x.from === "staff";
-        return '<div style="border:1px solid var(--line);border-radius:6px;padding:9px 12px;margin:0 0 8px;' + (staff ? "margin-right:40px" : "margin-left:40px;background:var(--accent-soft)") + ';white-space:pre-wrap;overflow-wrap:anywhere"><b style="display:block;font-size:11.5px">' + (staff ? (m.named ? esc(m.name) : "Anonymous") : esc(x.by)) + " · " + (staff && !m.named ? "received " : "") + esc(when(x.at)) + "</b>" + esc(x.text) + "</div>";
+        return '<div style="border:1px solid var(--line);border-radius:6px;padding:9px 12px;margin:0 0 8px;' + (staff ? "margin-right:40px" : "margin-left:40px;background:var(--accent-soft)") + ';white-space:pre-wrap;overflow-wrap:anywhere"><b style="display:block;font-size:11.5px">' + (staff ? (m.named ? esc(m.name) : "Anonymous") : "You") + " · " + (staff && !m.named ? "received " : "") + esc(when(x.at)) + "</b>" + esc(x.text) + "</div>";
       }).join("") + (m.closed ? "" : '<label for="dk-text" style="display:block;margin:12px 0 4px">Your reply. They read it with their private code.</label><textarea id="dk-text" rows="4" maxlength="4000" style="width:100%"></textarea>'),
       foot: m.closed ? '<button class="btn" id="dk-re">Open again</button>' : '<button class="btn" id="dk-close">Close message</button><button class="btn pri" id="dk-send">Send reply</button>',
     });
@@ -93,7 +95,7 @@
     var oldNav = window.renderNav, oldDraw = window.render;
     if (typeof oldNav === "function") window.renderNav = function () { var out = oldNav.apply(this, arguments); nav(); return out; };
     if (typeof oldDraw === "function") window.render = function () {
-      if (!ready() || S.ui.view !== VIEW) return oldDraw.apply(this, arguments);
+      if (!ready() || !mine || S.ui.view !== VIEW) return oldDraw.apply(this, arguments);
       window.renderNav();
       if (typeof window.setCrumb === "function") window.setCrumb("Staff Messages", "Requests, concerns, ideas and complaints");
       draw();
@@ -107,7 +109,7 @@
       else { shut = a === "shut"; draw(); }
     });
     var boot = setInterval(function () { if (ready()) { clearInterval(boot); refresh(); } }, 500);
-    setInterval(function () { if (document.visibilityState === "visible" && ready()) refresh(); }, 300000);
+    setInterval(function () { if (document.visibilityState === "visible" && ready() && (mine || error)) refresh(); }, 300000);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", attach); else attach();
 })();
