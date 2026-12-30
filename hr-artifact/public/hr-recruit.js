@@ -61,6 +61,11 @@
     return Array.prototype.slice.call((r || document).querySelectorAll(sel));
   }
 
+  /* the 201 name box of index.html; a plain box only where the page around it is missing (tests) */
+  function namePick(id, value, opt) {
+    if (typeof window !== "undefined" && typeof window.namePick === "function") return window.namePick(id, value, opt);
+    return '<input' + (id ? ' id="' + esc(id) + '"' : "") + ((opt && opt.attrs) || "") + ' value="' + esc(value || "") + '"' + (opt && opt.lock ? " readonly" : "") + ">";
+  }
   function esc(s) {
     return String(s == null ? "" : s)
       .replace(/&/g, "&amp;")
@@ -1788,9 +1793,7 @@
       '<div class="f"><label>Kind</label><select id="hr-recruit-staff-kind">' +
       kinds +
       "</select></div>" +
-      '<div class="f"><label>Recorded by</label><input id="hr-recruit-staff-by" value="' +
-      esc(by) +
-      '" placeholder="Your name"></div></div>' +
+      '<div class="f"><label>Recorded by</label>' + namePick("hr-recruit-staff-by", by) + '</div></div>' +
       '<div class="f"><label>New entry</label><textarea id="hr-recruit-staff-text" style="min-height:72px" placeholder="What you found, or what you observed."></textarea></div>' +
       '<div class="row"><button type="button" class="btn" id="hr-recruit-staff-add">Add to log</button>' +
       '<span class="lbl" id="hr-recruit-staff-status"></span></div></div>'
@@ -3106,11 +3109,7 @@
       '" type="datetime-local" value="' +
       esc(shownAt) +
       '"></div>' +
-      '<div class="f"><label>Interviewer</label><input id="' +
-      ids.by +
-      '" value="' +
-      esc(iv.interviewer || "") +
-      '" placeholder="Optional"></div>' +
+      '<div class="f"><label>Interviewer</label>' + namePick(ids.by, iv.interviewer) + '</div>' +
       '<div class="f"><label>Status</label><select id="' +
       ids.status +
       '">' +
@@ -4024,11 +4023,7 @@
       '<div class="f"><label>Reason</label><input id="' +
       prefix +
       '-reason" placeholder="Optional"></div>' +
-      '<div class="f"><label>Recorded by</label><input id="' +
-      prefix +
-      '-by" value="' +
-      esc(byName || "") +
-      '"></div></div>'
+      '<div class="f"><label>Recorded by</label>' + namePick(prefix + "-by", byName) + '</div></div>'
     );
   }
 
