@@ -7,6 +7,7 @@ const { json } = require("./session");
 const { createLimiter } = require("./rate-limit");
 const hrBotApprove = require("../../public/hr-bot-approve");
 const hrApprover = require("../../public/hr-approver");
+const hrRaise = require("../../public/hr-raise");
 const PDFLib = require("pdf-lib");
 
 const APPROVER = hrBotApprove.APPROVER_NAME;
@@ -1397,6 +1398,8 @@ async function listWaiting(deps) {
     if (link) item.pdf = link;
     if (row.kind === "doc" || row.kind === "contract") {
       item.series = row.series || "";
+      const up = (docreg[row.id] || {}).raise;
+      if (up) { item.effective = up.from; item.lines = up.lines.map(hrRaise.lineText); }
       item.approveAs = "doc";
     }
     if (!item.botCanApprove) item.note = "Approve this one in the HR portal, Approver tab.";
@@ -1464,6 +1467,19 @@ function hrDisburseSameNo(a, b) {
   return require("../../public/hr-doc-approval").sameNo(a, b);
 }
 
+/* A salary increase: the approved rates go on the 201 files. If this stops
+   halfway, the HR portal finishes it the next time it opens; a line already
+   saved is never added twice. */
+async function applyRaises(deps, id, rec) {
+  const today = deps.today || formatManilaDate();
+  for (const l of rec.raise.lines || []) {
+    const row = await deps.getDoc("employees", l.empId);
+    const next = row && row.data ? hrRaise.applyRaise(row.data, rec, today) : null;
+    if (next) await deps.setDoc("employees", l.empId, next);
+  }
+  await deps.setDoc("docreg", id, Object.assign({}, rec, { raise: Object.assign({}, rec.raise, { appliedOn: today }) }));
+}
+
 async function approveDoc(body, deps, dryRun) {
   const id = String(body.id || "").trim();
   if (!id || id.length > 80) throw fail(400, "A document id or number is required.", "bad_request");
@@ -1511,6 +1527,7 @@ async function approveDoc(body, deps, dryRun) {
     /* the register row keeps its own id: the portal opens and queues by it */
     const next = Object.assign({}, result.record, { id: found.id });
     await deps.setDoc("docreg", found.id, next);
+    if (next.raise) await applyRaises(deps, found.id, next);
     await writeAudit(deps, {
       itemId: rec.no || found.id,
       kind: "doc",

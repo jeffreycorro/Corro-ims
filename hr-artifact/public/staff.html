@@ -90,6 +90,9 @@
   .qrs .card{margin:0;text-align:center}
   .qr{display:inline-block;background:#fff;line-height:0;padding:6px}
   .qr svg{max-width:100%;height:auto}
+  .six{grid-template-columns:repeat(6,1fr);margin:8px 0 10px}
+  .six button small{display:block;font-weight:500;font-size:11px}
+  @media (max-width:560px){.six{grid-template-columns:repeat(3,1fr)}}
   .card:has(input:disabled) .wait{display:block}
   :focus-visible{outline:3px solid #6d8fd6;outline-offset:2px}
   @media print{body{background:#fff}.poster{display:block!important;text-align:center}.poster h1{font-size:34px}.poster p{font-size:20px}}
@@ -207,6 +210,7 @@
     todo.sort(function (a, b) { return (a.due || "9") < (b.due || "9") ? -1 : (a.due || "9") > (b.due || "9") ? 1 : 0; });
     page("<h1>" + esc(H.name) + '</h1><p class="meta">' + esc([H.position, H.empNo ? "Employee no. " + H.empNo : ""].filter(Boolean).join(" · ")) + "</p>"
       + '<section class="card"><h2>Requests</h2><div class="task"><span class="n">Leave, cash advance and other requests<small>File one, or see where yours is</small></span><a class="btn" href="#requests">Open</a></div></section>'
+      + (H.head || H.evals ? '<section class="card"><h2>My team' + (H.evals ? " (" + H.evals + ")" : "") + '</h2><div class="task"><span class="n">' + (H.head ? "Recommend a salary increase, or answer an evaluation" : "Evaluation reports HR asked you for") + "<small" + (H.evals ? ' class="late"><b>' + H.evals + (H.evals === 1 ? " evaluation" : " evaluations") + " waiting for your answer</b>" : ">See where yours are") + '</small></span><a class="btn' + (H.evals ? " pri" : "") + '" href="#team">Open</a></div></section>' : "")
       + '<section class="card"><h2>To do' + (todo.length ? " (" + todo.length + ")" : "") + "</h2>" + (todo.map(taskRow).join("") || "<p>" + (done.length ? "You finished everything. Thank you." + ceb("Nahuman na nimo ang tanan. Salamat.") : "HR has not given you anything yet." + ceb("Wala pay gihatag ang HR.")) + "</p>") + "</section>"
       + (done.length ? '<section class="card"><h2>Finished</h2>' + done.map(taskRow).join("") + "</section>" : "")
       + (H.qr ? '<section class="card"><h2>QR codes</h2><div class="task"><span class="n">Requests, time in and out, site report<small>Show them on this screen, or print them for a site</small></span><a class="btn" href="#qr">Open QR codes</a></div></section>' : "")
@@ -580,6 +584,124 @@
     flush().then(function () { return call({ action: "logout" }); }).then(function () { H = null; history.replaceState(null, "", location.pathname); signIn(); }, function (err) { trouble(err); });
   };
 
+  /* ---- heads and engineers: my team ---- */
+
+  var TOTEAM = '<p class="back"><a class="btn" href="#team">Back to my team</a></p>', T = null;
+  function team(sent) {
+    call({ action: "heads" }).then(function (r) {
+      T = r;
+      document.title = "My team · CORCONDEV Staff";
+      var todo = r.evals.filter(function (e) { return e.open; }), rest = r.evals.filter(function (e) { return !e.open; });
+      H.evals = todo.length;
+      page(BACK + "<h1>My team</h1>" + (sent ? '<div class="msg ok" role="status"><b>Sent to HR.</b>' + ceb("Napadala na sa HR.") + "</div>" : "")
+        + '<section class="card"><h2>Evaluation reports</h2>' + (todo.map(function (e) {
+          return '<div class="task"><span class="n">' + esc(e.name) + "<small>" + esc([e.no ? "ID " + e.no : "", e.position].filter(Boolean).join(" · ")) + '</small><small class="' + (e.back || e.due < H.today ? "late" : "") + '"><b>' + (e.back ? "HR sent it back: " + esc(e.note) : "Needed by " + esc(day(e.due))) + '</b></small></span><a class="btn pri" href="#eval=' + esc(e.id) + '">' + (e.started ? "Continue" : "Answer") + "</a></div>";
+        }).join("") || "<p>Nothing to answer." + ceb("Wala kay tubagon karon.") + "</p>")
+        + rest.map(function (e) { return '<div class="task"><span class="n">' + esc(e.name) + '<small class="ok"><b>Sent ' + esc(day(e.sentOn)) + "</b></small></span></div>"; }).join("") + "</section>"
+        + (r.may || r.raises.length ? '<section class="card"><h2>Salary increase</h2>' + (r.may ? '<p>Recommend someone who works well. HR checks it, then it goes for approval.' + ceb("Irekomenda ang maayo motrabaho. Susihon sa HR, unya aprobahan.") + '</p><div class="picks"><a class="btn pri" href="#recommend">Recommend someone</a></div>' : "") + '<div id="form-msg" aria-live="polite"></div>'
+          + r.raises.map(function (a) {
+            return '<div class="task"><span class="n">' + esc(a.name) + (a.no ? "<small>ID " + esc(a.no) + "</small>" : "") + "<small>" + esc(a.reason) + "</small>" + (a.add ? "<small>Suggested: " + peso(a.add) + " more a " + esc(a.per) + "</small>" : "") + '<small class="' + (a.state === "ok" ? "ok" : a.state === "no" ? "late" : "") + '"><b>' + esc(a.stateText) + "</b></small>" + (a.note ? '<small style="white-space:pre-line">HR says: ' + esc(a.note) + "</small>" : "") + "<small>Sent " + esc(day(a.sentOn)) + "</small></span>"
+              + (a.canCancel ? '<button type="button" data-unask="' + esc(a.id) + '">Cancel</button>' : "") + "</div>";
+          }).join("") + "</section>" : ""));
+      app.querySelectorAll("[data-unask]").forEach(function (b) {
+        b.onclick = function () {
+          if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Yes, cancel it"; return; }
+          b.disabled = true;
+          call({ action: "unask", id: b.dataset.unask }).then(function () { team(); }, function (err) { bad(err.message); b.disabled = false; });
+        };
+      });
+    }).catch(trouble);
+  }
+  function recommend() {
+    if (!T) { call({ action: "heads" }).then(function (r) { T = r; recommend(); }).catch(trouble); return; }
+    if (!T.may) { location.hash = "team"; return; }
+    var ref = sheetRef(), picked = "";
+    document.title = "Recommend a salary increase · CORCONDEV Staff";
+    page(TOTEAM + '<h1>Recommend a salary increase</h1><section class="card">'
+      + field("r-who", "Who (name and ID number)", "Kinsa", '<select id="r-who"><option value="">Choose from the list</option>' + T.people.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name + (p.no ? " · ID " + p.no : "")) + "</option>"; }).join("") + "</select>") + '<p class="hint" id="r-pos" style="margin:-8px 0 14px"></p>'
+      + field("r-reason", "Why this person deserves it", "Nganong angay siya", '<textarea id="r-reason" maxlength="1500"></textarea>')
+      + '<div class="two">' + field("r-add", "Suggested increase (₱)", "Pila ang idugang", '<input id="r-add" type="text" inputmode="decimal">', false) + field("r-per", "For each", "Matag", '<select id="r-per"><option value="day">Day</option><option value="month">Month</option></select>') + "</div>"
+      + '<div id="form-msg" aria-live="polite"></div><button type="button" class="pri" id="go">Send to HR</button><p class="hint" style="margin:12px 0 0">Only HR and management see this. Please do not promise anything to the person yet.' + ceb("Ayaw usa saaria ang tawo.") + "</p></section>");
+    $("r-who").onchange = function () {
+      picked = this.value; bad("");
+      var p = T.people.filter(function (x) { return x.id === picked; })[0];
+      $("r-pos").textContent = p ? [p.position, p.project].filter(Boolean).join(" · ") : "";
+    };
+    $("go").onclick = function () {
+      var go = this;
+      bad("");
+      if (!picked) { bad("Choose the person from the list."); $("r-who").focus(); return; }
+      go.disabled = true; go.textContent = "Sending…";
+      call({ action: "raise", ref: ref, form: { who: picked, reason: $("r-reason").value, add: $("r-add").value, per: $("r-per").value } }).then(function () { history.replaceState(null, "", "#team"); team(true); }, function (err) {
+        if (err.code === "signed_out") { trouble(err); return; }
+        bad(err.message); go.disabled = false; go.textContent = "Send to HR";
+      });
+    };
+  }
+
+  /* The company's Performance Evaluation Form, R43, on a phone. */
+  var RATE = [["1", "Poor"], ["2", "Fair"], ["3", "Satisfactory"], ["4", "Very good"], ["5", "Excellent"], ["0", "N/A"]];
+  function evaluation(id) {
+    call({ action: "eval", id: id }).then(function (v) {
+      if (!v.canAnswer) { location.hash = "team"; return; }
+      document.title = "Evaluation · CORCONDEV Staff";
+      var d = v.draft || {}, a = { rate: d.rate || {}, note: d.note || {}, comments: d.comments || {}, overall: d.overall || "", recommend: d.recommend || "", other: d.other || "" }, wait = null, busySave = null, over = false;
+      function rateRow(i, name, help) {
+        return '<section class="card" data-line="' + i + '"><p class="q">' + (i + 1) + ". " + esc(name) + "</p>" + (help ? '<p class="hint">' + esc(help) + "</p>" : "") + '<div class="rates six" role="group" aria-label="' + esc(name) + '">' + RATE.map(function (o) { return '<button type="button" data-rate="' + i + '" data-v="' + o[0] + '" aria-pressed="' + (String(a.rate[i]) === o[0]) + '">' + (o[0] === "0" ? "N/A" : o[0]) + "<small>" + (o[0] === "0" ? "Does not apply" : o[1]) + "</small></button>"; }).join("") + '</div><input type="text" data-note="' + i + '" maxlength="200" placeholder="Remark (optional)" aria-label="Remark" value="' + esc(a.note[i] || "") + '"></section>';
+      }
+      function radios(key, list) { return '<div role="group">' + list.map(function (o) { return '<button type="button" class="opt" data-one="' + key + '" data-v="' + esc(o) + '" aria-pressed="' + (a[key] === o) + '">' + esc(o) + "</button>"; }).join("") + "</div>"; }
+      page(TOTEAM + "<h1>Evaluate " + esc(v.name) + '</h1><p class="meta">' + esc([v.empNo ? "ID " + v.empNo : "", v.position, v.project, day(v.from) + " to " + day(v.to), "needed by " + day(v.due)].filter(Boolean).join(" · ")) + "</p>"
+        + (v.note ? '<div class="msg err">HR sent it back: ' + esc(v.note) + "</div>" : "") + (v.ask ? '<section class="card"><b>HR asks:</b> <span style="white-space:pre-line">' + esc(v.ask) + "</span></section>" : "")
+        + '<p class="hint">Confidential. The person you rate does not see this. Your answers are saved while you type.' + ceb("Sekreto kini. Dili makita sa imong gi-evaluate. Ma-save samtang nagsulat ka.") + "</p>"
+        + "<h2>Work</h2>" + v.form.core.map(function (c, i) { return rateRow(i, c[0], c[1]); }).join("")
+        + "<h2>Attitude</h2>" + v.form.traits.map(function (t, i) { return rateRow(v.form.core.length + i, t); }).join("")
+        + '<h2>Overall</h2><section class="card">' + radios("overall", v.form.overall) + "</section>"
+        + '<h2>Comments</h2><section class="card">' + v.form.comments.map(function (q, i) { return '<div class="f"><label for="c' + i + '">' + esc(q) + (v.needed.indexOf(i) < 0 ? ' <span class="hint">(optional)</span>' : "") + '</label><textarea id="c' + i + '" data-comment="' + i + '" maxlength="900">' + esc(a.comments[i] || "") + "</textarea></div>"; }).join("") + "</section>"
+        + '<h2>Your recommendation</h2><section class="card">' + radios("recommend", v.form.recommend) + '<div class="f" id="oth" style="margin-top:12px"' + (a.recommend === "Others, specify" ? "" : " hidden") + '><label for="other">Your other recommendation</label><input id="other" type="text" maxlength="200" value="' + esc(a.other) + '"></div></section>'
+        + '<section class="card"><label>Sign here with your finger' + ceb("Pirmahi diri gamit ang imong tudlo") + '</label><div class="pad" id="pad"><span class="x">×</span><span class="base"></span><canvas aria-label="Signature box"></canvas></div><div class="row" style="justify-content:flex-end;margin:6px 0 14px"><button type="button" id="clear">Clear</button></div>'
+        + '<label class="agree"><input type="checkbox" id="ok"><span>This is my honest evaluation of this person.' + ceb("Tinuod kini nga akong ebalwasyon.") + '</span></label><div style="height:12px"></div><div id="form-msg" aria-live="polite"></div><button type="button" class="pri" id="go">Send to HR</button><p class="hint" id="saved" aria-live="polite" style="margin:12px 0 0"></p></section>');
+      pad = makePad($("pad")); $("clear").onclick = function () { pad.clear(); };
+      function save() {
+        clearTimeout(wait); wait = null;
+        if (over) return Promise.resolve();
+        busySave = (busySave || Promise.resolve()).then(function () { return call({ action: "eval-save", id: id, answers: a }); }).then(function () { note("Saved"); }, function (err) { note("Not saved yet: " + err.message); });
+        return busySave;
+      }
+      function later() { note("Saving…"); clearTimeout(wait); wait = setTimeout(save, 1200); }
+      var root = $("pad").closest("main") || app;
+      root.querySelectorAll("[data-rate],[data-one]").forEach(function (b) {
+        b.onclick = function (ev) {
+          ev.stopPropagation();
+          if (b.dataset.rate) a.rate[b.dataset.rate] = Number(b.dataset.v); else a[b.dataset.one] = b.dataset.v;
+          b.parentNode.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+          if (b.dataset.one === "recommend") $("oth").hidden = a.recommend !== "Others, specify";
+          var card = b.closest("[data-line]"); if (card) card.classList.remove("bad");
+          later();
+        };
+      });
+      root.querySelectorAll("[data-note],[data-comment],#other").forEach(function (x) {
+        x.oninput = function () { if (x.id === "other") a.other = x.value; else if (x.dataset.note) a.note[x.dataset.note] = x.value; else a.comments[x.dataset.comment] = x.value; later(); };
+        x.onblur = function () { if (wait) save(); };
+      });
+      $("go").onclick = function () {
+        var go = this;
+        bad("");
+        var miss = v.form.core.concat(v.form.traits).map(function (x, i) { return i; }).filter(function (i) { return a.rate[i] == null; });
+        root.querySelectorAll("[data-line]").forEach(function (s) { s.classList.toggle("bad", miss.indexOf(+s.dataset.line) >= 0); });
+        if (miss.length) { bad("Rate every line first. " + miss.length + " left."); root.querySelector('[data-line="' + miss[0] + '"]').scrollIntoView({ block: "center" }); return; }
+        if (pad.empty()) { bad("Sign in the box first."); return; }
+        if (!$("ok").checked) { bad("Tick the box to confirm."); return; }
+        go.disabled = true; go.textContent = "Sending…";
+        clearTimeout(wait);
+        var png = pad.png();
+        (busySave || Promise.resolve()).then(function () { return call({ action: "eval-send", id: id, answers: a, signature: png, agree: true }); }).then(function () { over = true; history.replaceState(null, "", "#team"); team(true); }, function (err) {
+          if (err.code === "signed_out") { trouble(err); return; }
+          bad(err.message); go.disabled = false; go.textContent = "Send to HR";
+        });
+      };
+    }).catch(trouble);
+  }
+
   /* ---- which page ---- */
 
   function route() {
@@ -591,6 +713,9 @@
     else if (p.get("x")) exam(p.get("x"));
     else if (p.has("qr")) codes();
     else if (p.has("requests")) requests();
+    else if (p.has("team")) team();
+    else if (p.has("recommend")) recommend();
+    else if (p.get("eval")) evaluation(p.get("eval"));
     else if (p.get("new")) newAsk(p.get("new"));
     else home();
   }

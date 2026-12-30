@@ -193,7 +193,7 @@
      carry a picture. Notice of Decision, Written Warning, Written Reminder and
      plain memos print from text templates without those lines: they stay as
      they are until their forms get them. */
-  var APPROVAL_SERIES = { CON: "Contract", COE: "COE", NTE: "Notice to Explain", DM: "Disciplinary Memo", CM: "Company Memo" };
+  var APPROVAL_SERIES = { CON: "Contract", COE: "COE", NTE: "Notice to Explain", DM: "Disciplinary Memo", CM: "Company Memo", SIR: "Salary increase" };
 
   function isApprovalDoc(doc) {
     if (!doc || typeof doc !== "object") return false;
@@ -1446,6 +1446,14 @@
       }
     }
     await commit(host, found.coll, id, result.record);
+    /* a salary increase: the new rates go on the 201 files with this approval */
+    if (result.record.raise && host.hrRaise && typeof host.hrRaise.finish === "function") {
+      try {
+        await host.hrRaise.finish(id);
+      } catch (err) {
+        toast(host, (err && err.message) || "The new rates are not saved yet. Open Salary Increases to finish.", "err");
+      }
+    }
     if (src) {
       toast(
         host,

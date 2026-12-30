@@ -14553,7 +14553,8 @@ const DEFAULT_SERIES = [
   {key:"ALR", label:"Acceptance of Resignation", prefix:"ALR", pad:2, resetYearly:true, pattern:"{PREFIX}{YYYY}-{NNNN}"},
   {key:"RM",  label:"Written Reminder",       prefix:"RM",  pad:3, resetYearly:true, pattern:"{PREFIX}{YYYY}-{NNNN}"},
   {key:"RFFI",label:"Recommendation for Final Interview", prefix:"RFFI", pad:2, resetYearly:true, pattern:"{PREFIX}{YYYY} - {NNNN}"},
-  {key:"IR",  label:"Incident Report",         prefix:"IR",   pad:2, resetYearly:true, pattern:"{PREFIX}{YYYY} - {NNNN}"}
+  {key:"IR",  label:"Incident Report",         prefix:"IR",   pad:2, resetYearly:true, pattern:"{PREFIX}{YYYY} - {NNNN}"},
+  {key:"SIR", label:"Salary Increase Recommendation", prefix:"SIR", pad:2, resetYearly:true, pattern:"{PREFIX}{YYYY}-{NNNN}"}
 ];
 const DOCSTAT = ["Draft","Issued","Acknowledged","Superseded","Void"];
 
@@ -15125,7 +15126,8 @@ const FORM_MASTER_SEED = [
  {k:"attrec",    no:"R90", title:"Attendance Records",                       rev:"1.0", eff:"2026-12-07", owner:"HR"},
  {k:"otplan",    no:"R91", title:"Overtime Plan — Afternoon",                rev:"1.0", eff:"2026-12-07", owner:"HR"},
  {k:"otreport",  no:"R92", title:"Overtime Report — Morning",                rev:"1.0", eff:"2026-12-07", owner:"HR"},
- {k:"rfd",       no:"R93", title:"Request for Disbursement — Payroll",       rev:"1.0", eff:"2026-12-07", owner:"HR"}
+ {k:"rfd",       no:"R93", title:"Request for Disbursement — Payroll",       rev:"1.0", eff:"2026-12-07", owner:"HR"},
+ {k:"raise",     no:"R94", title:"Salary Increase Recommendation",           rev:"1.0", eff:"2026-12-30", owner:"HR"}
 ];
 /* A saved override wins field by field, and only where it says something. An
    override saved before a form had a number carries no:"" and eff:"" — read

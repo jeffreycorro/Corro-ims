@@ -288,7 +288,7 @@ function boardOf(staff, accessRows, items, records, now) {
       const r = recordFor(i, e.id, records);
       cells[i.kind + ":" + i.id] = Object.assign({ state: stateOf(i, r, now), id: r ? r.id : "", on: r ? str((r.result || {}).on) : "" }, i.kind === "exam" && r && r.status === "Done" ? scoreOf(r) : {});
     });
-    return { id: e.id, name: line(e.name, 160), empNo: line(e.empNo, 20), position: line(e.position, 120), office: isOffice(e), qr: !!a.can_qr, hr: isHrStaff(e),
+    return { id: e.id, name: line(e.name, 160), empNo: line(e.empNo, 20), position: line(e.position, 120), office: isOffice(e), qr: !!a.can_qr, head: !!a.can_head, hr: isHrStaff(e),
       access: a.pin_hash ? "Ready" : a.setup_hash && Date.parse(a.setup_expires_at) > now.getTime() ? "Code given" : "No code", lastIn: str(a.last_in_at), cells: cells };
   }).sort(function (a, b) { return a.name.localeCompare(b.name); });
 }

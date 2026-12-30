@@ -130,6 +130,10 @@
       host.printCOE(e, d.no, {});
       return true;
     }
+    if (d.seriesKey === "SIR" && host.hrRaise && typeof host.hrRaise.open === "function") {
+      host.hrRaise.open(d);
+      return true;
+    }
     if (d.seriesKey === "CM" && typeof host.printCompanyMemo === "function") {
       var memo = (d.refId && S.memos && S.memos[d.refId]) || values(S.memos).find(function (m) { return sameNo(m.no, d.no); });
       if (memo) {
@@ -193,7 +197,7 @@
       var reopen = function (id) {
         var S = store(host);
         var d = S.docreg && S.docreg[id];
-        if (d && !d.body && /^(COE|CM|NTE|DM)$/.test(str(d.seriesKey))) {
+        if (d && !d.body && /^(COE|CM|NTE|DM|SIR)$/.test(str(d.seriesKey))) {
           var prev = host.reopenDoc;
           host.reopenDoc = origReopen; /* open() falls back to the original, never back into here */
           try { if (open(host, d)) return; } finally { host.reopenDoc = prev; }

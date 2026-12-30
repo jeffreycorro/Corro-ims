@@ -389,6 +389,18 @@ HR makes slides at `/presentations` on the staff site (corcondev-applicants), no
 - What remains: Netlify's own request log keeps the address and time of visits for a while; only someone with the Netlify account can open it. It has no message text or name.
 - A name and ID number come only from the staff sign-in (a ten-minute pass from `/api/staff`), locked, never typed (Jeffrey, 30 Dec 2026: "name and id number should be locked"). Do not put a list of staff on this page: it opens without a sign-in.
 
+## Heads and engineers: salary increases and evaluation reports (2026-12-30)
+
+HR ticks **Head or engineer** under Staff Training, Sign-in cards. That person then has **My team** on the staff site (`#team`). Rules: `netlify/lib/heads.js`; endpoint: `netlify/functions/staff.js`; rows: `hr_staff_requests`, kinds `raise` and `eval`. Needs `supabase/migrations/20261230000060_hr_heads.sql`, which a deploy does not run, **before** the staff function is published (it reads `can_head`).
+
+- **Salary increase** (`public/hr-raise.js`, menu Payroll, Salary Increases). A head recommends a person with a reason and maybe an amount. No rate is ever sent to the staff site, and the head sees only the state. HR makes the list; sending it makes one `docreg` record, series `SIR`, with `raise: {from, lines}`, that waits like a COE.
+- Approving it (Approver tab or the chat door) puts both signatures on the form and one entry in `employee.rates` for each person, dated from its start, with `ref` = the form's id, so it is never added twice. `raise.appliedOn` says that all were saved. If it stops halfway, the HR portal finishes it when it is open.
+- `dailyRate`, which many screens read, follows a raise dated ahead on its day, when the HR portal is open. The payroll sheet reads `rates` by date.
+- The **Rate** button in People & Pay still changes a rate without approval.
+- **Evaluation report** (`public/hr-evals.js`, menu 201 Files, Evaluation Reports). HR asks a supervisor about one or more people. The supervisor needs a sign-in card, not the tick. The answers and signature print on the company's R43 form when HR files it (series `PE`, row `perfeval` on the 201). The register id comes with the request, so filing again continues the same one.
+- The words of R43 are in `index.html` (`PE_CORE`, `PE_TRAITS` and the rest) and in `heads.js`; a test keeps them the same.
+- The person rated never sees the report online and does not sign it there: part III is confidential.
+
 ## The short menu (2026-12-30)
 
 `public/hr-menu.js` puts pages that do one job under one menu item, with tabs above the page. `GROUPS` at its top is the whole list.
