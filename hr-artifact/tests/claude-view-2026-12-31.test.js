@@ -67,6 +67,9 @@ test("a function that nobody wrapped does not know the viewer", async () => {
 
 /* Every action word in every wrapped function, minus the reads listed here, is
    refused before the function runs. A new action is refused until added. */
+/* The staff side of the message desk needs no sign-in and must not look at one,
+   so the guard never sees it (its own test is below). */
+const NO_SIGN_IN = { desk: ["send", "check", "answer"] };
 const READS = {
   db: ["get", "list"], files: [], "daily-log": [], drive: ["search_files", "read_file_content", "download_file"], "drive-who": [], operator: ["status", "list", "touch", "switch"],
   "time-clock": ["roster", "list", "backup-status"], "site-report": ["start", "crew", "list"], hire: ["list", "get"], "contract-sign": ["status", "file"], "doc-sign": ["status"],
@@ -79,7 +82,7 @@ test("every other action is refused with 403", async () => {
     const src = fs.readFileSync(path.join(DIR, f + ".js"), "utf8");
     const words = new Set([...src.matchAll(/(?:action|op|tool) [!=]== "([^"]+)"/g)].map((m) => m[1]).concat("anything", f === "daily-log" ? [] : ""));
     for (const w of words) {
-      if (READS[f].includes(w)) continue;
+      if (READS[f].includes(w) || (NO_SIGN_IN[f] || []).includes(w)) continue;
       const r = await require(path.join(DIR, f)).handler(ev({ action: w, op: w, tool: w }, { cookie }));
       assert.equal(r.statusCode, 403, f + " " + w);
       assert.equal(JSON.parse(r.body).code, "view_only", f + " " + w);
@@ -137,10 +140,28 @@ test("message desk: only messages sent after staff were told, and only to look",
   delete process.env.CLAUDE_DESK_FROM;
 });
 
+test("message desk: the live function never reads the cookie when staff send, check or answer", async () => {
+  const cookie = await signIn();
+  const post = async (body) => {
+    const seen = [];
+    const headers = new Proxy({ cookie, "x-forwarded-for": "203.0.113.9" }, { get: (t, k) => { seen.push(String(k).toLowerCase()); return t[k]; } });
+    const out = await deskFn.handler({ httpMethod: "POST", headers, body: typeof body === "string" ? body : JSON.stringify(body) });
+    return { status: out.statusCode, cookie: seen.includes("cookie") };
+  };
+  /* none of these reaches the database: the text and the codes are refused first */
+  assert.deepEqual(await post({ action: "send", kind: "concern", named: false, text: "" }), { status: 400, cookie: false });
+  for (const action of ["check", "answer"]) assert.deepEqual(await post({ action, code: "x", text: "hello" }), { status: 404, cookie: false }, action);
+  assert.deepEqual(await post("{"), { status: 400, cookie: false });
+  for (const action of ["open", "reply", "reopen", "", "other"]) assert.deepEqual(await post({ action, id: "m_" + "a".repeat(24) }), { status: 403, cookie: true }, action);
+});
+
 test("the pages tell staff who reads a message", () => {
   for (const f of ["desk.html", "ask.html", "ask-poster.html", "staff.html"]) {
     const s = fs.readFileSync(path.join(__dirname, "../public", f), "utf8");
     assert.match(s, /AI assistant/, f);
     assert.doesNotMatch(s, /Only Jeffrey Corro (can read|sees)|Only the owner reads|Jeffrey Corro ra ang makabasa/, f);
   }
+  const d = fs.readFileSync(path.join(__dirname, "../public/desk.html"), "utf8");
+  assert.doesNotMatch(d, /Jeffrey Corro gets it/, "the anonymous note and the sent page name both");
+  assert.equal(d.split("Jeffrey Corro and the AI assistant Claude get it").length, 3);
 });

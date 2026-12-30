@@ -101,7 +101,7 @@ function makeHandler(deps) {
       try { body = JSON.parse(event.body || "{}") || {}; } catch (e) { return json(400, { code: "bad_request", error: "That did not arrive whole. Try again." }); }
       const action = String(body.action || "");
 
-      if (action === "send" || action === "check" || action === "answer") {
+      if (STAFF_ACTIONS.indexOf(action) >= 0) {
         if (tooMany(event, action === "check" ? "c" : "s", action === "check" ? MAX_CHECKS : MAX_SENDS, now().getTime())) return json(429, { code: "rate_limited", error: "Too many messages from this place. Try again in an hour." });
         if (action === "send") return await send(body);
         const hash = lib.codeHash(body.code);
@@ -139,4 +139,17 @@ function makeHandler(deps) {
 }
 
 exports.makeHandler = makeHandler;
-exports.handler = require("../lib/claude-view").guard(makeHandler(), { reads: ["list"] });
+
+/* The guard reads the session cookie, so the staff actions must not pass
+   through it. Without the guard a view-only session counts as signed out. */
+const STAFF_ACTIONS = ["send", "check", "answer"];
+function route(plain, guarded) {
+  return async function (event, context) {
+    let body = null;
+    try { body = JSON.parse(event.body || "{}"); } catch (e) { return plain(event, context); }
+    const staff = STAFF_ACTIONS.indexOf(String((body && body.action) || "")) >= 0;
+    return (staff ? plain : guarded)(event, context);
+  };
+}
+const main = makeHandler();
+exports.handler = route(main, require("../lib/claude-view").guard(main, { reads: ["list"] }));

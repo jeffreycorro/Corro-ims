@@ -381,11 +381,11 @@ HR makes slides at `/presentations` on the staff site (corcondev-applicants), no
 `/desk` (no sign-in) sends a request, concern, idea or complaint, with a name or anonymous. Only Jeffrey answers, under Staff Messages in the HR portal; Claude's view-only sign-in reads along (below), and every page that offers the desk says so. It is not the portal's "Report a problem", which is about the software.
 
 - Rules: `netlify/lib/desk.js`. Endpoint: `netlify/functions/desk.js`. Pages: `public/desk.html`, `public/hr-desk.js`. Needs `supabase/migrations/20261230000040_hr_desk.sql`, which a deploy does not run.
-- Only Jeffrey's own sign-in reads them (`isReader`), and Claude's to look (`isHelper`), checked on the server. Claude gets only messages sent after `CLAUDE_DESK_FROM`, because staff were told "only Jeffrey" before that; unset, it gets none. HR and the other admins get a 403 and see no menu.
+- Only Jeffrey's own sign-in reads them (`isReader`), and Claude's to look (`isHelper`), checked on the server. Claude gets only messages sent after `CLAUDE_DESK_FROM`, because staff were told "only Jeffrey" before that; unset, it gets none. Set it some hours after the staff site upload that changed the wording: a phone that already had the page open shows the old words until it is reloaded. HR and the other admins get a 403 and see no menu.
 - One QR for everybody and every place: `public/ask-poster.html`, an A4 poster for `/ask`. Do not add a site or a code to its address: a scan must not show where it came from.
 - Leave, cash advance, pay and certificates are not taken here: HR cannot read this desk.
 - Anonymous: no name, ID number, IP, device or time sent is stored. Readers get it at the next 8 AM, 12 NN or 5 PM. Anything a reader sees must come from visible messages only, or it gives away the time.
-- Do not add to this function: a log line, a `created_at`, a cookie read on the staff actions, or the code in an address.
+- Do not add to this function: a log line, a `created_at`, a cookie read on the staff actions (`exports.handler` sends those three past Claude's guard, which reads the cookie), or the code in an address.
 - What remains: Netlify's own request log keeps the address and time of visits for a while; only someone with the Netlify account can open it. It has no message text or name.
 - A name and ID number come only from the staff sign-in (a ten-minute pass from `/api/staff`), locked, never typed (Jeffrey, 30 Dec 2026: "name and id number should be locked"). Do not put a list of staff on this page: it opens without a sign-in.
 
