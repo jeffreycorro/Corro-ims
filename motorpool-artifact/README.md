@@ -36,6 +36,10 @@ Do not drop a second app beside it. Do not commit a parallel Motorpool UI.
 4. Netlify rebuilds the **separate** site (base directory `motorpool-artifact`, publish `public`). Replacing the HTML and pushing **is** the app redeploy — there is no SPA build step.
 5. Confirm the live title is still **Corcondev Motorpool** and that Yard / Office / VRF still render. If you added a new companion script, add its `<script>` tag only in the host wrapper, not by editing artifact logic.
 
+### Menu (2026-12-30 a)
+
+One line per job, its pages as tabs above the page. `YARD` and `OFFICE` in `public/index.html` still list every page (name, icon, count); `YARD_MENU` and `OFFICE_MENU` group them. A page left out of the groups gets its own line.
+
 ### 2. Keep the shim tags (one-step wrap)
 
 Inside `<head>` of that real `index.html`, **before any other scripts**, keep:

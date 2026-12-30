@@ -92,6 +92,16 @@ button,input,select,textarea{font:inherit;color:inherit}
 .nav button[aria-current="true"] .ic{color:var(--accent-700)}
 .nav button .cnt{margin-left:auto;font-family:var(--font-mono);font-size:10px;color:var(--accent-700)}
 .nav button.locked .ic{opacity:.45}
+/* the pages of one menu line */
+.viewtabs{display:flex;gap:var(--space-1);padding:var(--space-3) var(--space-6) 0;max-width:1260px;
+  overflow-x:auto;scrollbar-width:none}
+.viewtabs[hidden]{display:none}
+.viewtabs::-webkit-scrollbar{display:none}
+.viewtabs button{flex:none;padding:10px 12px;border:0;border-bottom:3px solid transparent;background:transparent;
+  font-family:var(--font-heading);font-weight:600;font-size:15px;color:var(--text-muted);cursor:pointer;white-space:nowrap}
+.viewtabs button:hover{color:var(--text)}
+.viewtabs button[aria-current="page"]{color:var(--accent-900);border-bottom-color:var(--accent)}
+.viewtabs .cnt{margin-left:6px;font-family:var(--font-mono);font-size:10px;color:var(--accent-700)}
 .railfoot{margin-top:auto;padding:var(--space-3) var(--space-4);border-top:1px solid var(--divider)}
 
 .main{min-width:0;display:flex;flex-direction:column}
@@ -252,9 +262,12 @@ svg text{font-family:var(--font-body)}
   .navgrp{padding:var(--space-1)}
   .navgrp .lbl{display:none}
   .nav{flex-direction:row;flex-wrap:wrap}
+  /* side by side, not one whole row each: the page itself starts higher on a phone */
+  .nav button{width:auto;gap:var(--space-2);padding:10px}
   .railfoot{margin-top:0;border-top:0;padding:var(--space-1) var(--space-2)}
   .split,.f3,.f2{grid-template-columns:1fr}
   .content{padding:var(--space-4)}
+  .viewtabs{padding:var(--space-2) var(--space-4) 0}
   h2{font-size:24px} .stat .v{font-size:26px}
   .vrf-log-project{max-width:9.5rem}
 }
@@ -464,6 +477,7 @@ svg text{font-family:var(--font-body)}
       <div style="flex:1;min-width:240px"><b>A newer version of the portal is out.</b> This page is running <span class="mono" id="buildMine"></span>; the latest is <span class="mono" id="buildLatest"></span>. Reload to get the fixes. If this message stays after reloading, close the portal and open it again from its link.</div>
       <button class="btn sm" id="buildReload">Reload the page</button>
     </div>
+    <nav class="viewtabs" id="viewTabs" aria-label="Pages of this menu item" hidden></nav>
     <div class="content" id="view"></div>
   </div>
 </div>
@@ -485,7 +499,7 @@ var CONTAINER_L = 20, REORDER_L = 200, CRITICAL_L = 80;
    This label is inside the page function. The shim reads window.BUILD when it
    sends a save. Without that copy every save goes out with an empty build and
    the server answers "Reload the page". */
-var BUILD = "2026-12-14 b";
+var BUILD = "2026-12-30 a";
 try { window.BUILD = BUILD; } catch (e) {}
 var DAY = 86400000, MO = 30.44;
 
@@ -10227,20 +10241,66 @@ var OFFICE=[
   {id:"plan",    ic:"⏱", label:"Maintenance plan"},
   {id:"health",  ic:"⚑", label:"Data health"}
 ];
+/* The menu: one line for each job. A line with several pages opens the first one,
+   and #viewTabs shows them all as tabs above the page. YARD and OFFICE stay the
+   list of every page; a page missing here gets its own line, so none can be lost.
+   countOf: whose number the line shows, where adding the tabs' numbers would count
+   the same thing twice (Approvals already counts the cancellation requests). */
+var YARD_MENU=[
+  {ic:"▦", label:"Today",        tabs:["yard","remind","tasks"]},
+  {ic:"✎", label:"New VRF",      tabs:["vrf"]},
+  {ic:"▤", label:"VRFs",         tabs:["rsv","unliq","vrflog"]},
+  {ic:"⛽", label:"Fuel",         tabs:["fuel"]},
+  {ic:"⚠", label:"Workshop",     tabs:["down","store"]},
+  {ic:"☷", label:"Fleet",        tabs:["fleet","parts"]},
+  {ic:"✦", label:"Ask the log",  tabs:["ask"]}
+];
+var OFFICE_MENU=[
+  {ic:"✔", label:"Approvals",           tabs:["approve","cxllog"], countOf:"approve"},
+  {ic:"◫", label:"Spend & reports",     tabs:["spend","vrfrpt","health"]},
+  {ic:"◴", label:"Fuel figures",        tabs:["fuelecon","fuelaudit","consume"]},
+  {ic:"▨", label:"Stock & maintenance", tabs:["inv","plan"]}
+];
+function menuLines(menu,pages){
+  var used={};
+  var lines=menu.map(function(m){
+    return {ic:m.ic,label:m.label,countOf:m.countOf,pages:m.tabs.map(function(id){
+      used[id]=1;
+      return pages.filter(function(p){ return p.id===id; })[0];
+    }).filter(Boolean)};
+  }).filter(function(m){ return m.pages.length; });
+  pages.forEach(function(p){ if(!used[p.id]) lines.push({ic:p.ic,label:p.label,pages:[p]}); });
+  return lines;
+}
+function pageCount(p){ return (S.ready&&p.count&&p.count())||0; }
 function buildNav(){
-  [["#navYard",YARD,false],["#navOffice",OFFICE,true]].forEach(function(g){
-    var n=$(g[0]); n.innerHTML="";
-    g[1].forEach(function(it){
+  var tabs=$("#viewTabs"); tabs.innerHTML=""; tabs.hidden=true;
+  [["#navYard",YARD,YARD_MENU,false],["#navOffice",OFFICE,OFFICE_MENU,true]].forEach(function(g){
+    var n=$(g[0]), locked=g[3]&&!S.office; n.innerHTML="";
+    menuLines(g[2],g[1]).forEach(function(m){
+      var here=m.pages.some(function(p){ return p.id===S.view; });
       var b=el("button");
-      b.setAttribute("aria-current", S.view===it.id ? "true":"false");
-      if(g[2]&&!S.office) b.className="locked";
-      b.appendChild(el("span","ic", g[2]&&!S.office ? "○" : it.ic));
-      b.appendChild(el("span",null,it.label));
-      var c=S.ready&&it.count&&it.count();
-      if(c) { var s=el("span","cnt",String(c)); b.appendChild(s); }
-      b.addEventListener("click",function(){ go(it.id); });
+      b.setAttribute("aria-current", here ? "true":"false");
+      if(locked) b.className="locked";
+      b.appendChild(el("span","ic", locked ? "○" : m.ic));
+      b.appendChild(el("span",null,m.label));
+      var c=m.pages.reduce(function(t,p){
+        return m.countOf&&p.id!==m.countOf ? t : t+pageCount(p); },0);
+      if(c) b.appendChild(el("span","cnt",String(c)));
+      b.addEventListener("click",function(){ go(m.pages[0].id); });
       n.appendChild(b);
+      if(here&&m.pages.length>1&&!locked) buildTabs(tabs,m.pages);
     });
+  });
+}
+function buildTabs(box,pages){
+  box.hidden=false;
+  pages.forEach(function(p){
+    var b=el("button",null,p.label), c=pageCount(p);
+    b.setAttribute("aria-current", S.view===p.id ? "page":"false");
+    if(c) b.appendChild(el("span","cnt",String(c)));
+    b.addEventListener("click",function(){ go(p.id); });
+    box.appendChild(b);
   });
 }
 function go(v){
