@@ -38,7 +38,7 @@ function world() {
   ];
   const copy = (v) => structuredClone(v);
   const store = {
-    employees: async () => copy(w.employees), tombstones: async () => ({}), resources: async () => copy(w.resources), exams: async () => copy(w.exams),
+    employees: async () => copy(w.employees), tombstones: async () => ({}), resources: async () => copy(w.resources), exams: async () => copy(w.exams), asks: async () => [],
     access: async (id) => copy(w.access[id]) || null,
     accessBySetup: async (h) => copy(Object.values(w.access).find((a) => a.setup_hash === h)) || null,
     accessAll: async () => copy(Object.values(w.access)),

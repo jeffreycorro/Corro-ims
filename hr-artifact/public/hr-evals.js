@@ -13,7 +13,7 @@
  *
  * Rules: netlify/lib/heads.js. Loaded by claude-shim.js after hr-asks.js.
  */
-/* global S, TODAY, put, allocate, openModal, closeModal, askConfirm, atWork, longDate, pfHead, pfTitle, pfWrap, pfControl, pfISO, pfNote, pfRows, pfBand, pfSign, pfFoot, pfCheckRows, printDoc, savePDF */
+/* global S, TODAY, put, allocate, openModal, closeModal, askConfirm, activeEmps, unadopted, longDate, pfHead, pfTitle, pfWrap, pfControl, pfISO, pfNote, pfRows, pfBand, pfSign, pfFoot, pfCheckRows, printDoc, savePDF */
 (function (root, factory) {
   var api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;
@@ -31,6 +31,8 @@
 
   function str(v) { return v == null ? "" : String(v); }
   function esc(s) { return str(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  /* everybody employed now, also those the attendance has not seen lately */
+  function staff() { var out = unadopted().map(function (e) { return e.id; }); return activeEmps().filter(function (e) { return out.indexOf(e.id) < 0; }); }
   function el(id) { return document.getElementById(id); }
   function toast(m, k) { if (typeof window.toast === "function") window.toast(m, k); }
   function day(iso) {
@@ -53,7 +55,7 @@
 
   function paper(a, form, no) {
     var p = a.payload, x = p.answers || {}, s = p.score, n = 0;
-    var head = '<tr><td class="pf-l" style="text-align:center">No.</td><td style="font-weight:700;text-align:center">Indicator</td>' + [1, 2, 3, 4, 5].map(function (k) { return '<td style="width:26px;text-align:center;font-weight:700">' + k + "</td>"; }).join("") + '<td style="width:20%;font-weight:700;text-align:center">Remarks</td></tr>';
+    var head = '<tr><td style="width:34px;font-weight:700;text-align:center">No.</td><td style="font-weight:700;text-align:center">Indicator</td>' + [1, 2, 3, 4, 5].map(function (k) { return '<td style="width:26px;text-align:center;font-weight:700">' + k + "</td>"; }).join("") + '<td style="width:20%;font-weight:700;text-align:center">Remarks</td></tr>';
     var lines = function (list) {
       return '<table class="pf-t">' + head + list.map(function (it, i) {
         var k = n++, v = x.rate ? x.rate[k] : null, note = (x.note || {})[k];
@@ -75,7 +77,7 @@
       + pfBand("III. RECOMMENDATIONS") + pfNote("<b>Confidential — not to be shown to the employee being rated.</b>")
       + pfCheckRows("Recommendation", form.recommend.map(function (o) { return o === "Others, specify" && x.recommend === o ? rec : o; }), rec)
       + pfBand("SIGNATURES")
-      + pfSign([{ who: "Immediate Supervisor (Rater)", name: a.person_name, role: p.position || "Signature over printed name", src: a.signature, date: p.sentOn ? longDate(p.sentOn) : "" }, { who: "Department / Division Head", name: S.settings.hrHead || "", role: "Signature over printed name", date: "" }])
+      + pfSign([{ who: "Immediate Supervisor (Rater)", name: a.person_name, role: p.position || "Signature over printed name", src: a.signature, date: p.sentOn ? longDate(p.sentOn) : "" }, { who: "Department / Division Head", name: "", role: "Signature over printed name", date: "" }])
       + pfFoot("Performance Evaluation No.", no) + pfISO("evaluation");
   }
 
@@ -105,7 +107,7 @@
   function sect(t, more) { return '<div class="sect-h"><h2>' + t + '</h2><span class="rule"></span>' + (more || "") + "</div>"; }
   function sub(t) { return '<div class="lbl" style="text-transform:none;letter-spacing:0">' + t + "</div>"; }
   function table(rows, none) { return '<div class="card">' + (rows.length ? '<div class="tw"><table><thead><tr><th>Who</th><th>Supervisor</th><th>Period</th><th>Status</th><th></th></tr></thead><tbody>' + rows.join("") + "</tbody></table></div>" : '<div class="empty">' + none + "</div>") + "</div>"; }
-  function row(r, status, tools) { var p = r.payload; return '<tr><td class="nm">' + esc(p.forName) + sub(esc(p.forPosition)) + "</td><td>" + esc(r.person_name) + "</td><td>" + esc(day(p.from) + " to " + day(p.to)) + "</td><td>" + status + '</td><td style="white-space:nowrap">' + tools + "</td></tr>"; }
+  function row(r, status, tools) { var p = r.payload; return '<tr><td class="nm">' + esc(p.forName) + sub(esc([p.forNo ? "ID " + p.forNo : "", p.forPosition].filter(Boolean).join(" · "))) + "</td><td>" + esc(r.person_name) + "</td><td>" + esc(day(p.from) + " to " + day(p.to)) + "</td><td>" + status + '</td><td style="white-space:nowrap">' + tools + "</td></tr>"; }
   function viewHtml() {
     var err = st.error ? '<div class="note" style="border-left-color:var(--crit)">' + esc(st.error) + "</div>" : "";
     if (!st.rows) return err || '<div class="card"><div class="empty">Loading…</div></div>';
@@ -145,12 +147,12 @@
   }
 
   function askNew() {
-    var list = atWork().slice().sort(function (a, b) { return str(a.name).localeCompare(str(b.name)); }), y = Number(TODAY.slice(0, 4));
-    var name = function (e) { return str(e.name) + (e.position ? " · " + e.position : ""); };
+    var list = staff().sort(function (a, b) { return str(a.name).localeCompare(str(b.name)); }), y = Number(TODAY.slice(0, 4));
+    var name = function (e) { return str(e.name) + (e.empNo ? " · ID " + e.empNo : " · no ID number") + (e.position ? " · " + e.position : ""); };
     var due = new Date(Date.parse(TODAY + "T00:00:00Z") + 7 * 86400000).toISOString().slice(0, 10);
     openModal({ title: "Ask for an evaluation", wide: true,
       body: '<div class="stack"><div class="f"><label for="ev-sup">Supervisor who answers</label><select id="ev-sup"><option value="">Choose one</option>' + list.map(function (e) { return '<option value="' + esc(e.id) + '">' + esc(name(e)) + "</option>"; }).join("") + '</select></div><div class="grid3"><div class="f"><label for="ev-from">Period from</label><input id="ev-from" type="date" value="' + y + '-01-01"></div><div class="f"><label for="ev-to">to</label><input id="ev-to" type="date" value="' + TODAY + '"></div><div class="f"><label for="ev-due">Needed by</label><input id="ev-due" type="date" min="' + TODAY + '" value="' + due + '"></div></div>'
-        + '<div class="f"><label for="ev-find">People to evaluate</label><input id="ev-find" type="text" autocomplete="off" placeholder="Type to find a name"><div id="ev-list" style="max-height:230px;overflow:auto;border:1px solid var(--line2);border-radius:4px;margin-top:6px;padding:4px 8px">' + list.map(function (e) { return '<label data-n="' + esc(name(e).toLowerCase()) + '" style="display:flex;gap:8px;align-items:center;padding:4px 0;font-size:13px"><input type="checkbox" value="' + esc(e.id) + '" style="width:auto">' + esc(name(e)) + "</label>"; }).join("") + '</div><span class="hint" id="ev-count">Nobody ticked yet</span></div>'
+        + '<div class="f"><label for="ev-find">People to evaluate</label><input id="ev-find" type="text" autocomplete="off" placeholder="Type a name or ID number to shorten the list"><div id="ev-list" style="max-height:230px;overflow:auto;border:1px solid var(--line2);border-radius:4px;margin-top:6px;padding:4px 8px">' + list.map(function (e) { return '<label data-n="' + esc(name(e).toLowerCase()) + '" style="display:flex;gap:8px;align-items:center;padding:4px 0;font-size:13px"><input type="checkbox" value="' + esc(e.id) + '" style="width:auto">' + esc(name(e)) + "</label>"; }).join("") + '</div><span class="hint" id="ev-count">Nobody ticked yet</span></div>'
         + '<div class="f"><label for="ev-ask">Note to the supervisor (optional)</label><textarea id="ev-ask" maxlength="600"></textarea></div></div>',
       foot: '<button type="button" class="btn" id="ev-no">Close</button><button type="button" class="btn pri" id="ev-send">Send to the supervisor</button>' });
     var ticked = function () { return [].slice.call(el("ev-list").querySelectorAll("input:checked")).map(function (x) { return x.value; }); };
@@ -203,8 +205,10 @@
         host.renderNav();
         if (typeof host.setCrumb === "function") host.setCrumb("Evaluation Reports", "Asked from supervisors, answered and signed on the staff site");
         el("view").innerHTML = viewHtml();
+        if (!st.here) { st.here = true; refresh().then(function () { redraw(); }); }
         return;
       }
+      st.here = false;
       return drawn.apply(this, arguments);
     };
     document.addEventListener("click", function (ev) { var t = ev.target.closest && ev.target.closest("[data-eval]"); if (t) { ev.preventDefault(); onClick(t); } });

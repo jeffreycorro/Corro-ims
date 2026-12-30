@@ -16,7 +16,7 @@
  *
  * Loaded by claude-shim.js after hr-asks.js and hr-approver.js.
  */
-/* global S, TODAY, put, allocate, currentRate, fmtRate, openModal, closeModal, askConfirm, atWork, flipName, longDate, empPosition, pfHead, pfTitle, pfWrap, pfControl, pfISO, pfNote, memoChain, printDoc, savePDF */
+/* global S, TODAY, put, allocate, currentRate, fmtRate, openModal, closeModal, askConfirm, activeEmps, unadopted, flipName, longDate, empPosition, pfHead, pfTitle, pfWrap, pfControl, pfISO, pfNote, memoChain, printDoc, savePDF */
 (function (root, factory) {
   var api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;
@@ -34,6 +34,8 @@
 
   function str(v) { return v == null ? "" : String(v); }
   function esc(s) { return str(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  /* everybody employed now, also those the attendance has not seen lately */
+  function staff() { var out = unadopted().map(function (e) { return e.id; }); return activeEmps().filter(function (e) { return out.indexOf(e.id) < 0; }); }
   function el(id) { return document.getElementById(id); }
   function toast(m, k) { if (typeof window.toast === "function") window.toast(m, k); }
   function peso(n) { return "₱" + Number(n || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
@@ -235,13 +237,13 @@
     var h = st.error ? '<div class="note" style="border-left-color:var(--crit)">' + esc(st.error) + "</div>" : "";
     h += sect("Recommended by heads and engineers", btn("reload", "Refresh")) + table(["Who", "Reason", "From", ""], waiting().map(function (r) {
       var p = r.payload;
-      return '<tr><td class="nm">' + esc(p.forName) + sub(esc(p.forPosition)) + '</td><td style="white-space:pre-wrap;overflow-wrap:anywhere;max-width:420px">' + esc(p.reason) + (p.add ? sub("Suggested: " + peso(p.add) + " more a " + esc(p.per)) : "") + "</td><td>" + esc(r.person_name) + sub(esc(day(p.sentOn))) + '</td><td style="white-space:nowrap">' + (used[r.id] ? pill("acc", "On the list below") : btn("take", "Add to the list", { pri: 1, id: r.id }) + " " + btn("back", "Send back", { id: r.id })) + "</td></tr>";
+      return '<tr><td class="nm">' + esc(p.forName) + sub(esc([p.forNo ? "ID " + p.forNo : "", p.forPosition].filter(Boolean).join(" · "))) + '</td><td style="white-space:pre-wrap;overflow-wrap:anywhere;max-width:420px">' + esc(p.reason) + (p.add ? sub("Suggested: " + peso(p.add) + " more a " + esc(p.per)) : "") + "</td><td>" + esc(r.person_name) + sub(esc(day(p.sentOn))) + '</td><td style="white-space:nowrap">' + (used[r.id] ? pill("acc", "On the list below") : btn("take", "Add to the list", { pri: 1, id: r.id }) + " " + btn("back", "Send back", { id: r.id })) + "</td></tr>";
     }), "Nothing new. Who may recommend is ticked under Staff Training, Sign-in cards.");
-    h += sect("New list") + '<div class="card"><div class="card-b"><div class="grid2"><div class="f"><label for="sir-add">Add a person</label><input id="sir-add" list="sir-people" autocomplete="off" placeholder="Type the name, then choose"><datalist id="sir-people">'
-      + atWork().slice().sort(function (a, b) { return str(a.name).localeCompare(str(b.name)); }).map(function (e) { return '<option value="' + esc(personLabel(e)) + '">'; }).join("") + '</datalist></div><div class="f"><label for="sir-from">New rates start on</label><input id="sir-from" type="date" value="' + esc(d.from) + '"></div></div></div>'
+    h += sect("New list") + '<div class="card"><div class="card-b"><div class="grid2"><div class="f"><label for="sir-add">Add a person</label><select id="sir-add"><option value="">Choose from the 201 files</option>'
+      + staff().sort(function (a, b) { return str(a.name).localeCompare(str(b.name)); }).map(function (e) { return '<option value="' + esc(e.id) + '">' + esc(personLabel(e)) + "</option>"; }).join("") + '</select></div><div class="f"><label for="sir-from">New rates start on</label><input id="sir-from" type="date" value="' + esc(d.from) + '"></div></div></div>'
       + (d.lines.length ? '<div class="tw"><table><thead><tr><th>Who</th><th>Rate now</th><th>New rate</th><th>New allowance</th><th>Reason</th><th></th></tr></thead><tbody>' + d.lines.map(function (l, i) {
         var f = function (k, extra) { return '<input data-sir="' + k + '" data-i="' + i + '" value="' + esc(l[k]) + '" aria-label="' + { rate: "New rate", allowance: "New allowance", remark: "Reason" }[k] + ", " + esc(l.name) + '" style="' + inp + '"' + extra + ">"; };
-        return '<tr><td class="nm">' + esc(l.name) + sub(esc([l.position, served(months(l.hired, TODAY))].filter(Boolean).join(" · "))) + (l.by ? sub("Recommended by " + esc(l.by)) : "") + '</td><td class="mono">' + (l.old ? esc(pay(l.old, l.oldAllowance, l.rateType)) : '<span class="lbl">no rate on file</span>') + "</td><td>" + f("rate", ' inputmode="decimal"') + sub("a " + per(l.rateType)) + "</td><td>" + f("allowance", ' inputmode="decimal"') + '</td><td style="min-width:200px">' + f("remark", ' maxlength="300"') + "</td><td>" + btn("drop", "Remove", { id: i }) + "</td></tr>";
+        return '<tr><td class="nm">' + esc(l.name) + sub(esc([l.no ? "ID " + l.no : "", l.position, served(months(l.hired, TODAY))].filter(Boolean).join(" · "))) + (l.by ? sub("Recommended by " + esc(l.by)) : "") + '</td><td class="mono">' + (l.old ? esc(pay(l.old, l.oldAllowance, l.rateType)) : '<span class="lbl">no rate on file</span>') + "</td><td>" + f("rate", ' inputmode="decimal"') + sub("a " + per(l.rateType)) + "</td><td>" + f("allowance", ' inputmode="decimal"') + '</td><td style="min-width:200px">' + f("remark", ' maxlength="300"') + "</td><td>" + btn("drop", "Remove", { id: i }) + "</td></tr>";
       }).join("") + '</tbody></table></div><div class="card-b" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:space-between"><span id="sir-total">' + total(d) + "</span><span>" + btn("clear", "Clear the list") + " " + btn("send", "Send for approval", { pri: 1 }) + "</span></div>" : '<div class="empty">Add people, or take them from the recommendations above.</div>') + "</div>";
     h += sect("Sent", list.length > 20 ? btn("all", st.all ? "Show the last 20" : "Show all " + list.length) : "") + table(["No.", "People", "Starts", "Status", ""], (st.all ? list : list.slice(0, 20)).map(function (x) {
       var names = x.raise.lines.map(function (l) { return l.name; });
@@ -249,7 +251,7 @@
     }), "None yet.");
     return h;
   }
-  function personLabel(e) { return str(e.name) + (e.empNo ? " · " + e.empNo : ""); }
+  function personLabel(e) { return str(e.name) + (e.empNo ? " · ID " + e.empNo : " · no ID number"); }
   function modalOpen() { return !!document.querySelector("#modal-root .modal"); }
   function typing() { var a = document.activeElement; return !!(a && a.closest && a.closest("#view") && /INPUT|TEXTAREA/.test(a.tagName)); }
   function redraw(always) { if (typeof S !== "undefined" && S.ui.view === VIEW && typeof window.render === "function" && !modalOpen() && (always || !typing())) window.render(); }
@@ -310,8 +312,10 @@
         host.renderNav();
         if (typeof host.setCrumb === "function") host.setCrumb("Salary Increases", "Recommended, approved, then saved on the 201 with its start date");
         el("view").innerHTML = viewHtml();
+        if (!st.here) { st.here = true; refresh().then(function () { redraw(); }); }
         return;
       }
+      st.here = false;
       return drawn.apply(this, arguments);
     };
     document.addEventListener("click", function (ev) { var t = ev.target.closest && ev.target.closest("[data-raise]"); if (t) { ev.preventDefault(); onClick(t); } });
@@ -323,10 +327,7 @@
         keep();
         if (el("sir-total")) el("sir-total").innerHTML = total(draft());
       } else if (t.id === "sir-from") { draft().from = t.value; keep(); }
-      else if (t.id === "sir-add") {
-        var e = atWork().filter(function (x) { return personLabel(x) === t.value; })[0];
-        if (e) { add(e.id); redraw(true); }
-      }
+      else if (t.id === "sir-add" && t.value) { add(t.value); redraw(true); }
     });
     var tries = 0, boot = setInterval(function () {
       tries += 1;

@@ -203,9 +203,9 @@ function pageOf(rows, recs, people, me, may) {
   const mine = rows || [];
   return {
     may: may,
-    people: may ? people.filter(function (p) { return p.id !== me.id; }).map(function (p) { return { id: p.id, name: line(p.name, 160), position: line(p.position, 120), project: line(p.project, 160) }; }).sort(function (a, b) { return a.name.localeCompare(b.name); }) : [],
-    raises: mine.filter(function (r) { return r.kind === "raise"; }).map(function (r) { const s = raiseState(r, rec[r.record_id]); return { id: r.id, name: r.payload.forName, reason: r.payload.reason, add: r.payload.add, per: r.payload.per, sentOn: r.payload.sentOn, note: str(r.note), state: s.k, stateText: s.t, canCancel: r.status === "Sent" }; }),
-    evals: mine.filter(function (r) { return r.kind === "eval" && r.status !== "Cancelled"; }).map(function (r) { return { id: r.id, name: r.payload.forName, position: r.payload.forPosition, due: r.payload.due, sentOn: str(r.payload.sentOn), note: r.status === "Returned" ? str(r.note) : "", open: toAnswer(r), started: !!r.payload.answers, back: r.status === "Returned" }; }),
+    people: may ? people.filter(function (p) { return p.id !== me.id; }).map(function (p) { return { id: p.id, no: line(p.empNo, 40), name: line(p.name, 160), position: line(p.position, 120), project: line(p.project, 160) }; }).sort(function (a, b) { return a.name.localeCompare(b.name); }) : [],
+    raises: mine.filter(function (r) { return r.kind === "raise"; }).map(function (r) { const s = raiseState(r, rec[r.record_id]); return { id: r.id, name: r.payload.forName, no: str(r.payload.forNo), reason: r.payload.reason, add: r.payload.add, per: r.payload.per, sentOn: r.payload.sentOn, note: str(r.note), state: s.k, stateText: s.t, canCancel: r.status === "Sent" }; }),
+    evals: mine.filter(function (r) { return r.kind === "eval" && r.status !== "Cancelled"; }).map(function (r) { return { id: r.id, name: r.payload.forName, no: str(r.payload.forNo), position: r.payload.forPosition, due: r.payload.due, sentOn: str(r.payload.sentOn), note: r.status === "Returned" ? str(r.note) : "", open: toAnswer(r), started: !!r.payload.answers, back: r.status === "Returned" }; }),
   };
 }
 
