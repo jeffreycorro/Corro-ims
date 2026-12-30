@@ -4,9 +4,16 @@
  * /.netlify/functions/slides — presentations (see netlify/lib/slides.js).
  *
  * POST with a link:   view {token}
- * POST, HR signed in: list   get {id}   save {id?, rev, title, slides}
+ * POST, HR signed in: door
+ * POST with a door:   enter {door}
+ * POST with a pass, or HR signed in:
+ *                     list   get {id}   save {id?, rev, title, slides}
  *                     link {id, set: "on" | "off" | "new"}   remove {id}
- *                     starter {name}   notes {token}
+ *                     starter {name}   notes {token}   upload {size}
+ *
+ * The slides room is on the second HR site (public/presentations.html). HR
+ * staff signed in there get a pass from the staff function; "door" lets someone
+ * in the HR portal step over without a second sign-in.
  *
  * Rows live in public.hr_slides
  * (supabase/migrations/20261230000020_hr_slides.sql). Only this function reads
@@ -18,11 +25,14 @@ const { canAccessHr } = require("../lib/hr-access");
 const supabase = require("../lib/supabase");
 const storage = require("../lib/supabase-storage");
 const lib = require("../lib/slides");
+const { APPLICANT_SITE } = require("../lib/hire");
+const { buildUploadPath } = require("./files");
 const starters = require("../lib/slides-onboarding");
 
 const TABLE = "/rest/v1/hr_slides";
 /* Long enough for a whole day of orientation without a refresh. */
 const PICTURE_SECONDS = 12 * 3600;
+const PICTURE_BYTES = 10 * 1024 * 1024;
 
 function enc(v) { return encodeURIComponent(String(v == null ? "" : v)); }
 function first(rows) { return Array.isArray(rows) && rows[0] ? rows[0] : null; }
@@ -38,11 +48,12 @@ function defaultStore() {
     },
     async list() { return (await supabase.rest({ method: "GET", path: TABLE, query: "removed_at=is.null&select=*&order=updated_at.desc&limit=200" })) || []; },
     async fileUrl(path) { return (await storage.signDownload(path, PICTURE_SECONDS)).signedUrl; },
+    async uploadUrl(path) { await storage.ensureBucket(); return (await storage.signUpload(path)).uploadUrl; },
   };
 }
 
 function originOf(event) {
-  if (process.env.URL && /corcondev-hr/.test(process.env.URL)) return process.env.URL;
+  if (process.env.URL && /corcondev-hr/.test(process.env.URL)) return APPLICANT_SITE;
   const h = event.headers || {};
   const host = String(h["x-forwarded-host"] || h.host || h.Host || "").split(",")[0].trim();
   return host ? "https://" + host : "";
@@ -82,6 +93,22 @@ function makeHandler(deps) {
 
   async function byId(id) { return lib.ID_RE.test(String(id || "")) ? store.byId(String(id)) : null; }
   function full(row, event) { return json(200, { ok: true, deck: Object.assign(lib.summary(row, originOf(event), secret), { slides: row.slides }) }); }
+
+  /* The slides with their pictures signed, for the editor. */
+  async function open(row, event) {
+    const pics = {};
+    await Promise.all((row.slides || []).map(async function (s) {
+      const path = lib.safeImg(s.img);
+      if (path) { try { pics[path] = await store.fileUrl(path); } catch (e) { /* the words can still be edited */ } }
+    }));
+    return json(200, { ok: true, pics: pics, deck: Object.assign(lib.summary(row, originOf(event), secret), { slides: row.slides }) });
+  }
+  async function upload(body) {
+    const size = Number(body.size);
+    if (!(size > 0 && size <= PICTURE_BYTES)) return json(400, { code: "bad_request", error: "That picture is too big." });
+    const path = buildUploadPath({ parentId: "slides", title: "slide.jpg", now: now() });
+    return json(200, { ok: true, path: path, uploadUrl: await store.uploadUrl(path) });
+  }
 
   async function save(body, who, event) {
     const at = now().toISOString();
@@ -123,11 +150,21 @@ function makeHandler(deps) {
       const body = JSON.parse(event.body || "{}");
       const action = String(body.action || "");
       if (action === "view") return await view(body);
-      const who = session(event);
-      if (!who) return json(401, { code: "needs_reauth", error: "Sign in to the HR portal first." });
-      if (!canAccessHr(who)) return json(403, { code: "not_granted", error: "Only HR and admin can open this." });
+      if (action === "enter") {
+        const door = lib.readPass(body.door, "door", secret);
+        return door ? json(200, { ok: true, pass: lib.newPass("portal", door.by, now(), secret) }) : json(401, { code: "needs_reauth", error: "That link from the HR portal has expired. Open Presentations there again." });
+      }
+      const pass = body.pass ? lib.readPass(body.pass, "pass", secret) : null;
+      const who = pass ? { name: pass.by } : session(event);
+      if (!who) return json(401, { code: "needs_reauth", error: "Please sign in." });
+      if (!pass && !canAccessHr(who)) return json(403, { code: "not_granted", error: "Only HR and admin can open this." });
+      if (action === "door") {
+        if (pass) return json(403, { code: "not_granted", error: "Only the HR portal can open this." });
+        return json(200, { ok: true, url: originOf(event) + "/presentations#d=" + lib.newPass("door", who.email || who.name, now(), secret) });
+      }
+      if (action === "upload") return await upload(body);
       if (action === "list") return json(200, { ok: true, decks: (await store.list()).map(function (r) { return lib.summary(r, originOf(event), secret); }) });
-      if (action === "get") { const row = await byId(body.id); return row ? full(row, event) : gone(); }
+      if (action === "get") { const row = await byId(body.id); return row ? await open(row, event) : gone(); }
       if (action === "save") return await save(body, who, event);
       if (action === "link") return await link(body, event);
       if (action === "remove") return await remove(body);

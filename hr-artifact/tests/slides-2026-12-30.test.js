@@ -8,7 +8,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { makeHandler } = require("../netlify/functions/slides");
 const lib = require("../netlify/lib/slides");
-const page = require("../public/hr-slides.js");
+const page = require("../public/slides-room.js");
 const drawing = require("../public/slides-draw.js");
 
 const HR = { email: "hr@example.test", role: "hr" };
@@ -22,6 +22,7 @@ function world() {
     insert: async (r) => { w.rows.push(structuredClone(r)); return r; },
     patch: async (id, rev, p) => { const r = w.rows.find((x) => x.id === id); if (!r || r.rev !== rev) return null; Object.assign(r, structuredClone(p), { rev: rev + 1 }); return structuredClone(r); },
     list: async () => structuredClone(w.rows.filter(live)),
+    uploadUrl: async (p) => "https://files.example.test/put/" + p,
     fileUrl: async (p) => { w.signed.push(p); return "https://files.example.test/" + p; },
   };
   const handler = makeHandler({ store, session: () => w.who, secret: "test-secret" });
@@ -64,6 +65,28 @@ test("everything except the slides needs an HR sign-in", async () => {
   }
   w.who = HR;
   assert.equal((await w.post({ action: "notes", token: w.token(d) })).body.slides[0].notes, "NOTEWORD");
+});
+
+test("the slides room opens with its own pass, and with nothing else", async () => {
+  const w = world(), now = new Date();
+  await w.make([{ title: "A" }]);
+  const door = (await w.post({ action: "door" })).body.url.split("#d=")[1];
+  w.who = null;
+  assert.equal((await w.post({ action: "door" })).status, 401);
+  assert.equal((await w.post({ action: "list", pass: door })).status, 401, "a door is not a pass");
+  const pass = (await w.post({ action: "enter", door })).body.pass;
+  assert.equal((await w.post({ action: "list", pass })).body.decks.length, 1);
+  assert.equal((await w.post({ action: "enter", door: pass })).status, 401, "a pass is not a door");
+  assert.equal((await w.post({ action: "door", pass })).status, 403, "a pass cannot make a new door");
+  await w.post({ action: "save", title: "B", slides: [{ title: "B" }], pass: lib.newPass("staff", "Ana Cruz", now, "test-secret") });
+  assert.equal(w.rows[1].created_by, "Ana Cruz");
+  const staff = require("../netlify/lib/staff");
+  for (const bad of ["x", lib.newPass("staff", "Ana", now, "other-secret"), lib.newPass("staff", "Ana", new Date(now - 11 * 60000), "test-secret"), staff.newPass({ id: "e1", name: "Ana" }, now, "test-secret")]) {
+    assert.equal((await w.post({ action: "list", pass: bad })).status, 401);
+  }
+  assert.equal((await w.post({ action: "upload", size: 99e6, pass })).status, 400);
+  const up = (await w.post({ action: "upload", size: 5000, pass })).body;
+  assert.equal(lib.safeImg(up.path), up.path);
 });
 
 test("a link that is turned off, replaced or deleted stops working", async () => {
@@ -131,7 +154,9 @@ test("the table is closed, and the page is wired in without the portal's scripts
   const sql = read("supabase/migrations/20261230000020_hr_slides.sql");
   assert.match(sql, /enable row level security/i);
   assert.match(sql, /revoke all[\s\S]*anon/i);
-  assert.match(read("public/claude-shim.js"), /loadCompanion\("\/slides-draw\.js"[\s\S]*loadCompanion\("\/hr-slides\.js"/);
+  assert.doesNotMatch(read("public/claude-shim.js"), /slides-/, "not in the main HR portal");
+  assert.match(read("public/hr-staff.js"), /"action":"door"/);
+  assert.match(read("applicant-site/netlify.toml"), /from = "\/presentations"/);
   assert.match(read("netlify.toml"), /from = "\/present"/);
   const html = read("public/present.html");
   assert.deepEqual([...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]), ["/slides-draw.js"]);

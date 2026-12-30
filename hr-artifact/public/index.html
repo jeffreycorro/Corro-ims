@@ -15786,7 +15786,7 @@ async function savePDF(no, body, preview){
     const ox=M, oy=leaveOne?10:M, ob=leaveOne?10:10;
     const w=PW-M*2;                                     /* 186mm */
     const usable=PH-oy-ob;
-    let pages=1, canvas;
+    let pages=1, canvas, signBox=null;
     if(sheets.length){
       /* Already A4 pages: one picture each, nothing to cut. 12mm all round. */
       pages=sheets.length;
@@ -15819,6 +15819,14 @@ async function savePDF(no, body, preview){
         windowWidth:PX, width:PX });
       const h=canvas.height*w/canvas.width;
       if(h<=usable){
+        /* where the final approver signs, as parts of the page: hr-asks.js keeps it */
+        const signs=stage.querySelectorAll(".pf-sign"), rows=signs.length?signs[signs.length-1].rows:[];
+        if(rows.length>3){
+          const k=w/PX, at0=stage.firstChild.getBoundingClientRect();
+          const cellAt=c=>{ const r=c.getBoundingClientRect();
+            return {x:(ox+(r.left-at0.left)*k)/PW, y:1-(oy+(r.bottom-at0.top)*k)/PH, w:r.width*k/PW, h:r.height*k/PH}; };
+          signBox={ink:cellAt(rows[1].cells[rows[1].cells.length-1]), date:cellAt(rows[3].cells[rows[3].cells.length-1])};
+        }
         pdf.addImage(canvas.toDataURL("image/jpeg",0.94),"JPEG",ox,oy,w,h,undefined,"FAST");
       }else{
         const pxPerMm=canvas.width/w, perCss=canvas.width/PX;
@@ -15840,7 +15848,7 @@ async function savePDF(no, body, preview){
        which is exactly why the file would not open. */
     const blob=pdf.output("blob");
     const kb=Math.round(blob.size/1024);
-    if(preview==="blob") return blob;
+    if(preview==="blob"){ blob.signBox=signBox; return blob; }
     if(preview===false){
       downloadBlob(name, blob);
       toast("Saved "+name,"ok");
@@ -21431,7 +21439,7 @@ function printCA(a, opt){
      + "expected liquidation date."
      + (plan ? " I authorise the Company to deduct " + peso(plan.per) + " from my pay every "
              + plan.every.n + " until this advance is fully settled." : ""))
-   + '<table class="pf-sign"><tr><td class="ink" style="width:52%">&nbsp;</td><td style="border:0">&nbsp;</td></tr>'
+   + '<table class="pf-sign"><tr><td class="ink" style="width:52%">'+pfEmpSig(opt)+'</td><td style="border:0">&nbsp;</td></tr>'
    + '<tr><td><span class="nm">'+(e?esc(flipName(e.name)):(a.receivedBy?esc(a.receivedBy):"&nbsp;"))+'</span>'
    + '<span class="rl">Employee’s Name &amp; Signature</span></td><td style="border:0">&nbsp;</td></tr></table>'
    + pfBand("IV. APPROVAL")
@@ -21447,6 +21455,7 @@ function printCA(a, opt){
    + decisionPanel("ca", a, "print")
    + pfFoot("Cash Advance Request Form No.", a.no)
    + pfISO("ca");
+  if(opt&&opt.asBody) return body;
   openModal({ title:"Cash advance request form — "+(a.no||""), wide:true,
     body:pfWrap(body),
     foot:'<button class="btn" id="cp-back">Back</button>'
@@ -21771,6 +21780,12 @@ function lvEditor(id,presetEmp){
   };
   draw();
 }
+/* The employee's own signature on a form sent from the staff site (hr-asks.js).
+   A form filled in here is signed on paper, so its line stays blank. */
+function pfEmpSig(opt){
+  const sig=String((opt&&opt.sig)||"");
+  return /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(sig) ? '<img src="'+sig+'" alt="Signature" style="display:block;margin:0 auto;max-height:42px;max-width:220px">' : "&nbsp;";
+}
 /* Their Leave Request Form, reproduced. Their seven tick boxes; portal leave
    codes that have no box print under "Others, pls specify". */
 const PF_LEAVE_BOX = ["Vacation","Sick","Personal","Emergency","Paternity /Maternity","Bereavement","Others, pls specify"];
@@ -21823,7 +21838,7 @@ function printLeave(l, opt){
        ["Contact Information while on Leave", esc(l.contact||(e?e.mobile:"")||"")]])
    + pfNote("I certify that the above information is true and correct. I understand that falsification of "
      + "this document may result in disciplinary action.")
-   + '<table class="pf-sign"><tr><td class="ink" style="width:52%">&nbsp;</td><td style="border:0">&nbsp;</td></tr>'
+   + '<table class="pf-sign"><tr><td class="ink" style="width:52%">'+pfEmpSig(opt)+'</td><td style="border:0">&nbsp;</td></tr>'
    + '<tr><td><span class="nm">'+(e?esc(flipName(e.name)):"&nbsp;")+'</span>'
    + '<span class="rl">Employee Name &amp; Signature</span></td><td style="border:0">&nbsp;</td></tr></table>'
    + pfBand(t.k==="SIL"?"SIL APPROVAL":"APPROVAL")
@@ -21836,6 +21851,7 @@ function printLeave(l, opt){
    + pfFoot("Leave Request Form No.", l.no)
    + pfISO("leave")
    + '</div>';
+  if(opt&&opt.asBody) return body;
   openModal({ title:"Leave request form — "+(l.no||""), wide:true,
     body:pfWrap(body),
     foot:'<button class="btn" id="lp-back">Back</button>'

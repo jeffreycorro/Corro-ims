@@ -5,7 +5,7 @@
  *
  * Why this exists: nextSeq / allocate only look at docreg. A Filed leave can
  * hold an LRF without a matching register row, and two allocate() calls that
- * miss the counters/LV lock write the same number onto two leaves. Import and
+ * miss the series/LV lock write the same number onto two leaves. Import and
  * the manpower-report create path also skip a uniqueness check across both
  * stores. This companion refuses a second LRF2026-0169 (or any LV number) and
  * gives Jeffrey a one-shot renumber that updates the leave, its register row,
@@ -634,7 +634,7 @@
     if (!s) return orig.call(host, LV, meta);
 
     if (S.db) {
-      var ref = S.db.doc("counters/" + LV);
+      var ref = S.db.doc("series/" + LV);
       var lease = null;
       var i;
       for (i = 0; i < 8 && !(lease && lease.acquired); i += 1) {

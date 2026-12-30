@@ -25,7 +25,7 @@
     { n: "Payroll", k: ["payrun", "paymaker", "thirteenth", "salaries", "contrib", "payroll"] },
     { n: "Leave & Cash Advance", k: ["staffasks", "leave", "cashadv"] },
     { n: "Hiring", k: ["recruit", "hiring", "onboarding"] },
-    { n: "Training", k: ["staffsite", "slides", "training"] },
+    { n: "Training", k: ["staffsite", "training"] },
     { n: "Discipline", k: ["nte", "notices", "writeups", "discipline", "reminders", "incidents"] },
     { n: "Documents", k: ["memos", "coe", "doccontrol", "filed", "compliance", "general"] },
   ];

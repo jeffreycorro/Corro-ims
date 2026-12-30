@@ -13,7 +13,7 @@ test("every page of the portal has a group, and no page is in two", () => {
   const own = [...html.slice(at, html.indexOf("];", at)).matchAll(/\{k:"(\w+)"/g)].map((m) => m[1]);
   assert.ok(own.length > 25);
   const listed = menu.GROUPS.flatMap((g) => g.k);
-  assert.deepEqual(own.concat("approver", "otfile", "thirteenth", "faces", "desk", "hiring", "notices", "sitereports", "staffsite", "timeclock").filter((k) => !listed.includes(k)), []);
+  assert.deepEqual(own.concat("approver", "otfile", "thirteenth", "faces", "desk", "hiring", "notices", "sitereports", "staffasks", "staffsite", "timeclock").filter((k) => !listed.includes(k)), []);
   assert.equal(new Set(listed).size, listed.length);
 });
 

@@ -94,6 +94,7 @@
   :focus-visible{outline:3px solid #6d8fd6;outline-offset:2px}
   @media print{body{background:#fff}.poster{display:block!important;text-align:center}.poster h1{font-size:34px}.poster p{font-size:20px}}
   .poster{display:none}
+  .picks{display:grid;gap:10px;margin:10px 0 0;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
 </style>
 </head>
 <body>
@@ -155,7 +156,7 @@
   function signIn(note) {
     out.hidden = true;
     document.title = "CORCONDEV Staff";
-    page("<h1>Sign in</h1><p class=\"meta\">For the handbook, trainings and exams." + ceb("Para sa handbook, training ug exam.") + "</p>"
+    page("<h1>Sign in</h1><p class=\"meta\">For requests, the handbook, trainings and exams." + ceb("Para sa request, handbook, training ug exam.") + "</p>"
       + '<form class="card" id="f"><div class="f"><label for="no">Employee number</label><input id="no" type="text" inputmode="numeric" autocomplete="username" placeholder="for example 1320"></div>'
       + '<div class="f"><label for="pin">PIN (6 numbers)</label><input class="pin" id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password"></div>'
       + '<div id="form-msg" aria-live="polite"></div><button class="pri" id="go">Sign in</button></form>'
@@ -198,28 +199,31 @@
   }
   /* Shown once the message desk is on this site (applicant-site/build.js turns it on). */
   var DESK = false;
-  function desk() { return DESK ? '<section class="card"><h2>Message to management</h2><div class="task"><span class="n">A request, a concern or an idea<small>You can send it without your name.</small></span><a class="btn" href="/desk" rel="noreferrer">Open</a></div></section>' : ""; }
+  function desk() { return DESK ? '<section class="card"><h2>Message the owner</h2><div class="task"><span class="n">A concern, a complaint or an idea<small>Only the owner reads it. You can send it without your name.</small></span><a class="btn" href="/desk" rel="noreferrer">Open</a></div></section>' : ""; }
   function home() {
     out.hidden = false;
     document.title = "My page · CORCONDEV Staff";
     var todo = H.items.filter(function (i) { return i.state !== "Done"; }), done = H.items.filter(function (i) { return i.state === "Done"; });
     todo.sort(function (a, b) { return (a.due || "9") < (b.due || "9") ? -1 : (a.due || "9") > (b.due || "9") ? 1 : 0; });
     page("<h1>" + esc(H.name) + '</h1><p class="meta">' + esc([H.position, H.empNo ? "Employee no. " + H.empNo : ""].filter(Boolean).join(" · ")) + "</p>"
+      + '<section class="card"><h2>Requests</h2><div class="task"><span class="n">Leave, cash advance and other requests<small>File one, or see where yours is</small></span><a class="btn" href="#requests">Open</a></div></section>'
       + '<section class="card"><h2>To do' + (todo.length ? " (" + todo.length + ")" : "") + "</h2>" + (todo.map(taskRow).join("") || "<p>" + (done.length ? "You finished everything. Thank you." + ceb("Nahuman na nimo ang tanan. Salamat.") : "HR has not given you anything yet." + ceb("Wala pay gihatag ang HR.")) + "</p>") + "</section>"
       + (done.length ? '<section class="card"><h2>Finished</h2>' + done.map(taskRow).join("") + "</section>" : "")
-      + (H.qr ? '<section class="card"><h2>QR codes</h2><div class="task"><span class="n">Time in, time out and site report<small>Show them on this screen, or print them for a site</small></span><a class="btn" href="#qr">Open QR codes</a></div></section>' : "") + desk());
+      + (H.qr ? '<section class="card"><h2>QR codes</h2><div class="task"><span class="n">Requests, time in and out, site report<small>Show them on this screen, or print them for a site</small></span><a class="btn" href="#qr">Open QR codes</a></div></section>' : "")
+      + (H.slides ? '<section class="card"><h2>Presentations</h2><div class="task"><span class="n">Slides for onboarding, safety and new rules<small>Make them here, then show only the slides</small></span><a class="btn" href="/presentations">Open presentations</a></div></section>' : "") + desk());
   }
 
   /* ---- QR codes ---- */
 
   var CODES = [
-    { t: "Time in and time out", c: "Time in ug time out", d: "Also for overtime in and out.", u: "https://corcondev-hr.netlify.app/clock" },
-    { t: "Site report", c: "Report sa site", d: "Morning and afternoon report with photos.", u: "https://corcondev-hr.netlify.app/report" },
+    { t: "Requests, or a message to the owner", c: "Request, o mensahe sa tag-iya", d: "One code for all staff. Leave, cash advance and other requests go to HR, with a sign-in. A message to the owner needs no name.", u: "https://corcondev-applicants.netlify.app/ask" },
+    { t: "Time in and time out", c: "Time in ug time out", d: "Also for overtime in and out. No sign-in.", u: "https://corcondev-hr.netlify.app/clock" },
+    { t: "Site report", c: "Report sa site", d: "Morning and afternoon report with photos. No sign-in.", u: "https://corcondev-hr.netlify.app/report" },
   ];
   function codes() {
     if (!H.qr) { location.hash = ""; return; }
     document.title = "QR codes · CORCONDEV Staff";
-    page(BACK + "<h1>QR codes</h1><p class=\"meta\">Workers scan these with their phone camera. They need no sign-in.</p>" + '<div class="qrs">' + CODES.map(function (q, i) {
+    page(BACK + "<h1>QR codes</h1><p class=\"meta\">Workers scan these with their phone camera.</p>" + '<div class="qrs">' + CODES.map(function (q, i) {
       return '<section class="card"><h2>' + q.t + "</h2>" + ceb(q.c) + '<div class="qr">' + window.hrQr.svg(q.u, { px: 240, title: "QR code: " + q.t }) + "</div><p>" + q.d + '</p><p class="row" style="justify-content:center"><a class="btn" href="' + q.u + '" target="_blank" rel="noopener">Open on this phone</a><button type="button" data-print="' + i + '">Print</button></p></section>';
     }).join("") + "</div>");
     app.querySelectorAll("[data-print]").forEach(function (b) {
@@ -328,6 +332,95 @@
   }
 
 
+
+  /* ---- requests ---- */
+
+  var A = null;      /* my requests, and the choices of the forms */
+  var TOASKS = '<p class="back"><a class="btn" href="#requests">Back to my requests</a></p>';
+  function peso(n) { return "₱" + Number(n || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function span(a) { return day(a.from) + (a.to && a.to !== a.from ? " to " + day(a.to) : "") + " · " + (a.days === 0.5 ? "half day" : a.days + (a.days === 1 ? " day" : " days")); }
+  function askRow(a) {
+    var what = a.kind === "leave" ? span(a) : a.kind === "ca" ? peso(a.amount) + (a.neededOn ? " · needed " + day(a.neededOn) : "") : a.details;
+    return '<div class="task"><span class="n">' + esc(a.title) + "<small>" + esc(what) + '</small><small class="' + (a.state === "ok" ? "ok" : a.state === "no" ? "late" : "") + '"><b>' + esc(a.stateText) + "</b></small>"
+      + (a.note ? '<small style="white-space:pre-line">HR says: ' + esc(a.note) + "</small>" : "") + "<small>Sent " + esc(day(a.sentOn)) + (a.no ? " · " + esc(a.no) : "") + "</small></span>"
+      + (a.canCancel ? '<button type="button" data-unask="' + esc(a.id) + '">Cancel</button>' : "") + "</div>";
+  }
+  function requests(sent) {
+    call({ action: "asks" }).then(function (r) {
+      A = r;
+      document.title = "My requests · CORCONDEV Staff";
+      page(BACK + "<h1>Requests</h1>" + (sent ? '<div class="msg ok" role="status"><b>Sent to HR.</b> You will see the answer on this page.' + ceb("Napadala na sa HR. Makita nimo diri ang tubag.") + "</div>" : "")
+        + '<section class="card"><h2>File a new one</h2><div class="picks"><a class="btn pri" href="#new=leave">Leave</a><a class="btn pri" href="#new=ca">Cash advance</a><a class="btn pri" href="#new=other">Other request</a></div></section>'
+        + '<section class="card"><h2>My requests</h2><p class="hint">Only what you sent from here. Forms you signed on paper are with HR.' + ceb("Kadto ra imong gipadala diri. Ang papel nga porma naa sa HR.") + '</p><div id="form-msg" aria-live="polite"></div>' + (r.asks.map(askRow).join("") || "<p>None yet." + ceb("Wala pa.") + "</p>") + "</section>");
+      app.querySelectorAll("[data-unask]").forEach(function (b) {
+        b.onclick = function () {
+          if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Yes, cancel it"; return; }
+          b.disabled = true;
+          call({ action: "unask", id: b.dataset.unask }).then(function () { requests(); }, function (err) { bad(err.message); b.disabled = false; });
+        };
+      });
+    }).catch(trouble);
+  }
+  function opts(list, first) { return '<option value="">' + first + "</option>" + list.map(function (o) { return '<option value="' + esc(o[0]) + '">' + esc(o[1]) + "</option>"; }).join(""); }
+  function same(v) { return [v, v]; }
+  function field(id, label, cebText, input, need) { return '<div class="f"><label for="' + id + '">' + label + (need === false ? ' <span class="hint">(optional)</span>' : "") + (cebText ? ceb(cebText) : "") + "</label>" + input + "</div>"; }
+  function sheetRef() { var a = new Uint8Array(12); crypto.getRandomValues(a); return Array.prototype.map.call(a, function (x) { return ("0" + x.toString(16)).slice(-2); }).join(""); }
+  function newAsk(kind) {
+    if (["leave", "ca", "other"].indexOf(kind) < 0) { location.hash = "requests"; return; }
+    if (!A) { call({ action: "asks" }).then(function (r) { A = r; newAsk(kind); }).catch(trouble); return; }
+    var c = A.choices, ref = sheetRef(), name = { leave: "Leave request", ca: "Cash advance request", other: "Other request" }[kind], body = "";
+    document.title = name + " · CORCONDEV Staff";
+    if (kind === "leave") body = field("q-type", "Type of leave", "Klase sa leave", '<select id="q-type">' + opts(Object.keys(c.leaves).map(function (k) { return [k, c.leaves[k]]; }), "Choose one") + "</select>")
+      + '<div class="two">' + field("q-from", "First day", "Unang adlaw", '<input id="q-from" type="date">') + field("q-to", "Last day", "Katapusang adlaw", '<input id="q-to" type="date">') + "</div>"
+      + '<label class="agree" style="margin-bottom:14px"><input type="checkbox" id="q-half"><span>Half day only' + ceb("Tunga ra sa adlaw") + "</span></label>"
+      + field("q-reason", "Reason", "Rason", '<textarea id="q-reason" maxlength="900"></textarea>')
+      + field("q-contact", "Phone number while on leave", "Numero samtang naka-leave", '<input id="q-contact" type="text" inputmode="tel" autocomplete="tel">', false);
+    if (kind === "ca") body = field("q-amount", "Amount you need (₱)", "Pila ang imong kinahanglan", '<input id="q-amount" type="text" inputmode="decimal" placeholder="5000">')
+      + field("q-purpose", "What it is for", "Para asa", '<select id="q-purpose">' + opts(c.purposes.map(function (p) { return p === "Cash Advance" ? [p, "Personal cash advance"] : same(p); }), "Choose one") + "</select>")
+      + field("q-part", "Tell us more", "Isulti ang detalye", '<textarea id="q-part" maxlength="600"></textarea>')
+      + field("q-need", "Date you need it", "Kanus-a nimo kinahanglan", '<input id="q-need" type="date" min="' + H.today + '">')
+      + '<div class="set"><p><b>Paying it back from your pay</b>' + ceb("Pagbayad gikan sa imong sweldo") + '</p><div class="two">' + field("q-per", "Deduct each time (₱)", "Ibawas matag higayon", '<input id="q-per" type="text" inputmode="decimal" placeholder="500">', false)
+      + field("q-every", "How often", "Unsa ka subsob", '<select id="q-every"><option value="Semi-monthly">Twice a month</option><option value="Weekly">Every week</option><option value="Monthly">Every month</option></select>') + "</div>"
+      + field("q-start", "First deduction on", "Unang bawas", '<input id="q-start" type="date" min="' + H.today + '">', false) + '<p class="hint" id="q-plan" aria-live="polite"></p></div>';
+    if (kind === "other") body = field("q-what", "What you need", "Unsa imong kinahanglan", '<select id="q-what">' + opts(c.others.map(same), "Choose one") + "</select>")
+      + field("q-details", "Details", "Detalye", '<textarea id="q-details" maxlength="1500"></textarea>')
+      + field("q-need", "Date you need it", "Kanus-a nimo kinahanglan", '<input id="q-need" type="date" min="' + H.today + '">', false);
+    var promise = kind === "leave" ? "I certify that this is true and correct. I understand that a false statement may result in disciplinary action." : "I certify that this is true and correct. I will use the cash advance only for this purpose and liquidate it on time.";
+    page(TOASKS + "<h1>" + name + '</h1><p class="meta">' + esc([H.name, H.empNo ? "Employee no. " + H.empNo : "", A.project].filter(Boolean).join(" · ")) + '</p><section class="card">' + body + "</section>"
+      + '<section class="card">' + (kind === "other" ? "" : '<label>Sign here with your finger' + ceb("Pirmahi diri gamit ang imong tudlo") + '</label><div class="pad" id="pad"><span class="x">×</span><span class="base"></span><canvas aria-label="Signature box"></canvas></div><div class="row" style="justify-content:flex-end;margin:6px 0 14px"><button type="button" id="clear">Clear</button></div>'
+        + '<label class="agree"><input type="checkbox" id="ok"><span><span id="q-promise">' + promise + "</span>" + ceb(kind === "leave" ? "Tinuod ang tanan nga akong gisulat diri." : "Tinuod kini, ug mouyon ko sa bawas sa akong sweldo kon naa akong gibutang.") + '</span></label><div style="height:12px"></div>')
+      + '<div id="form-msg" aria-live="polite"></div><button type="button" class="pri" id="go">Send to HR</button><p class="hint" style="margin:12px 0 0">HR and management can see this request.' + (kind === "other" ? "" : " The signed form goes to your 201 file.") + '</p></section>');
+    if ($("pad")) { pad = makePad($("pad")); $("clear").onclick = function () { pad.clear(); }; }
+    if (kind === "leave") {
+      $("q-from").onchange = function () { $("q-to").min = this.value; if (!$("q-to").value || $("q-to").value < this.value) $("q-to").value = this.value; };
+      $("q-half").onchange = function () { $("q-to").disabled = this.checked; if (this.checked) $("q-to").value = $("q-from").value; };
+    }
+    if (kind === "ca") {
+      var num = function (id) { return Number($(id).value.replace(/[₱,\s]/g, "")) || 0; };
+      var plan = function () {
+        var a = num("q-amount"), p = num("q-per"), n = p > 0 && p <= a ? Math.ceil(a / p) : 0, often = { "Weekly": "every week", "Semi-monthly": "every payroll (twice a month)", "Monthly": "every month" }[$("q-every").value];
+        $("q-plan").textContent = n ? peso(p) + " " + often + ", " + n + (n === 1 ? " time." : " times.") : "";
+        $("q-promise").textContent = promise + (n ? " I authorise the Company to deduct " + peso(p) + " from my pay " + often + " until this advance is fully settled." : "");
+      };
+      ["q-amount", "q-per", "q-every"].forEach(function (id) { $(id).addEventListener("input", plan); });
+    }
+    $("go").onclick = function () {
+      var go = this, v = function (id) { return $(id) ? $(id).value : ""; };
+      bad("");
+      if (pad && pad.empty()) { bad("Sign in the box first."); return; }
+      if ($("ok") && !$("ok").checked) { bad("Tick the box to confirm."); return; }
+      go.disabled = true; go.textContent = "Sending…";
+      var half = !!($("q-half") && $("q-half").checked);
+      call({ action: "ask", ref: ref, kind: kind, agree: true, signature: pad ? pad.png() : "",
+        form: { type: v("q-type"), from: v("q-from"), to: half ? v("q-from") : v("q-to"), half: half, reason: v("q-reason"), contact: v("q-contact"),
+          amount: v("q-amount"), purpose: v("q-purpose"), particulars: v("q-part"), neededOn: v("q-need"), per: v("q-per"), every: v("q-every"), start: v("q-start"), what: v("q-what"), details: v("q-details") } }).then(function () {
+        history.replaceState(null, "", "#requests"); requests(true);
+      }, function (err) {
+        if (err.code === "signed_out") { trouble(err); return; }
+        bad(err.message); go.disabled = false; go.textContent = "Send to HR";
+      });
+    };
+  }
 
   /* ---- a module ---- */
 
@@ -497,6 +590,8 @@
     if (p.get("m")) module_(p.get("m"));
     else if (p.get("x")) exam(p.get("x"));
     else if (p.has("qr")) codes();
+    else if (p.has("requests")) requests();
+    else if (p.get("new")) newAsk(p.get("new"));
     else home();
   }
   window.addEventListener("hashchange", function () { flush().then(route); });
