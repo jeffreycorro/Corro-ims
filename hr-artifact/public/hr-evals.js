@@ -26,6 +26,8 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
+  /* that line stays open for a pen: without this pfSign puts a stored signature on it */
+  var BLANK = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
   var VIEW = "evals", API = "/.netlify/functions/staff";
   var st = { rows: null, error: "", all: false, busy: false };
 
@@ -77,7 +79,7 @@
       + pfBand("III. RECOMMENDATIONS") + pfNote("<b>Confidential — not to be shown to the employee being rated.</b>")
       + pfCheckRows("Recommendation", form.recommend.map(function (o) { return o === "Others, specify" && x.recommend === o ? rec : o; }), rec)
       + pfBand("SIGNATURES")
-      + pfSign([{ who: "Immediate Supervisor (Rater)", name: a.person_name, role: p.position || "Signature over printed name", src: a.signature, date: p.sentOn ? longDate(p.sentOn) : "" }, { who: "Department / Division Head", name: "", role: "Signature over printed name", date: "" }])
+      + pfSign([{ who: "Immediate Supervisor (Rater)", name: a.person_name, role: p.position || "Signature over printed name", src: a.signature, date: p.sentOn ? longDate(p.sentOn) : "" }, { who: "Department / Division Head", name: "\u00a0", role: "Signature over printed name", src: BLANK, date: "" }])
       + pfFoot("Performance Evaluation No.", no) + pfISO("evaluation");
   }
 
