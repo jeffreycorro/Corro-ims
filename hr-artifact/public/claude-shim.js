@@ -1135,6 +1135,8 @@
     /* Notices and written warnings: office iPad e-sign, QR in the portal */
     loadCompanion("/hr-notice-pdf.js", "data-hr-notice-pdf");
     loadCompanion("/hr-notice-admin.js", "data-hr-notice-admin");
+    /* Paperless hiring: application form, exam, interview and onboarding links (2026-12-30) */
+    loadCompanion("/hr-hire.js", "data-hr-hire");
   }
 
   var apiObj = {

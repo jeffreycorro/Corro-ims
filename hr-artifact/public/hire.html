@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#1f2a3c">
+<title>CORCONDEV HR</title>
+<link rel="icon" href="/favicon.svg">
+<style>
+  :root{--ink:#1d2430;--muted:#5d6675;--line:#d6dbe3;--ground:#eef1f5;--brand:#1f2a3c;--ok:#1d6b3a;--err:#9c3131;--pen:#13245f}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--ground);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
+  header{background:var(--brand);color:#f4f1ea;padding:calc(10px + env(safe-area-inset-top,0px)) 16px 10px;font-weight:700;letter-spacing:.02em}
+  header small{display:block;font-weight:500;opacity:.8;font-size:12px;letter-spacing:0}
+  main{max-width:880px;margin:0 auto;padding:14px 12px calc(28px + env(safe-area-inset-bottom,0px))}
+  h1{font-size:20px;margin:4px 0 2px}
+  .meta{color:var(--muted);margin:0 0 12px;font-size:14px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px;margin:12px 0}
+  .sheet-wrap{background:#fff;border:1px solid var(--line);border-radius:6px;overflow:hidden;position:relative}
+  .sheet-wrap iframe{border:0;display:block;transform-origin:0 0;background:#fff}
+  .hint{color:var(--muted);font-size:13px}
+  .ceb{display:block;color:var(--muted);font-size:12.5px;font-style:italic}
+  label{display:block;font-weight:600;margin:0 0 6px}
+  input[type=text]{width:100%;font:inherit;font-size:17px;padding:12px;border:1px solid #b9c1cc;border-radius:8px}
+  .pad{position:relative;border:2px dashed #9aa6b6;border-radius:10px;background:#fbfcfe;touch-action:none;height:220px}
+  .pad canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+  .pad .base{position:absolute;left:18px;right:18px;bottom:46px;border-bottom:1.5px solid #c3cad6;pointer-events:none}
+  .pad .x{position:absolute;left:18px;bottom:50px;color:#9aa6b6;font-size:22px;pointer-events:none}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .agree{display:flex;gap:10px;align-items:flex-start;font-weight:500}
+  .agree input{width:24px;height:24px;margin:2px 0 0;flex:0 0 auto}
+  button{font:inherit;font-weight:650;border-radius:10px;padding:12px 18px;min-height:48px;cursor:pointer;border:1px solid #b9c1cc;background:#fff;color:var(--ink)}
+  button.pri{background:var(--brand);border-color:var(--brand);color:#fff;font-size:17px;width:100%}
+  button:disabled{opacity:.55;cursor:default}
+  .msg{padding:12px 14px;border-radius:10px;margin:12px 0;font-weight:500}
+  .msg.err{background:#fbecec;color:var(--err);border:1px solid #efc7c7}
+  .msg.ok{background:#e9f5ee;color:var(--ok);border:1px solid #bfe0cb}
+  .done-sig{max-height:90px;max-width:100%;display:block;margin:8px 0}
+  .muted{color:var(--muted)}
+  @media print{header,.card,.msg,.no-print{display:none!important}main{padding:0}.sheet-wrap{border:0}}
+
+  h2{font-size:17px;margin:0 0 4px}
+  .card>p{margin:4px 0 12px}
+  .f{margin:0 0 14px}
+  .f label .need{color:var(--err)}
+  input,select,textarea{width:100%;font:inherit;font-size:17px;padding:11px 12px;border:1px solid #b9c1cc;border-radius:8px;background:#fff;color:var(--ink)}
+  textarea{min-height:84px;resize:vertical}
+  input[type=checkbox]{width:26px;height:26px;margin:0;flex:0 0 auto}
+  input[type=file]{position:absolute;width:1px;height:1px;opacity:0;padding:0}
+  .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:0 14px}
+  .set{border:1px solid var(--line);border-radius:10px;padding:12px 12px 0;margin:0 0 12px}
+  .opt{display:flex;gap:12px;align-items:flex-start;width:100%;text-align:left;margin:0 0 8px;font-weight:500;padding:12px 14px}
+  .opt b{min-width:18px}
+  .opt[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:#fff}
+  .rates{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:0 0 10px}
+  .rates button{padding:8px 2px;font-size:14px;line-height:1.2}
+  .rates button[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:#fff}
+  .bar{position:sticky;top:0;z-index:5;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:0 0 12px;display:flex;justify-content:space-between;gap:12px;align-items:center;box-shadow:0 2px 8px rgba(29,36,48,.08)}
+  .bar .clock{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+  .bar .clock.low{color:var(--err)}
+  .up{display:flex;justify-content:space-between;gap:10px;align-items:center;border-top:1px solid var(--line);padding:10px 0;flex-wrap:wrap}
+  .up:first-of-type{border-top:0}
+  .up .n{flex:1;min-width:150px;font-weight:600}
+  .up .n small{display:block;font-weight:500;color:var(--muted);overflow-wrap:anywhere}
+  .up .n small.ok{color:var(--ok)}
+  .btn{display:inline-flex;align-items:center;justify-content:center;font-weight:650;border-radius:10px;padding:10px 16px;min-height:46px;cursor:pointer;border:1px solid #b9c1cc;background:#fff;color:var(--ink);text-decoration:none}
+  .doc{border-top:1px solid var(--line);padding:12px 0}
+  .doc .row{justify-content:space-between;margin-bottom:8px}
+  .pic{max-width:100%;border:1px solid var(--line);border-radius:8px;margin:8px 0}
+  .q{font-weight:600;margin:0 0 10px;white-space:pre-wrap}
+  .saved{color:var(--muted);font-size:13px}
+  :focus-visible{outline:3px solid #6d8fd6;outline-offset:2px}
+</style>
+</head>
+<body>
+<header>CORCONDEV HR<small>Corro Const. Development and Trade Corporation</small></header>
+<main id="app"><p class="muted">Opening…</p></main>
+<script>
+/* One page for the four hiring links (2026-12-30): application form, exam,
+   interview and onboarding. The token stays in the fragment. Drafts are kept
+   on the server only, so nothing personal is left on a shared iPad. */
+(function () {
+  "use strict";
+
+  var app = document.getElementById("app");
+  var params = new URLSearchParams(String(location.hash || "").replace(/^#/, ""));
+  var token = params.get("t") || "";
+  var inPerson = params.get("p") === "1";
+  var V = null;      /* what the server sent */
+  var D = null;      /* the draft */
+  var files = {};
+  var pad = null;
+  var opened = {};
+  var finished = false;
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function ceb(s) { return '<span class="ceb">' + s + "</span>"; }
+
+  function call(body) {
+    return fetch("/.netlify/functions/hire", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify(Object.assign({ token: token }, body)),
+      credentials: "omit",
+      cache: "no-store",
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (j) {
+        if (!res.ok) {
+          var e = new Error(j.error || "Something went wrong (" + res.status + ").");
+          e.code = j.code;
+          throw e;
+        }
+        return j;
+      });
+    }, function () { throw new Error("No connection. Check the internet and try again."); });
+  }
+
+  function fail(message) {
+    app.innerHTML = '<div class="msg err" role="alert">' + esc(message) + '</div><p class="muted">If you need help, message CORCONDEV HR.</p>';
+  }
+
+  /* ---- saving the draft while the person types ---- */
+  var timer = null, saving = null, dirty = false;
+  function note(t) { var s = document.getElementById("saved"); if (s) s.textContent = t; }
+  function changed() {
+    dirty = true;
+    clearTimeout(timer);
+    timer = setTimeout(flush, 1200);
+  }
+  function flush() {
+    clearTimeout(timer);
+    if (saving) return saving.then(flush);
+    if (!dirty || finished) return Promise.resolve();
+    dirty = false;
+    note("Saving…");
+    saving = call({ action: "save", draft: D }).then(function () { note("Saved"); }, function (err) {
+      if (err.code === "time_up" || err.code === "done" || err.code === "stopped") { note(err.message); return; }
+      dirty = true;
+      note("Not saved yet. " + err.message);
+      timer = setTimeout(flush, 6000);
+    }).then(function () { saving = null; });
+    return saving;
+  }
+
+  /* ---- signature pad: finger, Apple Pencil or mouse ---- */
+  function makePad(box) {
+    var canvas = box.querySelector("canvas");
+    var ctx = canvas.getContext("2d");
+    var dpr = Math.max(1, window.devicePixelRatio || 1);
+    var drawing = false, last = null, length = 0, bounds = null, strokes = [];
+
+    function size() {
+      var r = canvas.getBoundingClientRect();
+      var old = canvas.width ? canvas.toDataURL() : null;
+      canvas.width = Math.round(r.width * dpr);
+      canvas.height = Math.round(r.height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue("--pen").trim() || "#13245f";
+      redraw();
+      return old;
+    }
+    function redraw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      strokes.forEach(function (s) {
+        for (var i = 1; i < s.length; i++) seg(s[i - 1], s[i]);
+      });
+    }
+    function seg(a, b) {
+      ctx.lineWidth = 1.4 + 2.2 * (b.p || 0.5);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+    function at(ev) {
+      var r = canvas.getBoundingClientRect();
+      var p = ev.pressure && ev.pointerType === "pen" ? ev.pressure : 0.5;
+      return { x: ev.clientX - r.left, y: ev.clientY - r.top, p: p };
+    }
+    function grow(pt) {
+      if (!bounds) bounds = { x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y };
+      bounds.x0 = Math.min(bounds.x0, pt.x); bounds.y0 = Math.min(bounds.y0, pt.y);
+      bounds.x1 = Math.max(bounds.x1, pt.x); bounds.y1 = Math.max(bounds.y1, pt.y);
+    }
+    canvas.addEventListener("pointerdown", function (ev) {
+      ev.preventDefault();
+      try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
+      drawing = true;
+      last = at(ev);
+      strokes.push([last]);
+      grow(last);
+      seg(last, { x: last.x + 0.1, y: last.y + 0.1, p: last.p });
+      box.dispatchEvent(new Event("change"));
+    });
+    canvas.addEventListener("pointermove", function (ev) {
+      if (!drawing) return;
+      ev.preventDefault();
+      var list = ev.getCoalescedEvents ? ev.getCoalescedEvents() : [ev];
+      list.forEach(function (e) {
+        var pt = at(e);
+        seg(last, pt);
+        length += Math.hypot(pt.x - last.x, pt.y - last.y);
+        strokes[strokes.length - 1].push(pt);
+        grow(pt);
+        last = pt;
+      });
+    });
+    function end() {
+      if (!drawing) return;
+      drawing = false;
+      box.dispatchEvent(new Event("change"));
+    }
+    canvas.addEventListener("pointerup", end);
+    canvas.addEventListener("pointercancel", end);
+    canvas.addEventListener("pointerleave", end);
+    window.addEventListener("resize", function () { if (!drawing) size(); });
+    size();
+
+    return {
+      empty: function () { return length < 40; },
+      clear: function () { strokes = []; length = 0; bounds = null; redraw(); box.dispatchEvent(new Event("change")); },
+      /* crop to the ink, at most 600px wide, transparent background */
+      png: function () {
+        if (!bounds) return "";
+        var pad = 8;
+        var x0 = Math.max(0, bounds.x0 - pad), y0 = Math.max(0, bounds.y0 - pad);
+        var w = Math.min(canvas.width / dpr - x0, bounds.x1 - bounds.x0 + 2 * pad);
+        var h = Math.min(canvas.height / dpr - y0, bounds.y1 - bounds.y0 + 2 * pad);
+        var k = Math.min(2, 600 / w);
+        var out = document.createElement("canvas");
+        out.width = Math.max(1, Math.round(w * k));
+        out.height = Math.max(1, Math.round(h * k));
+        out.getContext("2d").drawImage(canvas, x0 * dpr, y0 * dpr, w * dpr, h * dpr, 0, 0, out.width, out.height);
+        return out.toDataURL("image/png");
+      },
+    };
+  }
+
+
+  function padHtml(label, cebLabel) {
+    return "<label>" + label + ceb(cebLabel) + "</label>"
+      + '<div class="pad" id="pad"><span class="x">×</span><span class="base"></span><canvas aria-label="Signature box"></canvas></div>'
+      + '<div class="row" style="justify-content:flex-end;margin:6px 0 14px"><button type="button" id="clear">Clear</button></div>';
+  }
+  function field(k, label, cebLabel, o) {
+    o = o || {};
+    var id = "f-" + k;
+    var v = D.form[k] || "";
+    var h = '<div class="f"><label for="' + id + '">' + label + (o.need ? ' <span class="need">*</span>' : "") + (cebLabel ? ceb(cebLabel) : "") + "</label>";
+    if (o.opts) {
+      h += '<select id="' + id + '" data-f="' + k + '"><option value=""></option>' + o.opts.map(function (x) { return "<option" + (x === v ? " selected" : "") + ">" + esc(x) + "</option>"; }).join("") + "</select>";
+    } else if (o.area) {
+      h += '<textarea id="' + id + '" data-f="' + k + '"' + (o.ph ? ' placeholder="' + esc(o.ph) + '"' : "") + ">" + esc(v) + "</textarea>";
+    } else {
+      h += '<input id="' + id + '" data-f="' + k + '" type="' + (o.type || "text") + '"' + (o.mode ? ' inputmode="' + o.mode + '"' : "") + (o.auto ? ' autocomplete="' + o.auto + '"' : ' autocomplete="off"')
+        + (o.ph ? ' placeholder="' + esc(o.ph) + '"' : "") + ' value="' + esc(v) + '">';
+    }
+    return h + "</div>";
+  }
+  function privacyCard() {
+    return '<section class="card"><h2>Data privacy notice</h2><p>' + esc(V.notice.text) + "</p>"
+      + '<label class="agree"><input type="checkbox" id="privacy"><span>I read this notice and I agree.' + ceb("Nabasa nako kini ug mouyon ko.") + "</span></label></section>";
+  }
+  function uploadRow(u) {
+    var list = files[u.k] || [];
+    return '<div class="up" data-up="' + esc(u.k) + '"><span class="n">' + esc(u.n)
+      + (list.length ? '<small class="ok">' + list.length + (list.length === 1 ? " file" : " files") + " received</small>" : "<small>No file yet</small>") + "</span>"
+      + '<span class="row"><label class="btn" style="margin:0">' + (list.length ? "Add another" : "Take photo or choose file") + '<input type="file" accept="image/*,application/pdf" data-file="' + esc(u.k) + '" aria-label="' + esc(u.n) + '"></label>'
+      + (list.length ? '<button type="button" data-undo="' + esc(u.k) + '">Remove last</button>' : "") + "</span></div>";
+  }
+  function signCard(who, whoCeb, agree, agreeCeb, button) {
+    return '<section class="card" id="sign-card"><h2>Sign</h2><p></p>' + padHtml("Sign here with your finger or Apple Pencil", "Pirmahi diri gamit ang imong tudlo o Apple Pencil")
+      + '<div class="f"><label for="nm">' + who + ceb(whoCeb) + '</label><input id="nm" type="text" autocomplete="name" autocapitalize="words"></div>'
+      + '<label class="agree"><input type="checkbox" id="ok"><span>' + agree + ceb(agreeCeb) + "</span></label>"
+      + '<div id="form-msg" aria-live="polite"></div><div style="height:12px"></div><button type="button" class="pri" id="go">' + button + '</button><p class="saved" id="saved" aria-live="polite"></p></section>';
+  }
+
+  function wireCommon() {
+    app.addEventListener("input", function (ev) {
+      var t = ev.target;
+      if (t.dataset.f) { D.form[t.dataset.f] = t.value; changed(); }
+      if (t.dataset.l) { var p = t.dataset.l.split("."); D.form[p[0]][+p[1]][p[2]] = t.value; changed(); }
+      if (t.dataset.iv) { D[t.dataset.iv] = t.value; changed(); }
+      if (t.dataset.ia) { D.answers[+t.dataset.ia].a = t.value; changed(); }
+      if (t.dataset.w) { D.written[t.dataset.w] = t.value; changed(); count(); }
+    });
+    app.addEventListener("change", function (ev) {
+      var t = ev.target;
+      if (t.dataset.file && t.files && t.files[0]) sendFile(t.dataset.file, t.files[0]);
+      if (t.dataset.ack) { D.acks[t.dataset.ack] = t.checked; changed(); }
+    });
+    app.addEventListener("click", function (ev) {
+      var t = ev.target.closest("[data-undo],[data-more],[data-open],[data-r],[data-o],[data-overall]");
+      if (!t) return;
+      if (t.dataset.undo) undo(t);
+      if (t.dataset.more) { D.form[t.dataset.more].push({}); drawList(t.dataset.more); }
+      if (t.dataset.open) {
+        opened[t.dataset.open] = true;
+        var box = app.querySelector('[data-ack="' + CSS.escape(t.dataset.open) + '"]');
+        if (box) box.disabled = false;
+      }
+      if (t.dataset.r) { var a = t.dataset.r.split("."); D.answers[+a[0]].r = a[1]; press(t); changed(); }
+      if (t.dataset.overall) { D.overall = t.dataset.overall; press(t); changed(); }
+      if (t.dataset.o) { var o = t.dataset.o.split("."); D.answers[o[0]] = +o[1]; press(t); changed(); count(); }
+    });
+    var box = document.getElementById("pad");
+    if (box) {
+      pad = makePad(box);
+      document.getElementById("clear").onclick = function () { pad.clear(); };
+    }
+  }
+  function press(t) {
+    Array.prototype.forEach.call(t.parentNode.querySelectorAll("button"), function (b) { b.setAttribute("aria-pressed", b === t ? "true" : "false"); });
+  }
+
+  /* A phone photo is several MB: make it a clear JPEG that sends quickly. */
+  function shrink(file) {
+    if (!/^image\//.test(file.type)) return Promise.resolve(file);
+    return new Promise(function (ok) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var k = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight));
+        var c = document.createElement("canvas");
+        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+        var x = c.getContext("2d");
+        x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
+        x.drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        c.toBlob(function (b) { ok(b || file); }, "image/jpeg", 0.85);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); ok(file); };
+      img.src = url;
+    });
+  }
+  function redrawUpload(key, message) {
+    var u = V.uploads.filter(function (x) { return x.k === key; })[0];
+    var row = app.querySelector('[data-up="' + key + '"]');
+    row.outerHTML = uploadRow(u);
+    if (message) {
+      var s = app.querySelector('[data-up="' + key + '"] small');
+      s.className = ""; s.style.color = "var(--err)"; s.textContent = message;
+    }
+  }
+  function sendFile(key, file) {
+    var s = app.querySelector('[data-up="' + key + '"] small');
+    s.className = ""; s.textContent = "Sending…";
+    shrink(file).then(function (b) {
+      if (b.size > 4 * 1024 * 1024) throw new Error("That file is over 4 MB. Take a photo of it instead.");
+      return new Promise(function (ok, bad) {
+        var r = new FileReader();
+        r.onload = function () { ok(String(r.result)); };
+        r.onerror = function () { bad(new Error("That file could not be read.")); };
+        r.readAsDataURL(b);
+      });
+    }).then(function (data) { return call({ action: "upload", key: key, name: file.name, data: data }); })
+      .then(function (out) { files = out.files; redrawUpload(key); }, function (err) { redrawUpload(key, err.message); });
+  }
+  function undo(t) {
+    t.disabled = true;
+    var key = t.dataset.undo;
+    call({ action: "upload", key: key, remove: true }).then(function (out) { files = out.files; redrawUpload(key); }, function (err) { redrawUpload(key, err.message); });
+  }
+
+  function done(title, text, cebText) {
+    finished = true;
+    clearTimeout(timer);
+    app.innerHTML = '<div class="msg ok" role="status"><b>' + title + "</b></div><p>" + text + "</p>" + (cebText ? '<p class="ceb">' + cebText + "</p>" : "")
+      + "<p><b>" + (inPerson ? "Please hand the iPad back to HR." : "You can close this page.") + "</b></p>";
+    window.scrollTo(0, 0);
+  }
+
+  function submit(extra, thanks) {
+    var msg = document.getElementById("form-msg"), go = document.getElementById("go"), label = go.textContent;
+    msg.innerHTML = "";
+    function bad(t) { msg.innerHTML = '<div class="msg err" role="alert">' + esc(t) + "</div>"; go.disabled = false; go.textContent = label; }
+    if (pad && pad.empty()) return bad("Sign in the box first.");
+    if (!document.getElementById("ok").checked) return bad("Tick the box to confirm.");
+    go.disabled = true;
+    go.textContent = "Sending…";
+    dirty = false;
+    clearTimeout(timer);
+    (saving || Promise.resolve()).then(function () {
+      return call(Object.assign({ action: "submit", draft: D, agree: true, signedName: document.getElementById("nm").value, signature: pad.png(), inPerson: inPerson }, extra));
+    }).then(thanks, function (err) { if (err.code === "done") thanks(); else bad(err.message); });
+  }
+
+  /* ---- application form ---- */
+  var LISTS = {
+    work: [["company", "Company"], ["position", "Position"], ["from", "From (month, year)"], ["to", "To (month, year)"], ["reason", "Reason for leaving"]],
+    refs: [["name", "Name"], ["relation", "How they know you"], ["mobile", "Mobile number"]],
+  };
+  function listHtml(k) {
+    return D.form[k].map(function (r, i) {
+      return '<div class="set"><div class="two">' + LISTS[k].map(function (f) {
+        var id = "l-" + k + "-" + i + "-" + f[0];
+        return '<div class="f"><label for="' + id + '">' + f[1] + '</label><input id="' + id + '" data-l="' + k + "." + i + "." + f[0] + '" value="' + esc(r[f[0]] || "") + '"></div>';
+      }).join("") + "</div></div>";
+    }).join("") + (D.form[k].length < (k === "work" ? 6 : 3) ? '<button type="button" data-more="' + k + '">Add another</button>' : "");
+  }
+  function drawList(k) { document.getElementById("list-" + k).innerHTML = listHtml(k); }
+
+  function drawApply() {
+    D = { form: Object.assign({}, V.prefill, (V.draft && V.draft.form) || {}) };
+    Object.keys(V.prefill || {}).forEach(function (k) { if (!D.form[k]) D.form[k] = V.prefill[k]; });
+    ["work", "refs"].forEach(function (k) { if (!D.form[k] || !D.form[k].length) D.form[k] = [{}]; });
+    app.innerHTML = "<h1>Application form</h1><p class=\"meta\">Fill in what applies to you. Items with * are needed. Your answers are saved as you type." + ceb("Sulati ang angay kanimo. Kinahanglan ang naay *.") + "</p>"
+      + privacyCard()
+      + '<section class="card"><h2>About you</h2><p></p><div class="two">'
+      + field("lastName", "Last name", "Apelyido", { need: 1, auto: "family-name" }) + field("firstName", "First name", "Pangalan", { need: 1, auto: "given-name" }) + field("middleName", "Middle name", "")
+      + field("mobile", "Mobile number", "", { need: 1, type: "tel", auto: "tel" }) + field("email", "Email", "", { type: "email", auto: "email" }) + "</div>"
+      + field("address", "Address", "Asa ka nagpuyo", { need: 1, area: 1 }) + "</section>"
+      + '<section class="card"><h2>The job</h2><p></p><div class="two">' + field("position", "Position you are applying for", "", { need: 1 }) + field("expected", "Expected pay", "", { ph: "for example 600 a day" })
+      + field("available", "When can you start?", "Kanus-a ka makasugod?") + field("sites", "Willing to be assigned to any site?", "", { opts: ["Yes", "Cebu only", "No"] }) + "</div></section>"
+      + '<section class="card"><h2>Education and skills</h2><p></p>' + field("education", "Highest education: school and course", "", { area: 1 }) + field("skills", "Skills, licenses and trainings", "", { area: 1, ph: "for example welding NC II, BOSH, AutoCAD" }) + "</section>"
+      + '<section class="card"><h2>Work history</h2><p>Latest first. Leave blank if this is your first job.</p><div id="list-work">' + listHtml("work") + "</div></section>"
+      + '<section class="card"><h2>People we can ask about you</h2><p></p><div id="list-refs">' + listHtml("refs") + "</div></section>"
+      + '<section class="card"><h2>Resume</h2><p>If you have one, take a photo or attach the file.</p>' + V.uploads.map(uploadRow).join("") + "</section>"
+      + signCard("Your full name", "I-type ang imong tibuok ngalan", "What I wrote here is true and complete.", "Tinuod ug kompleto ang akong gisulat dinhi.", "Send my application");
+    wireCommon();
+    document.getElementById("go").onclick = function () {
+      submit({ privacy: document.getElementById("privacy").checked }, function () { done("Thank you. HR has your application.", "HR will contact you about the next step.", "Kontakon ka sa HR para sa sunod nga lakang."); });
+    };
+  }
+
+  /* ---- onboarding ---- */
+  function drawOnboard() {
+    var saved = V.draft || {};
+    D = { form: Object.assign({}, V.prefill), acks: saved.acks || {} };
+    Object.keys(saved.form || {}).forEach(function (k) { D.form[k] = saved.form[k]; });
+    var n = 0;
+    function h2(t) { n += 1; return "<h2>" + n + ". " + t + "</h2>"; }
+    app.innerHTML = "<h1>Welcome, " + esc(V.name) + '</h1><p class="meta">' + esc([V.position, V.empNo ? "Employee no. " + V.empNo : ""].filter(Boolean).join(" · ")) + "</p>"
+      + "<p>Finish these steps on this page. It is saved as you go, so you can come back on the same link." + ceb("Humana kini nga mga lakang. Ma-save kini, mao nga makabalik ka gamit ang samang link.") + "</p>"
+      + privacyCard()
+      + '<section class="card">' + h2("Check your details") + '<p>Items with * are needed.</p><div class="two">'
+      + field("birthdate", "Birth date", "", { need: 1, type: "date", auto: "bday" }) + field("sex", "Sex", "", { opts: ["Male", "Female"] }) + field("civil", "Civil status", "", { opts: ["Single", "Married", "Widowed", "Separated"] })
+      + field("mobile", "Mobile number", "", { need: 1, type: "tel", auto: "tel" }) + field("email", "Email", "", { type: "email", auto: "email" }) + "</div>"
+      + field("address", "Address", "Asa ka nagpuyo", { need: 1, area: 1 }) + field("landmark", "How to get to your house, with landmarks", "", { area: 1 })
+      + '<div class="two">' + field("emergName", "Person to call in an emergency", "Tawagan kung naay emergency", { need: 1 }) + field("emergRel", "Relationship", "Relasyon") + field("emergNo", "Their number", "", { need: 1, type: "tel" }) + "</div>"
+      + '<div class="two">' + field("sssNo", "SSS number", "", { mode: "numeric" }) + field("philhealthNo", "PhilHealth number", "", { mode: "numeric" }) + field("pagibigNo", "Pag-IBIG number", "", { mode: "numeric" }) + field("tinNo", "TIN", "", { mode: "numeric" }) + "</div>"
+      + '<p class="hint">If you do not have a number yet, leave it blank and tell HR.</p></section>'
+      + (V.uploads.length ? '<section class="card">' + h2("Send your requirements") + "<p>Take a clear photo of each one. You can send the rest later from this same link before you sign." + ceb("Kuhai og klaro nga litrato ang matag usa.") + "</p>" + V.uploads.map(uploadRow).join("") + "</section>" : "")
+      + (V.docs.length ? '<section class="card">' + h2("Read the company documents") + "<p>Open each one and read it, then tick it." + ceb("Ablihi ug basaha ang matag usa, dayon i-tsek.") + "</p>" + V.docs.map(function (d) {
+          return '<div class="doc"><div class="row"><b>' + esc(d.title) + "</b>" + (d.url ? '<a class="btn" data-open="' + esc(d.id) + '" href="' + esc(d.url) + '" target="_blank" rel="noopener">Open and read</a>' : '<span class="hint">Could not open. Tell HR.</span>') + "</div>"
+            + '<label class="agree"><input type="checkbox" data-ack="' + esc(d.id) + '"' + (D.acks[d.id] ? " checked" : " disabled") + "><span>I read and understand this, and I will follow it." + ceb("Nabasa ug nasabtan nako kini, ug sundon nako.") + "</span></label></div>";
+        }).join("") + "</section>" : "")
+      + (V.ppe.length ? '<section class="card">' + h2("PPE and items given to you") + "<ul>" + V.ppe.map(function (p) { return "<li>" + esc(p) + "</li>"; }).join("") + '</ul><label class="agree"><input type="checkbox" id="ppe"><span>I received all of these and will take care of them.' + ceb("Nadawat nako kining tanan ug atimanon nako.") + "</span></label></section>" : "")
+      + signCard("Your full name", "I-type ang imong tibuok ngalan", "My details are true. My signature is for everything I ticked on this page.", "Tinuod ang akong detalye. Ang akong pirma para sa tanan nga akong gi-tsek dinhi.", "Sign and finish");
+    wireCommon();
+    document.getElementById("go").onclick = function () {
+      var ppe = document.getElementById("ppe");
+      submit({ privacy: document.getElementById("privacy").checked, ppe: !!(ppe && ppe.checked) }, function () { done("You are done. Welcome to CORCONDEV!", "HR will check your papers and message you if anything is missing.", "Susihon sa HR ang imong mga papeles."); });
+    };
+  }
+
+  /* ---- interview ---- */
+  var RATE = [["5", "Strong"], ["4", "Good"], ["3", "Fair"], ["2", "Weak"], ["1", "Poor"]];
+  function rates(attr, value) {
+    return '<div class="rates" role="group">' + RATE.map(function (r) { return '<button type="button" ' + attr(r[0]) + ' aria-pressed="' + (value === r[0]) + '">' + r[0] + "<br>" + r[1] + "</button>"; }).join("") + "</div>";
+  }
+  function drawInterview() {
+    var s = V.draft || {};
+    D = { interviewer: s.interviewer || V.interviewer || "", overall: s.overall || "", verdict: s.verdict || "", notes: s.notes || "", answers: V.items.map(function (it, i) { var a = (s.answers || [])[i] || {}; return { a: a.a || "", r: a.r || "" }; }) };
+    app.innerHTML = "<h1>Interview: " + esc(V.name) + '</h1><p class="meta">' + esc([V.position, V.type, V.title].filter(Boolean).join(" · ")) + "</p>"
+      + '<p class="hint">For the interviewer. Read each question, rate the answer, and write what they said in their own words.</p>'
+      + V.items.map(function (it, i) {
+        return '<section class="card"><p class="q">' + (i + 1) + ". " + esc(it.q) + "</p>" + rates(function (r) { return 'data-r="' + i + "." + r + '"'; }, D.answers[i].r)
+          + '<textarea data-ia="' + i + '" aria-label="What they said" placeholder="What they said">' + esc(D.answers[i].a) + "</textarea></section>";
+      }).join("")
+      + '<section class="card"><h2>Overall</h2><p></p>' + rates(function (r) { return 'data-overall="' + r + '"'; }, D.overall)
+      + '<div class="f"><label for="verdict">Your recommendation</label><select id="verdict" data-iv="verdict"><option value=""></option>' + V.verdicts.map(function (x) { return "<option" + (x === D.verdict ? " selected" : "") + ">" + esc(x) + "</option>"; }).join("") + "</select></div>"
+      + '<div class="f"><label for="notes">Remarks</label><textarea id="notes" data-iv="notes">' + esc(D.notes) + "</textarea></div></section>"
+      + signCard("Interviewer's full name", "Ngalan sa nag-interview", "This is my own assessment of the applicant.", "Kini ang akong kaugalingong pagtimbang-timbang.", "Sign and send to HR");
+    wireCommon();
+    document.getElementById("nm").value = D.interviewer;
+    document.getElementById("go").onclick = function () { submit({}, function () { done("Sent. HR has your interview.", "Thank you.", ""); }); };
+  }
+
+  /* ---- exam ---- */
+  var ends = 0, tick = null;
+  function count() {
+    var el = document.getElementById("count");
+    if (!el) return;
+    var n = Object.keys(D.answers).length + Object.keys(D.written).filter(function (k) { return D.written[k].trim(); }).length;
+    el.textContent = n + " of " + (V.items.length + V.written.length) + " answered";
+  }
+  function clock() {
+    var left = Math.max(0, Math.round((ends - Date.now()) / 1000));
+    var c = document.getElementById("clock");
+    if (!c) { clearInterval(tick); return; }
+    c.textContent = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+    c.className = "clock" + (left < 300 ? " low" : "");
+    if (left <= 0) { clearInterval(tick); hand(true); }
+  }
+  function hand(timedOut) {
+    var go = document.getElementById("go");
+    if (go.disabled) return;
+    go.disabled = true;
+    go.textContent = "Sending…";
+    dirty = false;
+    clearTimeout(timer);
+    (saving || Promise.resolve()).then(function () { return call({ action: "submit", draft: D, inPerson: inPerson, timedOut: timedOut }); })
+      .then(thanks, function (err) {
+        if (err.code === "done") { thanks(); return; }
+        document.getElementById("form-msg").innerHTML = '<div class="msg err" role="alert">' + esc(err.message) + "</div>";
+        go.disabled = false;
+        go.textContent = "Submit my exam";
+      });
+    function thanks() { done(timedOut ? "Time is up. Your exam was sent." : "Your exam was sent.", "HR will contact you about the next step.", "Kontakon ka sa HR para sa sunod nga lakang."); }
+  }
+  function drawExam() {
+    if (V.status !== "Started") {
+      app.innerHTML = "<h1>" + esc(V.title) + '</h1><p class="meta">for ' + esc(V.name) + '</p><section class="card"><p><b>' + (V.count + V.writtenCount) + " questions, " + V.minutes + " minutes.</b></p><ul>"
+        + "<li>The time starts when you press Start and does not stop, even if you close the page.</li><li>You can change an answer until you submit.</li><li>Your answers are saved as you go. If your phone turns off, open the same link again.</li><li>You can take it one time only.</li></ul>"
+        + '<p class="ceb">Magsugod ang oras inig pindot nimo sa Start. Usa ra ka higayon ka makatubag niini.</p><div id="form-msg"></div><button type="button" class="pri" id="start">Start</button></section>';
+      document.getElementById("start").onclick = function () {
+        var b = this;
+        b.disabled = true;
+        call({ action: "start" }).then(function (v) { V = v; draw(); }, function (err) {
+          document.getElementById("form-msg").innerHTML = '<div class="msg err" role="alert">' + esc(err.message) + "</div>";
+          b.disabled = false;
+        });
+      };
+      return;
+    }
+    var s = V.draft || {};
+    D = { answers: s.answers || {}, written: s.written || {} };
+    ends = Date.now() + V.secondsLeft * 1000;
+    var pic = function (it) { return it.picture ? '<img class="pic" src="' + esc(it.picture) + '" alt="Picture for this question">' : ""; };
+    app.innerHTML = "<h1>" + esc(V.title) + '</h1><p class="meta">' + esc(V.name) + '</p><div class="bar"><span><span id="count"></span><br><span class="saved" id="saved" aria-live="polite"></span></span><span class="clock" id="clock"></span></div>'
+      + V.items.map(function (it, n) {
+        return '<section class="card"><p class="q">' + (n + 1) + ". " + esc(it.q) + "</p>" + pic(it) + '<div role="group">' + it.opts.map(function (o, i) {
+          return '<button type="button" class="opt" data-o="' + it.i + "." + i + '" aria-pressed="' + (D.answers[it.i] === i) + '"><b>' + String.fromCharCode(65 + i) + "</b><span>" + esc(o) + "</span></button>";
+        }).join("") + "</div></section>";
+      }).join("")
+      + V.written.map(function (w, n) {
+        return '<section class="card"><p class="q">' + (V.items.length + n + 1) + ". " + esc(w.q) + '</p><p class="hint">' + w.pts + (w.pts === 1 ? " point" : " points") + "</p>" + pic(w) + '<textarea data-w="' + w.i + '" aria-label="Your answer" placeholder="Type your answer">' + esc(D.written[w.i] || "") + "</textarea></section>";
+      }).join("")
+      + '<section class="card"><div id="form-msg" aria-live="polite"></div><button type="button" class="pri" id="go">Submit my exam</button></section>';
+    wireCommon();
+    count();
+    clock();
+    tick = setInterval(clock, 1000);
+    var sure = false;
+    document.getElementById("go").onclick = function () {
+      var open = V.items.length + V.written.length - parseInt(document.getElementById("count").textContent, 10);
+      if (open > 0 && !sure) {
+        sure = true;
+        document.getElementById("form-msg").innerHTML = '<div class="msg err" role="alert">' + open + (open === 1 ? " question has" : " questions have") + " no answer. Press Submit again to send it anyway." + ceb("Naay wala pa matubagi. Pinduta og usab kung ipadala na.") + "</div>";
+        return;
+      }
+      hand(false);
+    };
+    window.scrollTo(0, 0);
+  }
+
+  function draw() {
+    if (V.status === "Done") { done("This is finished.", "HR already has it.", "Naa na kini sa HR."); return; }
+    files = V.files || {};
+    document.title = V.title + " · CORCONDEV HR";
+    if (V.kind === "apply") drawApply();
+    else if (V.kind === "onboard") drawOnboard();
+    else if (V.kind === "interview") drawInterview();
+    else drawExam();
+  }
+
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") flush(); });
+
+  if (!token) { fail("This link is incomplete. Open the whole link HR sent you."); return; }
+  call({ action: "view" }).then(function (v) { V = v; draw(); }, function (err) { fail(err.message); });
+})();
+</script>
+</body>
+</html>

@@ -311,3 +311,14 @@ hr-artifact/
   scripts/prepare-google-sa.js  ← Builds-only SA JSON → functions bundle
   supabase/migrations/       ← docs + locks + RLS
 ```
+
+## Paperless hiring (2026-12-30)
+
+`/hire#t=<token>` is one page for four links HR makes under Paperless Hiring: application form, exam, interview, onboarding.
+
+- Rules: `netlify/lib/hire.js`. Endpoint: `netlify/functions/hire.js`. Finished paper: `netlify/lib/hire-record.js`. HR side: `public/hr-hire.js`.
+- Needs `supabase/migrations/20261230000003_hr_hire_links.sql`. A deploy does not run it. Without it the screens say hiring links are not switched on yet.
+- The function never writes applicants or employees. The portal files a finished application, exam or interview when no window is open; HR checks an onboarding before it goes to the 201.
+- An exam is timed and marked on the server. The answer key is not sent to the page. Typed answers wait for HR's mark.
+- An onboarding document can only be sent once its file is uploaded in the Resource library; the signed record keeps the file's SHA-256.
+- The application form does not ask for age or birth date (RA 10911). The privacy wording is in `PRIVACY`; change its version with its text.
