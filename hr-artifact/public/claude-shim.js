@@ -1150,6 +1150,8 @@
     loadCompanion("/hr-evals.js", "data-hr-evals");
     /* the short menu: reads the buttons the others add to #nav (2026-12-30) */
     loadCompanion("/hr-menu.js", "data-hr-menu");
+    /* "‹ Back" at the top left, and the phone's own back (2026-12-31) */
+    loadCompanion("/hr-back.js", "data-hr-back");
   }
 
   var apiObj = {

@@ -410,6 +410,14 @@ HR ticks **Head or engineer** under Staff Training, Sign-in cards. That person t
 - The number on a menu item is the red ones of its pages if there are any, otherwise the plain ones. Point at it for the breakdown.
 - If the file does not load, the long menu is there.
 
+## The back button (2026-12-31)
+
+`public/hr-back.js` puts "‹ Back" at the top left, the same look as the main portal and Motorpool. It makes a step in the browser's history each time `S.ui.view` changes, so a phone's own back does the same instead of leaving the portal.
+
+- Tabs, filters and another person on the same view are not steps. `KEEP` lists what is put back with a view.
+- While a form is open, going back does nothing, so nothing typed is lost.
+- A view that asks for a password asks again when you go back to it after it was locked.
+
 ## Names of people are picked, not typed (31 Dec 2026)
 
 `namePick(id, name, opt)` in `public/index.html` is the box for Issued by, Approved by, Interviewer, Witness and the like. The 201 list fills it and the employee number shows beside the name. The hidden field holds the name, so `.value` still reads and saves a name. Options: `out` (someone who isn't staff may be used), `multi`, `keep` (cannot be emptied), `lock`, `attrs`. A saved spelling stays until someone picks again; `empByName` matches only when exactly one active person fits. `empPicker` is still the box that saves a record id.
