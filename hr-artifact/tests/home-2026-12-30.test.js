@@ -107,3 +107,13 @@ test("the portal loads it, and the page's own script still parses", () => {
   assert.ok(scripts.length);
   scripts.forEach((s) => new vm.Script(s));
 });
+
+test("an archived applicant is not counted as open, and stays Archived when the record is opened and saved", () => {
+  const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
+  assert.equal(html.split('a.stage!=="Rejected"&&a.stage!=="Archived"').length - 1, 2);
+  assert.match(html, /id="a-stage">'\+STAGES\.concat\("Archived"\)\.map\(/);
+  const S = base();
+  S.applicants.a = { id: "a", name: "a", stage: "Archived", archivedOn: "2026-12-30", initialInterview: { at: "2026-11-04T09:00", status: "Scheduled" } };
+  const g = home.build(S, TODAY, helpers(S)).hiring;
+  assert.equal(g.open + g.noResult.length, 0);
+});
