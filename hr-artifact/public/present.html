@@ -52,19 +52,26 @@
 <script>
 /* The slides and nothing else (2026-12-30). No portal, no names, no sign-in:
    what the server sends here is what staff may see. #t=<token>, and &n=1 for
-   HR's own notes on a phone, which do need the HR sign-in. */
+   HR's own notes on a phone, which need an HR staff sign-in on the staff site. */
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
   var params = new URLSearchParams(String(location.hash || "").replace(/^#/, ""));
   var token = params.get("t") || "", wantNotes = params.get("n") === "1";
-  var deck = [], at = 0, told = false, begun = false, timer = null, awake = null;
+  var pass = "", deck = [], at = 0, told = false, begun = false, timer = null, awake = null;
 
+  /* The notes are for HR staff: the staff site says who is signed in. */
+  function staffPass() {
+    return fetch("/api/staff", { method: "POST", cache: "no-store", credentials: "same-origin", headers: { "content-type": "application/json" }, body: '{"action":"slides-pass"}' })
+      .then(function (res) { return res.json(); }).then(function (j) { pass = j.pass || ""; if (!pass) throw new Error(); })
+      .catch(function () { throw new Error("Your notes open after you sign in on the staff site (corcondev-applicants.netlify.app/staff) with your HR employee number. Then open this link again."); });
+  }
   function call(action) {
+    if (action === "notes" && !pass) return staffPass().then(function () { return call(action); });
     return fetch("/.netlify/functions/slides", {
-      method: "POST", cache: "no-store", credentials: action === "notes" ? "include" : "omit",
+      method: "POST", cache: "no-store", credentials: "omit",
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ action: action, token: token }),
+      body: JSON.stringify({ action: action, token: token, pass: pass }),
     }).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (j) {
         if (!res.ok) throw new Error(j.error || "Something went wrong (" + res.status + ").");

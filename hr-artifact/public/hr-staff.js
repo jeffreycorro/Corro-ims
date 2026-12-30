@@ -173,7 +173,7 @@
     if (!st.board) return err || '<div class="card"><div class="empty">Loading…</div></div>';
     return err + '<div class="row" style="margin-bottom:14px"><div class="seg">' + [["who", "Who has finished"], ["what", "What staff get"], ["cards", "Sign-in cards"]].map(function (t) {
       return '<button type="button" class="' + (st.tab === t[0] ? "on" : "") + '" data-stf="tab" data-id="' + t[0] + '">' + t[1] + "</button>";
-    }).join("") + "</div>" + btn("reload", "Refresh", { big: 1 }) + "</div>" + (st.tab === "what" ? whatHtml : st.tab === "cards" ? cardsHtml : whoHtml)(st.board);
+    }).join("") + "</div>" + btn("slides", "Presentations", { big: 1 }) + btn("reload", "Refresh", { big: 1 }) + "</div>" + (st.tab === "what" ? whatHtml : st.tab === "cards" ? cardsHtml : whoHtml)(st.board);
   }
 
   /* ---- windows ---- */
@@ -306,9 +306,21 @@
     return rows.length ? sect("Handbook, training and exams") + table(["What", "Status", ""], rows, "") : "";
   }
 
+  /* The slides room is on the staff site; this steps over without signing in again. */
+  function slides() {
+    /* opened inside the press, or the browser blocks it as a pop-up */
+    var w = window.open("", "_blank");
+    fetch("/.netlify/functions/slides", { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: '{"action":"door"}' }).then(function (res) { return res.json(); }).then(function (j) {
+      if (!j.url) throw new Error(j.error || "Presentations did not open. Try again.");
+      if (!w) { window.location.href = j.url; return; }
+      w.opener = null; w.location.replace(j.url);
+    }).catch(function (err) { if (w) w.close(); toast(err.message, "err"); });
+  }
+
   function onClick(t) {
     var a = t.dataset.stf, id = t.dataset.id;
     if (a === "tab") { st.tab = id; redraw(); }
+    else if (a === "slides") slides();
     else if (a === "reload") refresh().then(redraw);
     else if (a === "all") { st.all = !st.all; redraw(); }
     else if (a === "give") giveModal(id);

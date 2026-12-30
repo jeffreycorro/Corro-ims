@@ -35,6 +35,12 @@
   to = "/present.html"
   status = 200
 
+# Where HR makes the presentations, behind the staff sign-in (HR staff only).
+[[redirects]]
+  from = "/presentations"
+  to = "/presentations.html"
+  status = 200
+
 [[redirects]]
   from = "/api/slides"
   to = "https://corcondev-hr.netlify.app/.netlify/functions/slides"

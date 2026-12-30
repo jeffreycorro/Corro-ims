@@ -207,7 +207,8 @@
     page("<h1>" + esc(H.name) + '</h1><p class="meta">' + esc([H.position, H.empNo ? "Employee no. " + H.empNo : ""].filter(Boolean).join(" · ")) + "</p>"
       + '<section class="card"><h2>To do' + (todo.length ? " (" + todo.length + ")" : "") + "</h2>" + (todo.map(taskRow).join("") || "<p>" + (done.length ? "You finished everything. Thank you." + ceb("Nahuman na nimo ang tanan. Salamat.") : "HR has not given you anything yet." + ceb("Wala pay gihatag ang HR.")) + "</p>") + "</section>"
       + (done.length ? '<section class="card"><h2>Finished</h2>' + done.map(taskRow).join("") + "</section>" : "")
-      + (H.qr ? '<section class="card"><h2>QR codes</h2><div class="task"><span class="n">Time in, time out and site report<small>Show them on this screen, or print them for a site</small></span><a class="btn" href="#qr">Open QR codes</a></div></section>' : "") + desk());
+      + (H.qr ? '<section class="card"><h2>QR codes</h2><div class="task"><span class="n">Time in, time out and site report<small>Show them on this screen, or print them for a site</small></span><a class="btn" href="#qr">Open QR codes</a></div></section>' : "")
+      + (H.slides ? '<section class="card"><h2>Presentations</h2><div class="task"><span class="n">Slides for onboarding, safety and new rules<small>Make them here, then show only the slides</small></span><a class="btn" href="/presentations">Open presentations</a></div></section>' : "") + desk());
   }
 
   /* ---- QR codes ---- */
