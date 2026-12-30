@@ -331,3 +331,13 @@ hr-artifact/
 - Do not add pay rates, payroll totals or cash advance amounts to it: it is the first screen that opens, and the Approver's list is behind a password. It shows counts there.
 - A payroll row stays until that run is approved, for the period open today and the one before it only.
 - "People starting" reads everyone active, not `atWork()`, which leaves out a new number until `rosterConfirmed` is set.
+
+## Presentations (2026-12-30)
+
+HR prepares slides under Presentations, and shows them on `/present#t=<token>`: a page with only the slides, no portal and no sign-in.
+
+- Rules: `netlify/lib/slides.js`. Endpoint: `netlify/functions/slides.js`. Ready-made onboarding and safety slides: `netlify/lib/slides-onboarding.js`. HR side: `public/hr-slides.js`. The page: `public/present.html`. Both draw a slide with `public/slides-draw.js`.
+- Needs `supabase/migrations/20261230000020_hr_slides.sql`. A deploy does not run it.
+- Anyone with the link sees the slides. The server leaves out HR's notes, hidden slides and any line holding `[[...]]`, which marks something HR still has to fill in. `&n=1` shows the notes and needs the HR sign-in.
+- Only pictures under `slides/` in the private bucket are ever signed for the page.
+- The onboarding text comes from the orientation of 1 Sep 2026 and the 2025 handbook. Three points were left out on purpose until the lawyer confirms them: 3 days to answer a notice, declining SSS, PhilHealth and Pag-IBIG, and starting deductions at 3 months. Do not add them back from the old slides.
