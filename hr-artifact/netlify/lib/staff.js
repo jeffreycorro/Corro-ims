@@ -111,7 +111,7 @@ function quizOf(r, exams) {
 }
 /* Why an item that is on cannot be shown, for HR. Empty when it is fine. */
 function problem(kind, doc, exams) {
-  if (kind === "exam") return hire.examPayload(doc).error || "";
+  if (kind === "exam") return doc.audience === "staff" && doc.ready === false ? "The questions are still waiting to be checked." : hire.examPayload(doc).error || "";
   if (cleanStaff(doc.staff).sign && !hasFile(doc)) return "Upload the file first. A link can change, so it cannot be signed.";
   if (!hasFile(doc) && !staffLink(doc.link)) return "Add a file or a link first.";
   return quizOf(doc, exams).error || "";
