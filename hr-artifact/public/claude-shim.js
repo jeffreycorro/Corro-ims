@@ -1137,6 +1137,8 @@
     loadCompanion("/hr-notice-admin.js", "data-hr-notice-admin");
     /* Paperless hiring: application form, exam, interview and onboarding links (2026-12-30) */
     loadCompanion("/hr-hire.js", "data-hr-hire");
+    /* Dashboard: HR's day above the 201 findings (2026-12-30) */
+    loadCompanion("/hr-home.js", "data-hr-home");
   }
 
   var apiObj = {
