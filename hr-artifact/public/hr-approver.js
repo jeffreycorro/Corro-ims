@@ -642,7 +642,12 @@
     if (!pages.length) throw new Error("The uploaded PDF has no pages.");
     var page = pages[pages.length - 1];
     var size = page.getSize();
-    var box = stampBox(opts.kind, size.width, size.height);
+    /* A form the portal drew itself (hr-asks.js) says where its last signature
+       line is. It counts only for that same file, not for a scan put in later. */
+    var own = opts.rec && opts.rec.signBox && opts.rec.signBox.link && opts.rec.signBox.link === opts.url ? opts.rec.signBox : null;
+    var box = own
+      ? { x: own.ink.x * size.width + 6, y: own.ink.y * size.height + 2, width: own.ink.w * size.width - 12, height: own.ink.h * size.height - 4 }
+      : stampBox(opts.kind, size.width, size.height);
     var sigImg;
     try {
       sigImg = await embedRaster(pdf, sig.bytes, sig.mime);
@@ -656,7 +661,9 @@
         var font = await pdf.embedFont(lib.StandardFonts.Helvetica);
         var dateY = placed.y - 11;
         if (dateY < 8) dateY = placed.y + placed.height + 2;
-        page.drawText(String(opts.dateText), { x: placed.x, y: dateY, size: 8, font: font });
+        page.drawText(String(opts.dateText), own
+          ? { x: own.date.x * size.width + 26, y: own.date.y * size.height + 4, size: 7, font: font }
+          : { x: placed.x, y: dateY, size: 8, font: font });
       } catch (e2) {}
     }
     return pdf.save();

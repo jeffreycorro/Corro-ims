@@ -351,6 +351,19 @@ hr-artifact/
 - Needs `20261230000030_hr_staff_site.sql` in the HR Supabase project. Publish the applicants' site and the HR site together.
 - The link to `/desk` shows only when `public/desk.html` exists.
 
+## Staff requests: leave, cash advance and others (2026-12-30)
+
+One QR for all staff opens `/ask` on the applicants' site (`public/ask.html`): **File a request** (`/staff#requests`, sign in) or **Message the owner** (`/desk`). `/ask` has no script, cookie or code in its address, and the QR is the same everywhere, so a visit there says nothing about a message on `/desk`. Keep it so.
+
+- Rules: `netlify/lib/asks.js`. Endpoint: `netlify/functions/staff.js`, because the staff cookie goes only there. HR's side: **Staff Requests** (`public/hr-asks.js`). Needs `supabase/migrations/20261230000050_hr_staff_requests.sql`, which a deploy does not run.
+- The staff function writes only `hr_staff_requests`. HR's **Accept** makes the leave or cash advance: next LRF or CAF number, the company form with the person's signature, the 201 row, then `For approval`. The final approval is unchanged.
+- The record's id is set when the request is sent. If Accept stops halfway, pressing it again continues the same record and number. Another HR screen can take over after 3 minutes.
+- The person cannot send a leave that overlaps one on file, or a second open cash advance. HR is warned of an open advance.
+- The status the person sees comes from the leave or cash advance record itself. The approver's note is not shown to them.
+- `signBox` on the record tells the approver stamp where the signature line of that file is. It counts only while `signedLink` is that same file.
+- The immediate supervisor does not sign online.
+- `hr-leave-numbers.js` used to lock `counters/LV`, which `netlify/lib/collections.js` refuses, so a new leave saved without a typed number never got one. It locks `series/LV` now.
+
 ## Presentations (2026-12-30)
 
 HR makes slides at `/presentations` on the staff site (corcondev-applicants), not in the main HR portal, and shows them on `/present#t=<token>`: a page with only the slides and no sign-in.

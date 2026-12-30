@@ -7,14 +7,19 @@
  * POST, no sign-in:     code {token}   claim {token, pin}   login {empNo, pin}   logout
  * POST, staff cookie:   home   module {id}   read {id, …}   pass
  *                       slides-pass (HR staff only)
+ *                       asks   ask {ref, kind, form, signature, agree}   unask {id}
  *                       exam {id}   start {id, privacy}   save {id, draft}   submit {id, draft}
  * POST, HR signed in:   board   record-list {empId}   codes {ids}   qr {id, on}
  *                       retake {id}   answers {id}   mark {id, marks}   filed {id}
+ *                       ask-list   ask-get {id}   ask-take {id}   ask-filed {id, no}
+ *                       ask-answer {id, how, note}
  * GET ?record=<id>, HR signed in: the finished paper.
  *
- * It reads employees, resources and exams and never writes them. Rows live in
+ * It reads employees, resources, exams, leaves and advances and never writes them. Rows live in
  * public.hr_staff_access and public.hr_staff_records
- * (supabase/migrations/20261230000030_hr_staff_site.sql).
+ * (supabase/migrations/20261230000030_hr_staff_site.sql). Requests
+ * (netlify/lib/asks.js) live in public.hr_staff_requests
+ * (supabase/migrations/20261230000050_hr_staff_requests.sql).
  */
 
 const { json, readSession } = require("../lib/session");
@@ -26,10 +31,13 @@ const { formatManilaDate } = require("../lib/manila");
 const hire = require("../lib/hire");
 const lib = require("../lib/staff");
 const slides = require("../lib/slides");
+const asks = require("../lib/asks");
 const { recordHtml } = require("../lib/hire-record");
 
 const ACCESS = "/rest/v1/hr_staff_access";
 const RECORDS = "/rest/v1/hr_staff_records";
+const ASKS = "/rest/v1/hr_staff_requests";
+const ASK_LIST = "id,emp_id,person_name,kind,payload,status,note,record_id,record_no,taken_by,taken_at,handled_by,handled_at,rev,created_at";
 const FILE_SECONDS = 3600;
 const EMP_FIELDS = ["name", "empNo", "status", "separatedOn", "rehireDate", "dateHired", "project", "deleted", "dept", "position"];
 const EMP_SELECT = ["id"].concat(EMP_FIELDS.map(function (f) { return f + ":data->>" + f; })).join(",");
@@ -66,6 +74,14 @@ function defaultStore() {
     async patch(row, patch) {
       return first(await supabase.rest({ method: "PATCH", path: RECORDS, query: "id=eq." + enc(row.id) + "&rev=eq." + enc(row.rev), prefer: "return=representation", body: Object.assign({}, patch, { rev: row.rev + 1 }) }));
     },
+    async asks(empId) { return (await get(ASKS, (empId ? "emp_id=eq." + enc(empId) + "&" : "") + "select=" + ASK_LIST + "&order=created_at.desc&limit=" + (empId ? 60 : 1000))) || []; },
+    async ask(id) { return first(await get(ASKS, "id=eq." + enc(id) + "&select=*")); },
+    async addAsk(row) { return first(await supabase.rest({ method: "POST", path: ASKS, prefer: "return=representation", body: row })); },
+    async patchAsk(row, patch) {
+      return first(await supabase.rest({ method: "PATCH", path: ASKS, query: "id=eq." + enc(row.id) + "&rev=eq." + enc(row.rev), prefer: "return=representation", body: Object.assign({}, patch, { rev: row.rev + 1 }) }));
+    },
+    async leaves(empId) { return (await get("/rest/v1/docs", "collection=eq.leaves&data->>empId=eq." + enc(empId) + "&select=id,no:data->>no,status:data->>status,from:data->>from,to:data->>to")) || []; },
+    async advances(empId) { return (await get("/rest/v1/docs", "collection=eq.advances&data->>empId=eq." + enc(empId) + "&select=id,no:data->>no,status:data->>status")) || []; },
     async fileUrl(path) { return (await storage.signDownload(path, FILE_SECONDS)).signedUrl; },
   };
 }
@@ -258,6 +274,45 @@ function makeHandler(deps) {
     return busy();
   }
 
+  /* ---- requests ---- */
+
+  async function myAsks(who) {
+    const got = await Promise.all([store.asks(who.e.id), store.leaves(who.e.id), store.advances(who.e.id)]);
+    return json(200, { ok: true, asks: asks.mineOf(got[0], got[1].concat(got[2])), choices: { leaves: asks.LEAVES, purposes: asks.PURPOSES, others: asks.OTHERS }, project: lib.line(who.e.project, 160) });
+  }
+  async function ask(who, body, event) {
+    const got = await Promise.all([store.asks(who.e.id), store.leaves(who.e.id)]);
+    /* the same form sent twice, on a weak signal */
+    if (got[0].some(function (r) { return r.id === "q_" + body.ref; })) return json(200, { ok: true });
+    const out = asks.newRow(who.e, body, metaOf(event), now(), got[1], got[0]);
+    if (out.status !== 200) return no(out);
+    try { await store.addAsk(out.row); } catch (err) { if (!duplicate(err)) throw err; }
+    return json(200, { ok: true });
+  }
+  const askId = function (body) { return /^q_[a-f0-9]{24}$/.test(String(body.id || "")) ? store.ask(String(body.id)) : null; };
+  async function changeAsk(row, out) {
+    if (out.status !== 200) return no(out);
+    const saved = await store.patchAsk(row, out.patch);
+    return saved ? json(200, { ok: true, ask: saved }) : busy();
+  }
+  async function unask(who, body) {
+    const row = await askId(body);
+    if (!row || row.emp_id !== who.e.id) return gone();
+    const out = asks.cancelPatch(row, now());
+    if (out.status !== 200) return no(out);
+    return (await store.patchAsk(row, out.patch)) ? json(200, { ok: true }) : busy();
+  }
+  async function hrAsk(action, body, by) {
+    if (action === "ask-list") return json(200, { ok: true, asks: await store.asks("") });
+    const row = await askId(body);
+    if (!row) return json(404, { code: "not_found", error: "That request is not on file." });
+    if (action === "ask-get") return json(200, { ok: true, ask: row });
+    if (action === "ask-take") return changeAsk(row, asks.takePatch(row, by, now()));
+    if (action === "ask-filed") return changeAsk(row, asks.filedPatch(row, body.no, by, now()));
+    const recs = row.status === "Taken" ? await (row.kind === "leave" ? store.leaves : store.advances)(row.emp_id) : [];
+    return changeAsk(row, asks.answerPatch(row, body.how === "Done" ? "Done" : "Returned", body.note, by, now(), recs.some(function (r) { return r.id === row.record_id; })));
+  }
+
   /* ---- HR ---- */
 
   async function board() {
@@ -283,6 +338,7 @@ function makeHandler(deps) {
   }
   async function hr(action, body, who) {
     const by = String(who.email || who.name || "HR").slice(0, 160);
+    if (action.indexOf("ask-") === 0) return hrAsk(action, body, by);
     if (action === "board") return board();
     if (action === "codes") return codes(body, by);
     if (action === "qr") { await store.putAccess(String(body.id || ""), { can_qr: body.on === true, updated_at: now().toISOString(), updated_by: by }); return json(200, { ok: true }); }
@@ -297,7 +353,7 @@ function makeHandler(deps) {
     return (await store.patch(row, patch)) ? json(200, { ok: true }) : busy();
   }
 
-  const HR = ["board", "codes", "qr", "retake", "answers", "mark", "filed"];
+  const HR = ["board", "codes", "qr", "retake", "answers", "mark", "filed", "ask-list", "ask-get", "ask-take", "ask-filed", "ask-answer"];
   return async function handler(event) {
     try {
       if (event.httpMethod === "OPTIONS") return { statusCode: 204, body: "" };
@@ -332,6 +388,9 @@ function makeHandler(deps) {
       }
       if (action === "module") return await module_(who, body);
       if (action === "read") return await read(who, body, event);
+      if (action === "asks") return await myAsks(who);
+      if (action === "ask") return await ask(who, body, event);
+      if (action === "unask") return await unask(who, body);
       if (action === "exam") return await exam(who, body);
       if (action === "start") return await start(who, body);
       if (action === "save") return await change(who, body, function (row) { return hire.savePatch(row, body, now()); });
@@ -344,7 +403,7 @@ function makeHandler(deps) {
     } catch (err) {
       const status = err && err.statusCode ? err.statusCode : err instanceof SyntaxError ? 400 : 500;
       let msg = (err && err.message) || "Something went wrong.";
-      if (/hr_staff_|schema cache/i.test(msg)) msg = "The staff site is not switched on yet: its two tables have to be added in Supabase first.";
+      if (/hr_staff_|schema cache/i.test(msg)) msg = "The staff site is not switched on yet: its tables have to be added in Supabase first.";
       return json(status, { code: "server_error", error: msg });
     }
   };

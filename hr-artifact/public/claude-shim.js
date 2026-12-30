@@ -1143,6 +1143,8 @@
     loadCompanion("/hr-desk.js", "data-hr-desk");
     /* after hr-hire.js: handbook, trainings and exams on the staff site (2026-12-30) */
     loadCompanion("/hr-staff.js", "data-hr-staff");
+    /* after hr-staff.js: leave, cash advance and other requests from the staff site (2026-12-30) */
+    loadCompanion("/hr-asks.js", "data-hr-asks");
   }
 
   var apiObj = {
