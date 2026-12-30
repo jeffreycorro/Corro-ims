@@ -1146,6 +1146,8 @@
     loadCompanion("/hr-slides.js", "data-hr-slides");
     /* after hr-hire.js: handbook, trainings and exams on the staff site (2026-12-30) */
     loadCompanion("/hr-staff.js", "data-hr-staff");
+    /* the short menu: reads the buttons the others add to #nav (2026-12-30) */
+    loadCompanion("/hr-menu.js", "data-hr-menu");
   }
 
   var apiObj = {
