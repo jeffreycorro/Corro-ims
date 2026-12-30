@@ -181,7 +181,9 @@ describe("artifact wires the roster select", () => {
     assert.match(html, /function askCancelVrf[\s\S]*?requesterSelect\(/);
     assert.doesNotMatch(html, /rIn\.placeholder="your name"/);
     assert.match(html, /isRosterAdmin\(/);
-    assert.match(html, /Add name…/);
+    assert.match(html, /Add someone who isn't staff…/);
+    assert.doesNotMatch(html, /placeholder="your name"/);
+    assert.doesNotMatch(html, /el\("label",null,"Employee no\."\)/);
     assert.match(html, /requestedByEmpNo/);
     assert.match(html, /canon:function\(raw\)\{ return canon\(raw\); \}/);
     assert.match(html, /var BUILD = "2026-12-31 a"/);

@@ -349,3 +349,9 @@ The artifact can run on a local store. Production still needs the owner to resto
 - Fuel fill history
 - Project / supplier / driver masters
 - Source-sheet repairs already described in the brief (day/month swap, isFuel dash)
+
+## Names of people are picked, not typed (31 Dec 2026)
+
+- `netlify/functions/staff.js` gives names, employee numbers and positions of active people from HR's 201 list, only to a person signed in by name.
+- `Requesters.withStaff` puts that list over `config/requesters`. The stored list now matters only for outside companies, departments and old spellings. If HR's list does not answer, the stored roster is used as before.
+- `staffBox(current, {outsider})` is the dropdown, `meBox(kept)` the locked "your name", `approverBox()` the approver list of `approvers.js`.

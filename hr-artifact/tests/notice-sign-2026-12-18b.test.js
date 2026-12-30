@@ -582,8 +582,8 @@ describe("the HR portal panel", () => {
     assert.equal(made.body.signers[0].name, "Alex Rivera");
     assert.equal(admin.payloadFromDraft({ title: "", signers: [{ name: "Alex Rivera" }] }).ok, false);
     const form = admin.formHtml(admin.blankDraft());
-    assert.match(form, /placeholder="Alex Rivera"/);
-    assert.match(form, /placeholder="Sam Santos"/);
+    assert.match(form, /<input data-signer-name /);
+    assert.match(form, /<input data-f="issuer_name"/);
     assert.match(form, /data-ns-add="table"/);
     const detail = admin.detailHtml({
       id: "ntc_1",

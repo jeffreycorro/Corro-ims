@@ -11,6 +11,11 @@
   var REASONS = ["Weather", "Materials/Equipment", "Other"];
   var pendingFiles = [];
 
+  /* the 201 name box of index.html; a plain box only where the page around it is missing (tests) */
+  function namePick(id, value, opt) {
+    if (typeof window !== "undefined" && typeof window.namePick === "function") return window.namePick(id, value, opt);
+    return '<input' + (id ? ' id="' + esc(id) + '"' : "") + ((opt && opt.attrs) || "") + ' value="' + esc(value || "") + '"' + (opt && opt.lock ? " readonly" : "") + ">";
+  }
   function esc(s) {
     return String(s == null ? "" : s)
       .replace(/&/g, "&amp;")
@@ -824,7 +829,7 @@
       + (isSundayIso(draft.otDate) ? '<div class="note" id="otf-sun" style="flex-basis:100%">' + esc(SUNDAY_NOTE) + "</div>" : "")
       + (kind === "report" ? '<div class="f" style="width:160px"><label>Report date</label><input id="otf-rdate" type="date" value="' + esc(draft.reportDate || "") + '"></div>' : "")
       + '<div class="f" style="width:220px"><label>Project / site</label><select id="otf-site">' + options(sites, draft.site, "— select site —") + "</select></div>"
-      + '<div class="f" style="width:200px"><label>Department head</label><input id="otf-head" value="' + esc(draft.deptHead || "") + '"></div>'
+      + '<div class="f" style="width:200px"><label>Department head</label>' + namePick("otf-head", draft.deptHead) + '</div>'
       + '<div class="f" style="width:180px"><label>Department</label><input id="otf-dept" value="' + esc(draft.department || "") + '"></div>'
       + "</div>"
       + (kind === "report"
@@ -845,9 +850,9 @@
       + '<span class="hint">Scans, PDFs, and photos. Stored the same way as a 201 file upload: Google Drive, or the private file bucket when Drive refuses, and the link is kept on this filing.</span></div>'
       + '<div class="row">'
       + '<label><input type="checkbox" id="otf-dsign"' + (draft.deptSigned ? " checked" : "") + (locked ? " disabled" : "") + "> Department head signed</label>"
-      + '<input id="otf-dname" value="' + esc(draft.deptName || draft.deptHead || "") + '" placeholder="Name"' + (locked ? " readonly" : "") + ">"
+      + namePick("otf-dname", draft.deptName || draft.deptHead, { lock: locked })
       + '<label><input type="checkbox" id="otf-hrsign"' + (draft.hrSigned ? " checked" : "") + (locked ? " disabled" : "") + "> HR signed</label>"
-      + '<input id="otf-hname" value="' + esc(draft.hrName || "") + '" placeholder="HR name"' + (locked ? " readonly" : "") + ">"
+      + namePick("otf-hname", draft.hrName, { lock: locked })
       + "</div>"
       + '<div class="note">Signed by both the department head and HR is what counts for Daily Manpower OT. A Morning Report filed here is stored with the other morning reports.</div>'
       + (locked ? '<div class="note">This Morning Report is signed. Start, end, and hours stay as they are. Use Edit OT on the open filing for one person. A reason is required, and both signatures stay.</div>' : "")

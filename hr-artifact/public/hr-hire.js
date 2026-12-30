@@ -38,6 +38,11 @@
   var st = { links: [], loaded: false, error: "", pending: null, filing: false };
 
   function str(v) { return v == null ? "" : String(v); }
+  /* the 201 name box of index.html; a plain box only where the page around it is missing (tests) */
+  function namePick(id, value, opt) {
+    if (typeof window !== "undefined" && typeof window.namePick === "function") return window.namePick(id, value, opt);
+    return '<input' + (id ? ' id="' + esc(id) + '"' : "") + ((opt && opt.attrs) || "") + ' value="' + esc(value || "") + '"' + (opt && opt.lock ? " readonly" : "") + ">";
+  }
   function esc(s) {
     return str(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; });
   }
@@ -537,7 +542,7 @@
   function interviewModal(ref, guideId) {
     openModal({
       title: "Send to an interviewer",
-      body: '<div class="stack"><div class="f"><label for="hh-who">Who will interview</label><input id="hh-who" placeholder="Name of the interviewer"></div><div class="f"><label for="hh-type">Interview</label><select id="hh-type">' + ["Role Interview", "HR Screening", "Technical", "Departmental", "Final"].map(function (t) { return "<option>" + t + "</option>"; }).join("") + "</select></div>"
+      body: '<div class="stack"><div class="f"><label for="hh-who">Who will interview</label>' + namePick("hh-who", "") + '</div><div class="f"><label for="hh-type">Interview</label><select id="hh-type">' + ["Role Interview", "HR Screening", "Technical", "Departmental", "Final"].map(function (t) { return "<option>" + t + "</option>"; }).join("") + "</select></div>"
         + '<div class="hint">For a department head who has no HR sign-in. They see the applicant’s name, position and these questions only.</div></div>',
       foot: '<button type="button" class="btn" id="hh-cancel">Cancel</button><button type="button" class="btn pri" id="hh-go">Make the link</button>',
     });
