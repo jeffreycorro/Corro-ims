@@ -24,3 +24,4 @@ function passOn(file, name) {
 }
 passOn("hire.html", "hire");
 passOn("present.html", "slides");
+passOn("desk.html", "desk");
