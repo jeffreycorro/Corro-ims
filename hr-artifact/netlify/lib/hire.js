@@ -9,7 +9,8 @@
  * One link, four kinds:
  *   apply      the applicant fills in and signs the application form
  *   exam       a timed test, marked here: the answer key never leaves the server
- *   interview  the interviewer rates each answer and signs, without an HR login
+ *   interview  the interviewer rates each answer and signs: HR in the interview
+ *              view (signed in), or a department head on a link
  *   onboard    a new hire gives their details, uploads requirements, reads the
  *              company documents, confirms the PPE received, and signs once
  *
@@ -19,6 +20,10 @@
  *
  * Same token rules as notice-sign.js: the token is in the #fragment, the row
  * keeps its SHA-256 and a sealed copy so HR can show the QR again.
+ *
+ * What applicants open is on their own site (applicant-site/), which holds no
+ * company data and only passes these links on. Jeffrey, 30 Dec 2026: "maybe
+ * have another site for the exams as the view of our interviewees ?"
  */
 
 const crypto = require("crypto");
@@ -31,7 +36,11 @@ const KINDS = Object.freeze({
   interview: { title: "Interview", days: 14 },
   onboard: { title: "Onboarding", days: 30 },
 });
+/* The applicants' own site. An interviewer's link stays on the HR site. */
+const APPLICANT_SITE = "https://corcondev-applicants.netlify.app";
+const TYPES = ["Role Interview", "HR Screening", "Technical", "Departmental", "Final"];
 const TOKEN_RE = /^[A-Za-z0-9_-]{32,64}$/;
+const SLIDES_RE = /^https:\/\/corcondev-hr\.netlify\.app\/present#t=[A-Za-z0-9_-]{16,128}$/;
 const ID_RE = /^h_[a-f0-9]{24}$/;
 const PNG_RE = /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/;
 const MIN_SIG = 600;
@@ -48,6 +57,10 @@ const PRIVACY = Object.freeze({
   apply: {
     version: "2026-12-30",
     text: "Corro Construction Development and Trade Corporation collects the details and files on this form to consider you for a job, to contact you, and to check the references you give. Only HR and the management who decide on hiring can see them. They are kept only as long as hiring and the law need them. You may ask HR to see, correct or delete your data (Republic Act 10173, Data Privacy Act of 2012).",
+  },
+  exam: {
+    version: "2026-12-30",
+    text: "Corro Construction Development and Trade Corporation keeps your answers, your score and the time you took, to consider you for a job. Only HR and the management who decide on hiring can see them. You may ask HR to see or correct your data (Republic Act 10173, Data Privacy Act of 2012).",
   },
   onboard: {
     version: "2026-12-30",
@@ -109,6 +122,7 @@ function examPayload(x) {
       passing: x.passing != null && x.passing !== "" ? Number(x.passing) : Math.ceil(max * 0.6), max: max,
       items: items.map(function (it) { return { q: str(it.q), opts: it.opts.map(str), a: it.a, c: str(it.c) || "General", img: safePath(it.img) }; }),
       written: written.map(function (w) { return { q: str(w.q), model: str(w.model), pts: writtenPoints(w), img: safePath(w.img) }; }),
+      notice: PRIVACY.exam,
       order: x.shuffle !== false ? shuffled(items.length) : items.map(function (_, i) { return i; }),
     },
   };
@@ -144,7 +158,7 @@ function payloadFor(kind, input, src) {
     return {
       payload: {
         guideId: str(src.guide.id), guideTitle: line(src.guide.title), roleId: str(src.applicant.roleId), position: line(src.applicant.position, 120),
-        type: line(input.type, 60) || "Role Interview", interviewer: line(input.interviewer, 120),
+        type: TYPES.indexOf(str(input.type)) >= 0 ? str(input.type) : TYPES[0], interviewer: line(input.interviewer, 120),
         items: items.slice(0, 60).map(function (it) { return { q: str(it.q), c: str(it.c) || "General" }; }),
       },
     };
@@ -155,12 +169,14 @@ function payloadFor(kind, input, src) {
   if (blank) return { error: "\"" + line(blank.title) + "\" has no file yet. Upload it in the onboarding library first." };
   const uploads = (Array.isArray(input.uploads) ? input.uploads : []).map(str)
     .filter(function (k, i, all) { return Object.prototype.hasOwnProperty.call(UPLOADS, k) && all.indexOf(k) === i; });
+  const show = str(input.presentation).trim();
+  if (show && !SLIDES_RE.test(show)) return { error: "The presentation link should look like https://corcondev-hr.netlify.app/present#t=… Copy it again, or leave it blank." };
   const e = src.employee;
   const prefill = {};
   ONBOARD_FIELDS.forEach(function (f) { if (e[f]) prefill[f] = line(e[f], 300); });
   return {
     payload: {
-      empNo: line(e.empNo, 20), position: line(e.position, 120), prefill: prefill, notice: PRIVACY.onboard,
+      empNo: line(e.empNo, 20), position: line(e.position, 120), prefill: prefill, notice: PRIVACY.onboard, presentation: show,
       docs: docs.map(function (r) {
         return { id: str(r.id), title: line(r.title), version: line(r.version, 20), row: rowForDoc(r.title), path: safePath(r.file.path), sha256: str(r.file.sha256), mime: line(r.file.mime, 60) };
       }),
@@ -224,18 +240,18 @@ function late(row, now, grace) {
 
 /* What the page may see. Never the answer key, the model answers, or
    anything about a finished link beyond the fact that it is finished. */
-function viewOf(row, now) {
-  if (row && row.status === "Done") return { status: 200, body: { kind: row.kind, status: "Done", doneAt: str(row.done_at) } };
+function viewOf(row, now, steps) {
+  if (row && row.status === "Done") return { status: 200, body: Object.assign({ kind: row.kind, status: "Done", doneAt: str(row.done_at) }, steps && steps.length ? { steps: steps } : {}) };
   const no = closed(row, now);
   if (no) return no;
   const p = row.payload || {};
   const g = row.progress || {};
-  const body = { kind: row.kind, status: row.status, title: str(row.title), name: str(row.person_name), draft: g.draft || {}, files: publicFiles(g.uploads) };
+  const body = { kind: row.kind, status: row.status, title: str(row.title), name: str(row.person_name), draft: g.draft || {}, files: publicFiles(g.uploads), steps: steps || [] };
   if (row.kind === "apply") Object.assign(body, { prefill: p.prefill || {}, notice: p.notice, uploads: [{ k: "resume", n: UPLOADS.resume }] });
-  if (row.kind === "onboard") Object.assign(body, { empNo: p.empNo, position: p.position, prefill: p.prefill || {}, notice: p.notice, ppe: p.ppe || [], uploads: p.uploads || [], docs: (p.docs || []).map(function (d) { return { id: d.id, title: d.title, version: d.version, path: d.path, mime: d.mime }; }) });
-  if (row.kind === "interview") Object.assign(body, { position: p.position, type: p.type, interviewer: p.interviewer, items: p.items, verdicts: VERDICTS });
+  if (row.kind === "onboard") Object.assign(body, { empNo: p.empNo, position: p.position, prefill: p.prefill || {}, notice: p.notice, presentation: str(p.presentation), ppe: p.ppe || [], uploads: p.uploads || [], docs: (p.docs || []).map(function (d) { return { id: d.id, title: d.title, version: d.version, path: d.path, mime: d.mime }; }) });
+  if (row.kind === "interview") Object.assign(body, { position: p.position, type: p.type, interviewer: p.interviewer, items: p.items, verdicts: VERDICTS, types: TYPES });
   if (row.kind === "exam") {
-    Object.assign(body, { minutes: p.minutes, count: (p.items || []).length, writtenCount: (p.written || []).length });
+    Object.assign(body, { minutes: p.minutes, notice: p.notice || PRIVACY.exam, count: (p.items || []).length, writtenCount: (p.written || []).length });
     if (row.status === "Started") {
       body.secondsLeft = Math.max(0, Math.round((Date.parse(row.deadline_at) - now.getTime()) / 1000));
       body.items = (p.order || []).map(function (i) { const it = p.items[i]; return { i: i, q: it.q, opts: it.opts, c: it.c, img: it.img }; });
@@ -245,18 +261,58 @@ function viewOf(row, now) {
   return { status: 200, body: body };
 }
 
+/* What an applicant sees of their own hiring: which steps are done, which are
+   waiting for them, and the way in. Never a score, a remark or a name. */
+function stepsOf(rows, row, now, linkFor) {
+  const open = function (r) { return r.status === "Started" || (r.status === "Open" && Date.parse(r.expires_at) > now.getTime()); };
+  const of = function (kind) { return rows.filter(function (r) { return r.kind === kind && (r.id === row.id || r.status === "Done" || open(r)); }).sort(function (a, b) { return str(a.created_at) < str(b.created_at) ? -1 : 1; }); };
+  const step = function (r) {
+    const here = r.id === row.id;
+    return { kind: r.kind, title: r.kind === "exam" ? line(r.title) : KINDS[r.kind].title, status: r.status === "Done" ? "Done" : "Open", here: here, url: !here && open(r) ? linkFor(r) : "" };
+  };
+  const later = function (kind) { return [{ kind: kind, title: KINDS[kind].title, status: "Later", here: false, url: "" }]; };
+  const apply = of("apply"), exams = of("exam"), talks = of("interview"), start = of("onboard");
+  if (row.kind === "onboard" || row.kind === "interview") return [];
+  const talk = Object.assign(later("interview")[0], talks.some(function (r) { return r.status === "Done"; }) ? { status: "Done" } : {});
+  return (apply.length ? [step(apply.filter(function (r) { return r.id === row.id; })[0] || apply[apply.length - 1])] : [])
+    .concat(exams.length ? exams.map(step) : later("exam")).concat([talk]).concat(start.slice(-1).map(step));
+}
+
+/* The applicant's sheet beside the questions, for HR signed in. */
+function sheetOf(applicant, rows) {
+  const a = applicant || {};
+  const done = rows.filter(function (r) { return r.status === "Done"; }).sort(function (x, y) { return str(x.done_at) < str(y.done_at) ? 1 : -1; });
+  const app = done.filter(function (r) { return r.kind === "apply"; })[0];
+  const f = (app && app.result.form) || {};
+  const seen = {};
+  const exams = done.filter(function (r) { return r.kind === "exam"; }).map(function (r) {
+    seen[r.id] = true;
+    return { title: str(r.title), score: r.result.score == null ? null : r.result.score, max: r.result.max, passing: r.result.passing, on: str(r.result.on), id: r.id };
+  }).concat((a.exams || []).filter(function (x) { return x && !seen[x.linkId]; }).map(function (x) {
+    return { title: str(x.title || "Exam"), score: x.score == null || x.score === "" ? null : Number(x.score), max: Number(x.max || x.maxScore) || null, passing: x.passing == null || x.passing === "" ? null : Number(x.passing), on: str(x.on || x.date), id: "" };
+  }));
+  const cv = ((app && app.result.uploads) || {}).resume || [];
+  return {
+    position: line(a.position || f.position, 120), mobile: line(a.mobile || f.mobile, 60), email: line(a.email || f.email, 160), address: line(f.address, 400),
+    expected: line(a.expected || f.expected, 120), available: line(f.available, 120), sites: line(f.sites, 60), education: block(a.education || f.education, 800), skills: block(f.skills, 800), years: line(a.years, 40),
+    work: f.work || [], refs: f.refs || [], exams: exams, applicationId: app ? app.id : "",
+    resume: cv.length ? "/.netlify/functions/files?path=" + encodeURIComponent(cv[cv.length - 1].path) : /^(https:\/\/|\/\.netlify\/functions\/files\?)/.test(str(a.resumeLink)) ? str(a.resumeLink) : "",
+  };
+}
+
 function publicFiles(uploads) {
   const out = {};
   Object.keys(uploads || {}).forEach(function (k) { out[k] = uploads[k].map(function (f) { return { name: f.name }; }); });
   return out;
 }
 
-function startPatch(row, now) {
+function startPatch(row, now, body) {
   const no = closed(row, now);
   if (no) return no;
   if (row.kind !== "exam") return fail(400, "bad_request", "Only an exam is started.");
   if (row.status === "Started") return { status: 200, patch: null };
-  return { status: 200, patch: { status: "Started", started_at: now.toISOString(), deadline_at: new Date(now.getTime() + row.payload.minutes * 60000).toISOString() } };
+  if (!body || body.privacy !== true) return fail(400, "no_consent", "Read and accept the data privacy notice first.");
+  return { status: 200, patch: { status: "Started", progress: Object.assign({}, row.progress, { privacy: row.payload.notice || PRIVACY.exam }), started_at: now.toISOString(), deadline_at: new Date(now.getTime() + row.payload.minutes * 60000).toISOString() } };
 }
 
 function cleanAnswers(row, d) {
@@ -290,6 +346,7 @@ function cleanForm(kind, d) {
 function cleanInterview(row, d) {
   const src = d || {};
   return {
+    type: TYPES.indexOf(str(src.type)) >= 0 ? str(src.type) : str(row.payload.type),
     interviewer: line(src.interviewer, 120),
     answers: row.payload.items.map(function (it, i) {
       const g = (Array.isArray(src.answers) && src.answers[i]) || {};
@@ -378,6 +435,7 @@ function finishExam(row, given, now, timedOut) {
   const result = markExam(row, given);
   result.minutes = Math.max(0, Math.round((end - Date.parse(row.started_at)) / 60000));
   result.timedOut = !!timedOut;
+  if ((row.progress || {}).privacy) result.privacy = row.progress.privacy;
   result.on = formatManilaDate(new Date(end));
   return { status: "Done", done_at: new Date(end).toISOString(), result: result };
 }
@@ -404,7 +462,7 @@ function submitPatch(row, body, meta, now) {
   const no = closed(row, now);
   if (no) return no;
   const who = { ip: line(meta && meta.ip, 80), user_agent: line(meta && meta.userAgent, 400) };
-  const via = body.inPerson ? "in person" : "link";
+  const via = meta && meta.hr ? "interview view" : body.inPerson ? "in person" : "link";
   if (row.kind === "exam") {
     if (row.status !== "Started") return fail(409, "not_started", "Press Start first.");
     const over = late(row, now, GRACE_MS);
@@ -423,6 +481,7 @@ function submitPatch(row, body, meta, now) {
   const p = row.payload;
   if (row.kind === "interview") {
     result.interviewer = name;
+    if (meta && meta.hr) result.signedInAs = line(meta.hr, 160);
     if (!d.answers.some(function (x) { return x.a || x.r; })) return fail(400, "empty", "Rate or write at least one answer first.");
     if (!d.overall || !d.verdict) return fail(400, "empty", "Give the overall rating and your recommendation.");
   } else {
@@ -458,17 +517,20 @@ function markPatch(row, body, session) {
 
 const LIST_COLUMNS = ["id", "kind", "ref_id", "person_name", "title", "status", "rev", "created_at", "expires_at", "opened_at", "started_at", "deadline_at", "done_at", "filed_at", "token_cipher"];
 
-function summary(row, origin, secret, now) {
+/* `origins`: { hr, applicant }. Only the interviewer's link is on the HR site. */
+function originFor(row, origins) { return row.kind === "interview" ? origins.hr : origins.applicant; }
+
+function summary(row, origins, secret, now) {
   const live = row.status === "Started" || (row.status === "Open" && Date.parse(row.expires_at) > now.getTime());
   return {
     id: row.id, kind: row.kind, refId: str(row.ref_id), name: str(row.person_name), title: str(row.title),
     status: row.status === "Open" && !live ? "Expired" : row.status,
     createdAt: str(row.created_at), openedAt: str(row.opened_at), startedAt: str(row.started_at), doneAt: str(row.done_at), filedAt: str(row.filed_at),
-    url: live ? linkOf(row, origin, secret) : "",
+    url: live ? linkOf(row, originFor(row, origins), secret) : "",
   };
 }
 
 module.exports = {
-  GRACE_MS, ID_RE, KINDS, LIST_COLUMNS, MAX_FILE, PRIVACY, UPLOADS, VERDICTS,
-  createRow, expirePatch, linkOf, markPatch, rowForDoc, safePath, savePatch, sha256, sniff, startPatch, submitPatch, summary, tokenHash, uploadPatch, viewOf,
+  APPLICANT_SITE, GRACE_MS, ID_RE, KINDS, LIST_COLUMNS, MAX_FILE, PRIVACY, UPLOADS, VERDICTS,
+  createRow, expirePatch, linkOf, markPatch, originFor, rowForDoc, safePath, savePatch, sha256, sheetOf, sniff, startPatch, stepsOf, submitPatch, summary, tokenHash, uploadPatch, viewOf,
 };

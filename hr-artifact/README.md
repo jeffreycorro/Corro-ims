@@ -322,6 +322,12 @@ hr-artifact/
 - An exam is timed and marked on the server. The answer key is not sent to the page. Typed answers wait for HR's mark.
 - An onboarding document can only be sent once its file is uploaded in the Resource library; the signed record keeps the file's SHA-256.
 - The application form does not ask for age or birth date (RA 10911). The privacy wording is in `PRIVACY`; change its version with its text.
+- **Applicants' own site**, `corcondev-applicants.netlify.app`: `applicant-site/`. `node build.js` copies `public/hire.html` and `public/exam-art/` into `dist/`, which is what is published. It holds no data or keys and passes `/api/hire` to the HR site's function. Application, exam and onboarding links open there (`APPLICANT_SITE` in `netlify/lib/hire.js`); interviewer links stay on the HR site.
+- After a change to `hire.html`, `exam-art/` or the hire function's answers, publish both sites, the applicants' site first.
+- **Interview view**, `/interview#room=<link id>`: the same page without the portal around it, HR signed in, started with "Interview now" on the applicant. It shows the application and exam scores beside the questions, and is filed like any finished interview.
+- The interview script offered first is matched from the position (`guideFor` in `hr-hire.js`) when the role names none. No match means no guess.
+- IQ Blue, IQ Yellow, Schedule of Footings F2 and three interview scripts are in `supabase/migrations/20261230000010_hr_exam_papers.sql`, run by hand. Its header lists where the key differs from papers already marked.
+- A retake is a second exam link; both papers stay on the applicant.
 
 ## Dashboard: HR's day (2026-12-30)
 
