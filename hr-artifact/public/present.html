@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0D3947">
+<title>Corro presentation</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600&family=Archivo+Narrow:wght@700&display=swap" media="print" onload="this.media='all';this.onload=null">
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#0b1c22;color:#F4FAFB;font:17px/1.45 "Archivo","Helvetica Neue",Arial,sans-serif;overflow:hidden;-webkit-text-size-adjust:100%}
+  #stage{position:fixed;left:50%;top:50%;overflow:hidden;touch-action:manipulation}
+  #black{position:fixed;inset:0;background:#000;z-index:5}
+  #mid{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;padding:24px;background:#0D3947;z-index:4}
+  #mid h1{font:700 clamp(30px,5vw,64px)/1.08 "Archivo Narrow","Arial Narrow",Arial,sans-serif;margin:0;text-wrap:balance}
+  #mid p{margin:0;color:#CDEEF5;max-width:52ch}
+  button{font:inherit;font-weight:600;color:#0D3947;background:#F4FAFB;border:0;border-radius:8px;min-height:48px;padding:10px 26px;cursor:pointer}
+  button:focus-visible{outline:3px solid #74C8DC;outline-offset:3px}
+  #bar{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:flex;align-items:center;gap:6px;background:#0b1c22;border-radius:10px;padding:6px;z-index:6;transition:opacity .2s}
+  #bar button{background:transparent;color:#F4FAFB;padding:8px 16px;min-height:44px;font-size:15px;white-space:nowrap}
+  #bar button:hover{background:#17414f}
+  #count{min-width:74px;text-align:center;font-variant-numeric:tabular-nums;font-size:15px;color:#CDEEF5}
+  .quiet #bar{opacity:0;pointer-events:none}
+  .quiet{cursor:none}
+  #bar:focus-within{opacity:1!important;pointer-events:auto}
+  #notes{position:fixed;inset:0;overflow:auto;background:#F4F6F7;color:#26343A;z-index:7;padding:18px 18px 110px}
+  #notes h1{font-size:15px;font-weight:600;color:#5B6A70;margin:0 0 14px}
+  #notes h2{font:700 28px/1.15 "Archivo Narrow","Arial Narrow",Arial,sans-serif;color:#0D3947;margin:0 0 12px}
+  #notes p{white-space:pre-line;font-size:20px;margin:0 0 22px;max-width:62ch}
+  #notes .next{color:#5B6A70;font-size:16px;border-top:1px solid #C9D5D9;padding-top:12px}
+  #notes .go{position:fixed;left:0;right:0;bottom:0;display:flex;gap:10px;padding:12px 18px calc(12px + env(safe-area-inset-bottom,0px));background:#F4F6F7;border-top:1px solid #C9D5D9}
+  #notes .go button{flex:1;background:#0D3947;color:#F4FAFB;font-size:18px}
+  #notes .go button:disabled{opacity:.4}
+  [hidden]{display:none!important}
+  @media (prefers-reduced-motion:reduce){#bar{transition:none}}
+</style>
+</head>
+<body>
+<main id="stage" aria-live="polite"></main>
+<div id="mid"><p>Opening…</p></div>
+<div id="black" hidden></div>
+<nav id="bar" hidden aria-label="Slide controls">
+  <button type="button" id="prev">Back</button><span id="count"></span><button type="button" id="next">Next</button><button type="button" id="full">Full screen</button>
+</nav>
+<div id="notes" hidden></div>
+<script src="/slides-draw.js"></script>
+<script>
+/* The slides and nothing else (2026-12-30). No portal, no names, no sign-in:
+   what the server sends here is what staff may see. #t=<token>, and &n=1 for
+   HR's own notes on a phone, which do need the HR sign-in. */
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var params = new URLSearchParams(String(location.hash || "").replace(/^#/, ""));
+  var token = params.get("t") || "", wantNotes = params.get("n") === "1";
+  var deck = [], at = 0, told = false, begun = false, timer = null, awake = null;
+
+  function call(action) {
+    return fetch("/.netlify/functions/slides", {
+      method: "POST", cache: "no-store", credentials: action === "notes" ? "include" : "omit",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ action: action, token: token }),
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (j) {
+        if (!res.ok) throw new Error(j.error || "Something went wrong (" + res.status + ").");
+        return j;
+      });
+    }, function () { throw new Error("No connection. Check the internet and try again."); });
+  }
+  function say(title, text, button, go) {
+    var m = $("mid");
+    m.innerHTML = "";
+    var h = document.createElement("h1"), p = document.createElement("p");
+    h.textContent = title; p.textContent = text;
+    m.appendChild(h); m.appendChild(p);
+    if (button) { var b = document.createElement("button"); b.type = "button"; b.textContent = button; b.onclick = go; m.appendChild(b); b.focus(); }
+    m.hidden = false;
+  }
+
+  function size() { return Math.min(window.innerWidth, window.innerHeight * 16 / 9); }
+  function show() {
+    var w = size(), st = $("stage");
+    st.style.width = w + "px"; st.style.height = w * 9 / 16 + "px";
+    st.style.transform = "translate(-50%,-50%)";
+    slidesDraw.draw(st, deck[at], { n: at + 1, told: told }, w);
+    $("count").textContent = at + 1 + " of " + deck.length;
+    $("prev").disabled = at === 0 && !told;
+    try { sessionStorage.setItem("slides-at:" + token.slice(0, 12), String(at)); } catch (e) { /* only for a refresh */ }
+  }
+  function next() {
+    if (deck[at].kind === "quiz" && !told) { told = true; return show(); }
+    if (at < deck.length - 1) { at += 1; told = false; show(); }
+  }
+  function prev() {
+    if (told) { told = false; return show(); }
+    if (at > 0) { at -= 1; show(); }
+  }
+  function jump(n) { at = Math.max(0, Math.min(deck.length - 1, n)); told = false; show(); }
+
+  function full() {
+    var d = document, el = d.documentElement;
+    try {
+      if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+      else { var r = (el.requestFullscreen || el.webkitRequestFullscreen).call(el); if (r && r.catch) r.catch(function () {}); }
+    } catch (e) { /* a phone without full screen still shows the slides */ }
+  }
+  function stayAwake() {
+    if (navigator.wakeLock && document.visibilityState === "visible") navigator.wakeLock.request("screen").then(function (l) { awake = l; }, function () {});
+  }
+  function stir() {
+    document.body.classList.remove("quiet");
+    clearTimeout(timer);
+    timer = setTimeout(function () { if (begun) document.body.classList.add("quiet"); }, 2500);
+  }
+  function begin() {
+    begun = true;
+    $("mid").hidden = true; $("bar").hidden = false;
+    if (!document.fullscreenElement) full();
+    stayAwake(); show(); stir();
+  }
+
+  function black(on) { $("black").hidden = !on; }
+  document.addEventListener("keydown", function (ev) {
+    if (!begun || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    var k = ev.key, on = ev.target.tagName === "BUTTON";
+    if (!$("black").hidden) { black(false); ev.preventDefault(); return; }
+    if (on && (k === "Enter" || k === " ")) return;
+    if (k === "ArrowRight" || k === "ArrowDown" || k === "PageDown" || k === " " || k === "Enter") next();
+    else if (k === "ArrowLeft" || k === "ArrowUp" || k === "PageUp" || k === "Backspace") prev();
+    else if (k === "Home") jump(0);
+    else if (k === "End") jump(deck.length - 1);
+    else if (k === "f" || k === "F") full();
+    else if (k === "b" || k === "B" || k === ".") black(true);
+    else return;
+    ev.preventDefault();
+  });
+  var x0 = null, swiped = false;
+  document.addEventListener("touchstart", function (ev) { x0 = ev.touches.length === 1 ? ev.touches[0].clientX : null; swiped = false; stir(); }, { passive: true });
+  document.addEventListener("touchend", function (ev) {
+    if (x0 == null || !begun) return;
+    var d = ev.changedTouches[0].clientX - x0;
+    x0 = null;
+    if (Math.abs(d) > 50) { swiped = true; if (d < 0) next(); else prev(); }
+  }, { passive: true });
+  $("stage").addEventListener("click", function (ev) {
+    if (swiped) { swiped = false; return; }
+    if (ev.clientX < window.innerWidth / 4) prev(); else next();
+  });
+  $("black").onclick = function () { black(false); };
+  /* a pressed button gives the keyboard back, so a clicker keeps working */
+  [["prev", prev], ["next", next], ["full", full]].forEach(function (p) { $(p[0]).onclick = function (ev) { p[1](); if (ev.detail) this.blur(); }; });
+  document.addEventListener("mousemove", stir);
+  window.addEventListener("resize", function () { if (begun) show(); });
+  document.addEventListener("fullscreenchange", function () { $("full").textContent = document.fullscreenElement ? "Leave full screen" : "Full screen"; });
+  document.addEventListener("visibilitychange", function () { if (begun && (!awake || awake.released)) stayAwake(); });
+
+  function openNotes(d) {
+    var box = $("notes"), i = 0;
+    box.innerHTML = '<h1></h1><h2></h2><p></p><div class="next"></div><div class="go"><button type="button">Back</button><button type="button">Next</button></div>';
+    var b = box.querySelectorAll("button");
+    function put() {
+      var s = d.slides[i], n = d.slides[i + 1];
+      box.querySelector("h1").textContent = "Slide " + (i + 1) + " of " + d.slides.length + ". Your notes, only on this phone";
+      box.querySelector("h2").textContent = s.title;
+      box.querySelector("p").textContent = s.notes || "No notes for this slide.";
+      box.querySelector(".next").textContent = n ? "Next: " + n.title : "This is the last slide.";
+      b[0].disabled = i === 0; b[1].disabled = !n;
+      box.scrollTop = 0;
+    }
+    b[0].onclick = function () { i -= 1; put(); };
+    b[1].onclick = function () { i += 1; put(); };
+    $("mid").hidden = true; box.hidden = false; put();
+  }
+
+  call(wantNotes ? "notes" : "view").then(function (d) {
+    if (!d.slides.length) { say(d.title, "There are no slides to show yet."); return; }
+    if (wantNotes) { openNotes(d); return; }
+    deck = d.slides;
+    document.title = d.title;
+    deck.forEach(function (s) { if (s.picture) { var i = new Image(); i.src = s.picture; } });
+    var was = 0;
+    try { was = Number(sessionStorage.getItem("slides-at:" + token.slice(0, 12))) || 0; } catch (e) { was = 0; }
+    at = Math.min(was, deck.length - 1);
+    say(d.title, "Next: the right arrow, the space bar, a clicker or a tap. B makes the screen black.", at ? "Continue at slide " + (at + 1) : "Start", begin);
+  }).catch(function (err) { say("Not open", err.message); });
+})();
+</script>
+</body>
+</html>
