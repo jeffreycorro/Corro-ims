@@ -247,7 +247,7 @@ function readRow(item, exams, e, body, meta, now) {
   return { status: 200, row: {
     id: newId("t_"), emp_id: e.id, person_name: line(e.name, 160), kind: "read", ref_id: item.id, round: item.staff.round, title: line(r.title),
     payload: { empNo: line(e.empNo, 20), position: line(e.position, 120), version: line(r.version, 20), path: hasFile(r) ? r.file.path : "", sha256: hasFile(r) ? r.file.sha256 : "", link: hasFile(r) ? "" : staffLink(r.link), row: item.staff.sign ? hire.rowForDoc(r.title) : "", sign: item.staff.sign },
-    progress: {}, result: Object.assign({ quiz: quiz, on: formatManilaDate(now) }, signed), status: "Done", retake: false, rev: 1,
+    progress: {}, result: Object.assign({ quiz: quiz, on: formatManilaDate(now), via: "staff site" }, signed), status: "Done", retake: false, rev: 1,
     created_at: now.toISOString(), done_at: now.toISOString(), ip: line(meta.ip, 80), user_agent: line(meta.userAgent, 400),
   } };
 }

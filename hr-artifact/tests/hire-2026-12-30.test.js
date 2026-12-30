@@ -268,7 +268,7 @@ test("live links: the applicant's go to their own site, the interviewer's stays 
   assert.equal(lib.originFor({ kind: "interview" }, o), "https://hr");
 });
 
-test("the applicants' site holds only the pages listed in build.js", () => {
+test("the second site holds only its own pages and pictures", () => {
   const site = path.join(__dirname, "../applicant-site");
   require("node:child_process").execFileSync(process.execPath, [path.join(site, "build.js")]);
   assert.deepEqual(fs.readdirSync(path.join(site, "dist")).sort(), ["desk.html", "exam-art", "favicon.svg", "hire.html", "hr-qr.js", "index.html", "present.html", "robots.txt", "slides-draw.js", "slides-mark.png", "staff.html"]);
