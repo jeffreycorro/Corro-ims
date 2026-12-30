@@ -170,7 +170,7 @@ describe("artifact wires the roster select", () => {
   it("reads config/requesters, canons legacy sources, and uses one select", () => {
     assert.match(html, /<script src="\/requesters\.js"><\/script>/);
     assert.match(html, /requesters:"config\/requesters"/);
-    assert.match(html, /readDoc\(PATHS\.requesters\)/);
+    assert.match(html, /ask\[PATHS\.requesters\]/);
     assert.match(html, /function canon\(/);
     assert.match(html, /return canon\(who\)/);
     assert.match(html, /nameFromIssued\(S\.issued/);
@@ -184,7 +184,7 @@ describe("artifact wires the roster select", () => {
     assert.match(html, /Add name…/);
     assert.match(html, /requestedByEmpNo/);
     assert.match(html, /canon:function\(raw\)\{ return canon\(raw\); \}/);
-    assert.match(html, /var BUILD = "2026-12-30 a"/);
+    assert.match(html, /var BUILD = "2026-12-31 a"/);
     assert.match(cancel, /Requesters\.canon/);
   });
 });

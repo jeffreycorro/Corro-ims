@@ -7,7 +7,7 @@
   var METAS = {
     "apple-mobile-web-app-capable": "yes",
     "mobile-web-app-capable": "yes",
-    "apple-mobile-web-app-status-bar-style": "black-translucent",
+    "apple-mobile-web-app-status-bar-style": "default",
     "apple-mobile-web-app-title": "Motorpool",
     "theme-color": "#2aa0c0",
   };
@@ -61,7 +61,10 @@
     });
     ensureLink("manifest", "/manifest.json");
     ensureLink("icon", "/favicon.svg", { type: "image/svg+xml" });
-    ensureLink("apple-touch-icon", "/favicon.svg");
+    /* an iPhone cannot use an SVG for the home screen icon */
+    var touch = document.querySelector('link[rel="apple-touch-icon"]');
+    if (touch) touch.setAttribute("href", "/icon-180.png");
+    else ensureLink("apple-touch-icon", "/icon-180.png");
   }
 
   if (document.head) boot();

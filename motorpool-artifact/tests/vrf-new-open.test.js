@@ -262,7 +262,7 @@ describe("New VRF opens", () => {
     );
     await waitFor(() => /PSRF 9001 approved/.test(document.body.textContent || ""), "settle did not report the site update", errors, window);
     assert.deepEqual(errors, [], "page errors from held/settle:\n" + errors.join("\n"));
-    assert.equal(window.BUILD, "2026-12-30 a");
+    assert.equal(window.BUILD, "2026-12-31 a");
   });
 
   it("keeps every page on the short menu, each one tap or one tab away", async (t) => {
@@ -318,6 +318,36 @@ describe("New VRF opens", () => {
       ["Fuel figures", ["Fuel economics", "Fuel audit", "Consumption"]],
       ["Stock & maintenance", ["Inventory", "Maintenance plan"]],
     ]);
+    assert.deepEqual(errors, [], errors.join("\n"));
+  });
+
+  it("gives a phone its bottom bar, a menu sheet and tables that read as cards", async (t) => {
+    const opened = openPage();
+    t.after(() => opened.window.close());
+    const { window, errors } = opened;
+    const document = window.document;
+    await waitFor(() => {
+      const note = document.getElementById("syncNote");
+      return note && /shared storage unavailable|Shared workbook/.test(note.textContent || "");
+    }, "the workbook never finished opening", errors, window);
+    const bar = () => Array.from(document.querySelectorAll("#phoneTabs button"));
+    const root = document.documentElement;
+    assert.deepEqual(bar().map((b) => b.querySelector("span").textContent), ["Today", "New VRF", "VRFs", "Fuel", "Menu"]);
+    bar()[4].click();
+    assert.ok(root.classList.contains("menu-open"));
+    assert.equal(document.getElementById("installHint").hidden, false);
+    buttonByText(window, document.getElementById("navYard"), "Fleet").click();
+    assert.equal(root.classList.contains("menu-open"), false, "picking a page leaves the menu open");
+    assert.equal(document.getElementById("phoneTitle").textContent, "Fleet");
+    assert.equal(bar()[4].getAttribute("aria-current"), "true");
+    const cell = document.querySelector("#view table.cards td[data-label]");
+    assert.ok(cell, "the fleet list has no headings for a phone");
+    bar()[1].click();
+    assert.match(viewText(window), /Vehicle Request Form/);
+    assert.ok(document.querySelector("table.lines.cards td[data-label=Qty]"), "the VRF lines have no headings for a phone");
+    /* paper is narrower than 900px: a phone rule without "screen" would change the printed forms */
+    const css = fs.readFileSync(PAGE, "utf8");
+    assert.doesNotMatch(css, /@media\s*\(max-width:900px\)/);
     assert.deepEqual(errors, [], errors.join("\n"));
   });
 

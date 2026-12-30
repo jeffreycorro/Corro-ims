@@ -1,5 +1,5 @@
 /* Minimal Motorpool PWA shell. Never cache HTML, the shim, app JS, or functions. */
-var CACHE = "corcondev-motorpool-shell-v1";
+var CACHE = "corcondev-motorpool-shell-v2";
 var SHELL = ["/manifest.json", "/favicon.svg", "/pwa.css"];
 
 self.addEventListener("install", function (event) {

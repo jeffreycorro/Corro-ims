@@ -36,9 +36,17 @@ Do not drop a second app beside it. Do not commit a parallel Motorpool UI.
 4. Netlify rebuilds the **separate** site (base directory `motorpool-artifact`, publish `public`). Replacing the HTML and pushing **is** the app redeploy — there is no SPA build step.
 5. Confirm the live title is still **Corcondev Motorpool** and that Yard / Office / VRF still render. If you added a new companion script, add its `<script>` tag only in the host wrapper, not by editing artifact logic.
 
-### Menu (2026-12-30 a)
+### Menu and phone screens
 
 One line per job, its pages as tabs above the page. `YARD` and `OFFICE` in `public/index.html` still list every page (name, icon, count); `YARD_MENU` and `OFFICE_MENU` group them. A page left out of the groups gets its own line.
+
+Up to 900 px wide the page works like an app: `#phoneTabs` at the bottom (`PHONE_TABS`), and `.rail` becomes the sheet behind Menu, where Refresh and Sign out are too.
+
+- The phone rules are `@media screen`, never plain `max-width`: paper is narrower than 900 px, so plain rules change the printed forms.
+- `cardTable(t)` turns a table's rows into cards on a phone. Call it on a new table, and again after redrawing its rows.
+- "✕ Close" on a pop-up is `.modal::before`. A tap on it lands on `.modal`, so a new pop-up must close when `e.target===m`.
+- An iPhone cannot use an SVG as the home screen icon, so `icon-180.png` is separate.
+- `sw.js` serves `pwa.css` and `manifest.json` from its cache: raise `CACHE` when either changes.
 
 ### 2. Keep the shim tags (one-step wrap)
 
@@ -48,7 +56,7 @@ Inside `<head>` of that real `index.html`, **before any other scripts**, keep:
 <script src="/claude-shim.js"></script>
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/icon-180.png">
 <link rel="stylesheet" href="/pwa.css">
 <script src="/pwa.js"></script>
 ```
