@@ -41,6 +41,18 @@
   status = 200
   force = true
 
+# Staff messages to management. No sign-in is read or sent on.
+[[redirects]]
+  from = "/desk"
+  to = "/desk.html"
+  status = 200
+
+[[redirects]]
+  from = "/api/desk"
+  to = "https://corcondev-hr.netlify.app/.netlify/functions/desk"
+  status = 200
+  force = true
+
 [[headers]]
   for = "/*"
   [headers.values]

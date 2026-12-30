@@ -1139,6 +1139,8 @@
     loadCompanion("/hr-hire.js", "data-hr-hire");
     /* Dashboard: HR's day above the 201 findings (2026-12-30) */
     loadCompanion("/hr-home.js", "data-hr-home");
+    /* Staff Messages: requests, concerns, ideas and complaints from /desk (2026-12-30) */
+    loadCompanion("/hr-desk.js", "data-hr-desk");
     /* Presentations: HR makes slides here and shows them at /present, without the portal (2026-12-30) */
     loadCompanion("/slides-draw.js", "data-slides-draw");
     loadCompanion("/hr-slides.js", "data-hr-slides");

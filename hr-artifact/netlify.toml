@@ -187,6 +187,12 @@
   to = "/hire.html"
   status = 200
 
+# Staff messages to management: corcondev-hr.netlify.app/desk (no login, may be anonymous).
+[[redirects]]
+  from = "/desk"
+  to = "/desk.html"
+  status = 200
+
 # The interview view: corcondev-hr.netlify.app/interview#room=<id> (HR signed in).
 [[redirects]]
   from = "/interview"

@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#1f2a3c">
+<title>Message to management</title>
+<link rel="icon" href="/favicon.svg">
+<style>
+  :root{--ink:#1d2430;--muted:#5d6675;--line:#d6dbe3;--ground:#eef1f5;--brand:#1f2a3c;--ok:#1d6b3a;--err:#9c3131}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--ground);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
+  header{background:var(--brand);color:#f4f1ea;padding:calc(12px + env(safe-area-inset-top,0px)) 16px 12px;font-weight:700}
+  main{max-width:640px;margin:0 auto;padding:16px 14px calc(32px + env(safe-area-inset-bottom,0px))}
+  h1{font-size:22px;line-height:1.25;margin:4px 0 6px}
+  h2{font-size:17px;margin:0 0 8px}
+  p{margin:0 0 12px}
+  .ceb{display:block;color:var(--muted);font-size:13px;font-style:italic;font-weight:400}
+  .muted{color:var(--muted);font-size:14px}
+  fieldset,.f{border:0;padding:0;margin:0 0 20px;min-width:0}
+  legend,label{display:block;font-weight:650;margin:0 0 8px;padding:0}
+  input,select,textarea{width:100%;font:inherit;font-size:17px;padding:12px;border:1px solid #b9c1cc;border-radius:8px;background:#fff;color:var(--ink)}
+  textarea{min-height:150px;resize:vertical}
+  button{font:inherit;font-weight:650;border-radius:10px;padding:12px 14px;min-height:48px;cursor:pointer;border:1px solid #b9c1cc;background:#fff;color:var(--ink)}
+  button.pri{background:var(--brand);border-color:var(--brand);color:#fff;font-size:17px;width:100%}
+  button.wide{width:100%;margin-top:10px}
+  button:disabled{opacity:.55}
+  :focus-visible{outline:3px solid #2a7fd0;outline-offset:2px}
+  main:focus{outline:0}
+  .opts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .opts button{text-align:left}
+  .opts button[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:#fff}
+  .opts button[aria-pressed=true] .ceb{color:#d5dce6}
+  .note{background:#fff;border-left:4px solid var(--brand);padding:12px 14px;margin:0 0 20px}
+  .err{color:var(--err);font-weight:600;margin:0 0 12px}
+  .code{font:700 clamp(24px,8vw,34px)/1.2 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.04em;text-align:center;background:#fff;border:2px solid var(--brand);border-radius:10px;padding:18px 8px;margin:14px 0}
+  .m{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 10px;margin-right:32px;white-space:pre-wrap;overflow-wrap:anywhere}
+  .m.me{margin:0 0 10px 32px;background:#e3e9f2}
+  .m b{display:block;font-size:13px}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>Corro Const. Development and Trade Corporation</header>
+<main id="main" tabindex="-1"></main>
+<script>
+(function () {
+  "use strict";
+  /* The browser keeps nothing: no cookie is sent with an anonymous message,
+     and the code is not saved here, because phones and iPads are shared. */
+  var API = "/.netlify/functions/desk";
+  var KINDS = [["request", "Request", "Hangyo"], ["concern", "Concern", "Kabalaka"], ["idea", "Idea", "Ideya o sugyot"], ["complaint", "Complaint", "Reklamo"]];
+  var TOPICS = [["Leave", 1], ["Certificate of employment", 1], ["Pay or payslip", 1], ["Cash advance", 1], ["Tools, PPE or supplies", 0], ["Something else", 0]];
+  var main = document.getElementById("main");
+  var f, code = "", pass = null;
+
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function el(id) { return document.getElementById(id); }
+  function when(iso) { return new Date(iso).toLocaleString("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); }
+  function call(body) {
+    return fetch(API, { method: "POST", credentials: "omit", referrerPolicy: "no-referrer", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || "That did not go through. Try again."); return j; });
+    }, function () { throw new Error("No internet. Your message was not sent. Try again."); });
+  }
+  /* Only after somebody chooses to give their name. */
+  function askPass() {
+    if (pass) return;
+    pass = { wait: true };
+    fetch("/api/staff", { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "pass" }) }).then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; }).then(function (j) {
+      pass = j.pass ? { pass: j.pass, name: j.name } : { none: true };
+      if (el("fm") && el("nm")) paint();
+    });
+  }
+  function show(html) { main.innerHTML = html; window.scrollTo(0, 0); main.focus({ preventScroll: true }); }
+  function fresh() { f = { kind: "", topic: "", aboutHr: null, named: null }; }
+
+  function home() {
+    code = ""; pass = null; fresh();
+    show('<h1>Message to management</h1><p>Send a request, a concern, an idea or a complaint. You can give your name or stay anonymous.<span class="ceb">Ipadala ang imong hangyo, kabalaka, ideya o reklamo. Pwede nimo ibutang ang imong ngalan o dili.</span></p>'
+      + '<button class="pri" id="go">Write a message<span class="ceb" style="color:#d5dce6">Pagsulat og mensahe</span></button>'
+      + '<button class="wide" id="chk">Check the reply with my code<span class="ceb">Tan-awa ang tubag gamit ang akong code</span></button>'
+      + '<p class="muted" style="margin-top:22px">If someone is hurt or in danger, call your engineer or HR now. Messages here are not read right away.<span class="ceb">Kung naay nasamdan o naa sa peligro, tawag dayon sa engineer o HR.</span></p>'
+      + '<p class="muted">Is the Corro portal not working? Use "Report a problem" in the portal instead.</p>');
+    el("go").onclick = form;
+    el("chk").onclick = askCode;
+  }
+
+  function opt(k, v, en, ceb) { return '<button type="button" data-k="' + k + '" data-v="' + v + '" aria-pressed="false">' + en + '<span class="ceb">' + ceb + "</span></button>"; }
+  function form() {
+    show('<h1>Write a message</h1><form id="fm" autocomplete="off" novalidate>'
+      + '<fieldset><legend>What is it?<span class="ceb">Unsa ni?</span></legend><div class="opts">' + KINDS.map(function (k) { return opt("kind", k[0], k[1], k[2]); }).join("") + "</div></fieldset>"
+      + '<div class="f" id="tp" hidden><label for="topic">What do you need?<span class="ceb">Unsa imong kinahanglan?</span></label><select id="topic"><option value="">Choose one</option>' + TOPICS.map(function (t) { return "<option>" + t[0] + "</option>"; }).join("") + "</select></div>"
+      + '<fieldset><legend>Is it about someone in HR?<span class="ceb">Bahin ba ni sa taga-HR?</span></legend><div class="opts">' + opt("aboutHr", "0", "No", "Dili") + opt("aboutHr", "1", "Yes", "Oo") + '</div><p class="muted" id="who" style="margin:8px 0 0" aria-live="polite"></p></fieldset>'
+      + '<div class="f"><label for="text">Your message<span class="ceb">Imong mensahe</span></label><textarea id="text" maxlength="4000"></textarea></div>'
+      + '<fieldset id="nm"><legend>Give your name?<span class="ceb">Ibutang ang imong ngalan?</span></legend><div class="opts">' + opt("named", "0", "Stay anonymous", "Dili ko magpaila") + opt("named", "1", "Give my name", "Ibutang ang ngalan") + "</div></fieldset>"
+      + '<div id="anon" class="note" hidden>We do not save your name, ID number, phone or the time you sent this. Readers get it at 8 AM, 12 noon or 5 PM. Leave out details that only you would know. The company that runs our website keeps a short log of visits, without names or messages.<span class="ceb">Dili namo i-save ang imong ngalan, ID number, cellphone o oras. Ayaw isulat ang mga detalye nga ikaw ra ang nakahibalo.</span></div>'
+      + '<div id="id" hidden><p class="muted" id="why" hidden>This request needs your name, so HR knows who it is for.<span class="ceb">Kinahanglan ang imong ngalan ani nga hangyo.</span></p><p id="as" hidden></p><div id="typed" hidden><p class="muted"><a href="/staff">Sign in</a> first, or type your name and ID number here.</p><div class="f"><label for="name">Full name<span class="ceb">Tibuok ngalan</span></label><input id="name" maxlength="120"></div><div class="f"><label for="no">ID number</label><input id="no" inputmode="numeric" maxlength="20"></div></div>'
+      + '<p class="muted">Only HR and management use your name and ID number, to answer you (Republic Act 10173, Data Privacy Act of 2012).</p></div>'
+      + '<p class="err" id="er" role="alert"></p><button class="pri" id="send">Send<span class="ceb" style="color:#d5dce6">Ipadala</span></button><button type="button" class="wide" id="back">Back</button></form>');
+    el("back").onclick = home;
+    el("topic").onchange = function () { f.topic = this.value; paint(); };
+    el("fm").onclick = function (ev) {
+      var b = ev.target.closest("[data-k]");
+      if (!b) return;
+      f[b.dataset.k] = b.dataset.k === "kind" ? b.dataset.v : b.dataset.v === "1";
+      paint();
+    };
+    el("fm").onsubmit = send;
+  }
+  function mustName() { return f.kind === "request" && TOPICS.some(function (t) { return t[0] === f.topic && t[1]; }); }
+  function paint() {
+    var must = mustName(), named = must || f.named;
+    main.querySelectorAll("[data-k]").forEach(function (b) {
+      var v = f[b.dataset.k];
+      b.setAttribute("aria-pressed", String(b.dataset.k === "kind" ? v === b.dataset.v : v === (b.dataset.v === "1")));
+    });
+    el("tp").hidden = f.kind !== "request";
+    el("who").textContent = f.aboutHr === true ? "Only Jeffrey Corro can read it. HR will not see it." : f.aboutHr === false ? "Jeffrey Corro and HR can read it." : "";
+    el("nm").hidden = must;
+    el("why").hidden = !must;
+    el("anon").hidden = named !== false;
+    el("id").hidden = !named;
+    if (named) askPass();
+    el("as").hidden = !(pass && pass.pass);
+    el("as").innerHTML = pass && pass.pass ? "Sending as <b>" + esc(pass.name) + "</b>." : "";
+    el("typed").hidden = !(pass && pass.none);
+  }
+  function send(ev) {
+    ev.preventDefault();
+    var named = mustName() || f.named, b = el("send");
+    var body = { action: "send", kind: f.kind, topic: f.kind === "request" ? f.topic : "", aboutHr: f.aboutHr, named: named, text: el("text").value };
+    if (named && pass && pass.pass) body.pass = pass.pass;
+    else if (named) { body.name = el("name").value; body.empNo = el("no").value; }
+    b.disabled = true; el("er").textContent = "";
+    call(body).then(function (out) { sent(out, named); }, function (e) { b.disabled = false; el("er").textContent = e.message; if (body.pass) { pass = null; paint(); } });
+  }
+  function sent(out, named) {
+    code = out.code;
+    show('<h1>Sent. Keep this code.</h1><p>It is the only way to read the reply. We cannot give it to you again. Take a screenshot or write it down, and do not show it to anyone.<span class="ceb">Mao ra ni ang paagi aron makita nimo ang tubag. I-screenshot o isulat, ug ayaw ipakita sa uban.</span></p>'
+      + '<div class="code">' + esc(out.code) + '</div><button class="wide" id="cp">Copy the code</button>'
+      + '<p class="muted" style="margin-top:16px">' + (named ? "HR and management can see your name on it." : "Your name is not on it. Management gets it on " + esc(when(out.shows)) + ".") + "</p>"
+      + '<button class="pri" id="ok">I saved my code</button>');
+    el("cp").onclick = function () { var b = this; navigator.clipboard.writeText(out.code).then(function () { b.textContent = "Copied"; }, function () { b.textContent = "Could not copy. Write it down."; }); };
+    el("ok").onclick = home;
+  }
+
+  function askCode() {
+    show('<h1>Check the reply</h1><form id="fm" autocomplete="off"><div class="f"><label for="cd">Your code<span class="ceb">Imong code</span></label><input id="cd" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="20" placeholder="XXXX-XXXX-XXXX"></div><p class="err" id="er" role="alert"></p><button class="pri" id="send">Open</button><button type="button" class="wide" id="back">Back</button></form>');
+    el("back").onclick = home;
+    el("fm").onsubmit = function (ev) {
+      ev.preventDefault();
+      code = el("cd").value; el("send").disabled = true;
+      call({ action: "check", code: code }).then(function (o) { thread(o.message); }, function (e) { el("send").disabled = false; el("er").textContent = e.message; });
+    };
+  }
+  var STATE = { Sent: "Sent. Nobody has read it yet.", Read: "Read. No reply yet.", Answered: "Management replied.", Closed: "Closed. You can still answer." };
+  function thread(m, note) {
+    show("<h1>" + esc(m.kind) + (m.topic ? ": " + esc(m.topic) : "") + '</h1><p class="muted">' + STATE[m.state] + "</p>"
+      + m.messages.map(function (x) { return '<div class="m' + (x.from === "staff" ? " me" : "") + '"><b>' + (x.from === "staff" ? "You" : esc(x.by)) + (x.at ? " · " + esc(when(x.at)) : "") + "</b>" + esc(x.text) + "</div>"; }).join("")
+      + (note ? '<p class="muted" role="status">' + note + "</p>" : "")
+      + '<form id="fm" autocomplete="off"><div class="f"><label for="text">Answer back<span class="ceb">Tubaga</span></label><textarea id="text" maxlength="4000" style="min-height:90px"></textarea></div><p class="err" id="er" role="alert"></p><button class="pri" id="send">Send</button><button type="button" class="wide" id="back">Back</button></form>');
+    el("back").onclick = home;
+    el("fm").onsubmit = function (ev) {
+      ev.preventDefault(); el("send").disabled = true;
+      call({ action: "answer", code: code, text: el("text").value }).then(function (o) { thread(o.message, "Your answer was sent."); }, function (e) { el("send").disabled = false; el("er").textContent = e.message; });
+    };
+  }
+  home();
+})();
+</script>
+</body>
+</html>

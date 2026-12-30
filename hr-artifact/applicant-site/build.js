@@ -24,6 +24,7 @@ function passOn(file, name) {
 }
 passOn("hire.html", "hire");
 passOn("present.html", "slides");
+passOn("desk.html", "desk");
 
 /* The staff page links to the message desk only when the desk's page is there. */
 if (fs.existsSync(path.join(from, "desk.html"))) {
