@@ -532,5 +532,5 @@ function summary(row, origins, secret, now) {
 
 module.exports = {
   APPLICANT_SITE, GRACE_MS, ID_RE, KINDS, LIST_COLUMNS, MAX_FILE, PRIVACY, UPLOADS, VERDICTS,
-  createRow, expirePatch, linkOf, markPatch, originFor, rowForDoc, safePath, savePatch, sha256, sheetOf, sniff, startPatch, stepsOf, submitPatch, summary, tokenHash, uploadPatch, viewOf,
+  createRow, examPayload, expirePatch, linkOf, markPatch, originFor, rowForDoc, safePath, savePatch, sha256, sheetOf, signatureError, sniff, startPatch, stepsOf, submitPatch, summary, tokenHash, uploadPatch, viewOf,
 };

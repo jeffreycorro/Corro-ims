@@ -241,7 +241,7 @@
     var saved = typeof S !== "undefined" && S.applicants[a.id];
     var h = '<div class="sect-h" style="margin:10px 0 0"><h2 style="font-size:12.5px">Paperless forms</h2><span class="rule"></span></div>';
     if (!saved) return h + '<div class="note">Save this applicant first. Then you can send the application form, the exam and the interview to a phone or the office iPad.</div>';
-    var exams = Object.values(S.exams).filter(function (x) { return x.kind === "exam" && !x.programme && ((x.items || []).length || (x.written || []).length); });
+    var exams = Object.values(S.exams).filter(function (x) { return x.kind === "exam" && !x.programme && x.audience !== "staff" && ((x.items || []).length || (x.written || []).length); });
     var guides = Object.values(S.exams).filter(function (x) { return x.kind === "guide" && (x.items || []).length; });
     var role = S.roles[a.roleId] || {};
     var by = function (p, q) { return str(p.title).localeCompare(str(q.title)); };

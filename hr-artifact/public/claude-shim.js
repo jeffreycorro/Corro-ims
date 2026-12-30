@@ -1142,6 +1142,8 @@
     /* Presentations: HR makes slides here and shows them at /present, without the portal (2026-12-30) */
     loadCompanion("/slides-draw.js", "data-slides-draw");
     loadCompanion("/hr-slides.js", "data-hr-slides");
+    /* after hr-hire.js: handbook, trainings and exams on the staff site (2026-12-30) */
+    loadCompanion("/hr-staff.js", "data-hr-staff");
   }
 
   var apiObj = {

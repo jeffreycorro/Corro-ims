@@ -69,6 +69,10 @@
 [functions.hire]
   timeout = 26
 
+# Staff site: handbook, training and exams (2026-12-30)
+[functions.staff]
+  timeout = 26
+
 # HR's phone editor for Daily Manpower (2026-12-09f)
 [functions.dm-edit]
   timeout = 20

@@ -16840,6 +16840,7 @@ function empOnboard(e){
    + '<span class="lbl">'+p.done+' of '+p.need+' required items signed off</span>'
    + '<button class="btn sm" data-goto="onboarding">Open library</button></div>';
   h+=(typeof window!=="undefined"&&window.hrHire?window.hrHire.employeePanel(e):"");
+  h+=(typeof window!=="undefined"&&window.hrStaff?window.hrStaff.employeePanel(e):"");
   h+=onboardingRequirementBlock(e);
   const byT={}; rs.forEach(r=>{ (byT[r.dept]=byT[r.dept]||[]).push(r); });
   ["All",e.dept].forEach(d=>{

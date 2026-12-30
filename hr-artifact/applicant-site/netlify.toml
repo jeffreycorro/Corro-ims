@@ -17,6 +17,30 @@
   status = 200
   force = true
 
+# Staff: handbook, training, exams and QR codes, behind their own sign-in (2026-12-30).
+[[redirects]]
+  from = "/staff"
+  to = "/staff.html"
+  status = 200
+
+[[redirects]]
+  from = "/api/staff"
+  to = "https://corcondev-hr.netlify.app/.netlify/functions/staff"
+  status = 200
+  force = true
+
+# A presentation, slides only (its link decides what opens).
+[[redirects]]
+  from = "/present"
+  to = "/present.html"
+  status = 200
+
+[[redirects]]
+  from = "/api/slides"
+  to = "https://corcondev-hr.netlify.app/.netlify/functions/slides"
+  status = 200
+  force = true
+
 [[headers]]
   for = "/*"
   [headers.values]

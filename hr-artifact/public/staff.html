@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#1f2a3c">
+<title>CORCONDEV Staff</title>
+<link rel="icon" href="/favicon.svg">
+<style>
+  :root{--ink:#1d2430;--muted:#5d6675;--line:#d6dbe3;--ground:#eef1f5;--brand:#1f2a3c;--ok:#1d6b3a;--err:#9c3131;--pen:#13245f}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--ground);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
+  header{background:var(--brand);color:#f4f1ea;padding:calc(10px + env(safe-area-inset-top,0px)) 16px 10px;font-weight:700;letter-spacing:.02em}
+  header small{display:block;font-weight:500;opacity:.8;font-size:12px;letter-spacing:0}
+  main{max-width:880px;margin:0 auto;padding:14px 12px calc(28px + env(safe-area-inset-bottom,0px))}
+  h1{font-size:20px;margin:4px 0 2px}
+  .meta{color:var(--muted);margin:0 0 12px;font-size:14px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px;margin:12px 0}
+  .sheet-wrap{background:#fff;border:1px solid var(--line);border-radius:6px;overflow:hidden;position:relative}
+  .sheet-wrap iframe{border:0;display:block;transform-origin:0 0;background:#fff}
+  .hint{color:var(--muted);font-size:13px}
+  .ceb{display:block;color:var(--muted);font-size:12.5px;font-style:italic}
+  label{display:block;font-weight:600;margin:0 0 6px}
+  input[type=text]{width:100%;font:inherit;font-size:17px;padding:12px;border:1px solid #b9c1cc;border-radius:8px}
+  .pad{position:relative;border:2px dashed #9aa6b6;border-radius:10px;background:#fbfcfe;touch-action:none;height:220px}
+  .pad canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+  .pad .base{position:absolute;left:18px;right:18px;bottom:46px;border-bottom:1.5px solid #c3cad6;pointer-events:none}
+  .pad .x{position:absolute;left:18px;bottom:50px;color:#9aa6b6;font-size:22px;pointer-events:none}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .agree{display:flex;gap:10px;align-items:flex-start;font-weight:500}
+  .agree input{width:24px;height:24px;margin:2px 0 0;flex:0 0 auto}
+  button{font:inherit;font-weight:650;border-radius:10px;padding:12px 18px;min-height:48px;cursor:pointer;border:1px solid #b9c1cc;background:#fff;color:var(--ink)}
+  button.pri{background:var(--brand);border-color:var(--brand);color:#fff;font-size:17px;width:100%}
+  button:disabled{opacity:.55;cursor:default}
+  .msg{padding:12px 14px;border-radius:10px;margin:12px 0;font-weight:500}
+  .msg.err{background:#fbecec;color:var(--err);border:1px solid #efc7c7}
+  .msg.ok{background:#e9f5ee;color:var(--ok);border:1px solid #bfe0cb}
+  .done-sig{max-height:90px;max-width:100%;display:block;margin:8px 0}
+  .muted{color:var(--muted)}
+  @media print{header,.card,.msg,.no-print{display:none!important}main{padding:0}.sheet-wrap{border:0}}
+
+  h2{font-size:17px;margin:0 0 4px}
+  .card>p{margin:4px 0 12px}
+  .f{margin:0 0 14px}
+  .f label .need{color:var(--err)}
+  input,select,textarea{width:100%;font:inherit;font-size:17px;padding:11px 12px;border:1px solid #b9c1cc;border-radius:8px;background:#fff;color:var(--ink)}
+  textarea{min-height:84px;resize:vertical}
+  input[type=checkbox]{width:26px;height:26px;margin:0;flex:0 0 auto}
+  input[type=file]{position:absolute;width:1px;height:1px;opacity:0;padding:0}
+  .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:0 14px}
+  .set{border:1px solid var(--line);border-radius:10px;padding:12px 12px 0;margin:0 0 12px}
+  .opt{display:flex;gap:12px;align-items:flex-start;width:100%;text-align:left;margin:0 0 8px;font-weight:500;padding:12px 14px}
+  .opt b{min-width:18px}
+  .opt[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:#fff}
+  .rates{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:0 0 10px}
+  .rates button{padding:8px 2px;font-size:14px;line-height:1.2}
+  .rates button[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:#fff}
+  .bar{position:sticky;top:0;z-index:5;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:0 0 12px;display:flex;justify-content:space-between;gap:12px;align-items:center;box-shadow:0 2px 8px rgba(29,36,48,.08)}
+  .bar .clock{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+  .bar .clock.low{color:var(--err)}
+  .up{display:flex;justify-content:space-between;gap:10px;align-items:center;border-top:1px solid var(--line);padding:10px 0;flex-wrap:wrap}
+  .up:first-of-type{border-top:0}
+  .up .n{flex:1;min-width:150px;font-weight:600}
+  .up .n small{display:block;font-weight:500;color:var(--muted);overflow-wrap:anywhere}
+  .up .n small.ok{color:var(--ok)}
+  .btn{display:inline-flex;align-items:center;justify-content:center;font-weight:650;border-radius:10px;padding:10px 16px;min-height:46px;cursor:pointer;border:1px solid #b9c1cc;background:#fff;color:var(--ink);text-decoration:none}
+  .doc{border-top:1px solid var(--line);padding:12px 0}
+  .doc .row{justify-content:space-between;margin-bottom:8px}
+  .pic{max-width:100%;border:1px solid var(--line);border-radius:8px;margin:8px 0}
+  .q{font-weight:600;margin:0 0 10px;white-space:pre-wrap}
+  .saved{color:var(--muted);font-size:13px}
+  a{color:#23478f}
+  header .in{max-width:880px;margin:0 auto;display:flex;justify-content:space-between;align-items:center;gap:12px}
+  header button{min-height:44px;padding:8px 14px;background:transparent;color:#f4f1ea;border-color:#5b6a82}
+  .task{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--line);padding:14px 0;flex-wrap:wrap}
+  .task:first-of-type{border-top:0}
+  .task .n{flex:1;min-width:190px;font-weight:650}
+  .task .n small{display:block;font-weight:500;color:var(--muted)}
+  .task .n small.late{color:var(--err);font-weight:650}
+  .task .n small.ok{color:var(--ok);font-weight:650}
+  .btn.pri{background:var(--brand);border-color:var(--brand);color:#fff}
+  .back{margin:0 0 10px}
+  .pin{letter-spacing:.35em;font-variant-numeric:tabular-nums}
+  .bad .q{color:var(--err)}
+  .big{font-size:34px;font-weight:700;margin:0}
+  .topics{width:100%;border-collapse:collapse}.topics td{border-top:1px solid var(--line);padding:8px 0}.topics td:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .qrs{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+  .qrs .card{margin:0;text-align:center}
+  .qr{display:inline-block;background:#fff;line-height:0;padding:6px}
+  .qr svg{max-width:100%;height:auto}
+  .card:has(input:disabled) .wait{display:block}
+  :focus-visible{outline:3px solid #6d8fd6;outline-offset:2px}
+  @media print{body{background:#fff}.poster{display:block!important;text-align:center}.poster h1{font-size:34px}.poster p{font-size:20px}}
+  .poster{display:none}
+</style>
+</head>
+<body>
+<header><div class="in"><span>CORCONDEV Staff<small>Corro Const. Development and Trade Corporation</small></span><button type="button" id="out" style="white-space:nowrap" hidden>Sign out</button></div></header>
+<main id="app"><p class="muted">Opening…</p></main>
+<div class="poster" id="poster"></div>
+<script src="/hr-qr.js"></script>
+<script>
+/* The staff door of the second HR site (2026-12-30): handbook, training, exams
+   and the QR codes. It is served on that site only (applicant-site/), where
+   /api/staff passes to the HR site's staff function. The sign-in is a cookie
+   this script cannot read; answers are kept on the server, not on the phone. */
+(function () {
+  "use strict";
+
+  var app = document.getElementById("app");
+  var out = document.getElementById("out");
+  var H = null;      /* the person's list */
+  var V = null, D = null, pad = null, tick = null, ends = 0;
+  var timer = null, saving = null, dirty = false, finished = false;
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; });
+  }
+  function ceb(s) { return '<span class="ceb">' + s + "</span>"; }
+  function $(id) { return document.getElementById(id); }
+  function bad(text, id) { $(id || "form-msg").innerHTML = text ? '<div class="msg err" role="alert">' + esc(text) + "</div>" : ""; }
+  function day(iso) {
+    var d = new Date(iso + "T00:00:00Z");
+    return isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-PH", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
+  }
+
+  function call(body) {
+    return fetch("/api/staff", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(body), credentials: "same-origin", cache: "no-store" }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (j) {
+        if (res.ok) return j;
+        var e = new Error(j.error || "Something went wrong (" + res.status + ").");
+        e.code = j.code; e.wrong = j.wrong;
+        throw e;
+      });
+    }, function () { throw new Error("No connection. Check the internet and try again."); });
+  }
+
+  function page(html) {
+    clearInterval(tick); clearTimeout(timer);
+    pad = null; dirty = false; finished = false;
+    app.innerHTML = html;
+    window.scrollTo(0, 0);
+  }
+  var BACK = '<p class="back"><a class="btn" href="#">Back to my page</a></p>';
+  function trouble(err) {
+    if (err.code === "signed_out") { H = null; signIn("Please sign in again."); return; }
+    page((H ? BACK : "") + '<div class="msg err" role="alert">' + esc(err.message) + '</div><button type="button" id="again">Try again</button>');
+    $("again").onclick = route;
+  }
+
+  /* ---- signing in ---- */
+
+  function signIn(note) {
+    out.hidden = true;
+    document.title = "CORCONDEV Staff";
+    page("<h1>Sign in</h1><p class=\"meta\">For the handbook, trainings and exams." + ceb("Para sa handbook, training ug exam.") + "</p>"
+      + '<form class="card" id="f"><div class="f"><label for="no">Employee number</label><input id="no" type="text" inputmode="numeric" autocomplete="username" placeholder="for example 1320"></div>'
+      + '<div class="f"><label for="pin">PIN (6 numbers)</label><input class="pin" id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password"></div>'
+      + '<div id="form-msg" aria-live="polite"></div><button class="pri" id="go">Sign in</button></form>'
+      + '<p><b>First time, or forgot your PIN?</b> Ask HR for your sign-in card, then scan its QR code.' + ceb("Unang higayon o nakalimot sa PIN? Pangayo sa HR sa imong card ug i-scan ang QR code.") + "</p>" + desk());
+    if (note) bad(note);
+    $("f").onsubmit = function (ev) {
+      ev.preventDefault();
+      var go = $("go");
+      if (!$("no").value.trim() || $("pin").value.length !== 6) { bad("Type your employee number and your 6-number PIN."); return; }
+      go.disabled = true; bad("");
+      call({ action: "login", empNo: $("no").value, pin: $("pin").value }).then(function (r) { H = r.home; route(); }, function (err) { bad(err.message); go.disabled = false; $("pin").value = ""; $("pin").focus(); });
+    };
+  }
+
+  function firstTime(token) {
+    call({ action: "code", token: token }).then(function (who) {
+      page("<h1>Welcome, " + esc(who.name) + '</h1><p class="meta">Employee no. ' + esc(who.empNo || "none") + "</p><p>Not you? Close this page and give the card back to HR." + ceb("Dili ikaw? Isira kini ug iuli ang card sa HR.") + "</p>"
+        + '<form class="card" id="f"><h2>Choose your PIN</h2><p>6 numbers that only you know. Do not use your birthday.' + ceb("6 ka numero nga ikaw ra ang nakahibalo. Ayaw gamita ang imong birthday.") + "</p>"
+        + '<input type="hidden" autocomplete="username" value="' + esc(who.empNo) + '"><div class="f"><label for="p1">New PIN</label><input class="pin" id="p1" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></div>'
+        + '<div class="f"><label for="p2">Type it again</label><input class="pin" id="p2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></div>'
+        + '<div id="form-msg" aria-live="polite"></div><button class="pri" id="go">Save my PIN and open my page</button></form>');
+      $("f").onsubmit = function (ev) {
+        ev.preventDefault();
+        if ($("p1").value !== $("p2").value) { bad("The two PINs are not the same."); return; }
+        var go = $("go"); go.disabled = true; bad("");
+        call({ action: "claim", token: token, pin: $("p1").value }).then(function (r) { H = r.home; location.replace("#"); route(); }, function (err) { bad(err.message); go.disabled = false; });
+      };
+    }, function (err) { signIn(err.message); });
+  }
+
+  /* ---- my page ---- */
+
+  function taskRow(i) {
+    var exam = i.kind === "exam", done = i.state === "Done";
+    var open = '<a class="btn' + (done ? "" : " pri") + '" href="#' + (exam ? "x=" : "m=") + encodeURIComponent(i.id) + '">' + (done ? (exam ? "See result" : "Read again") : i.state === "Started" ? "Continue" : exam ? "Open exam" : i.sign ? "Read and sign" : "Open") + "</a>";
+    var small = "<small>" + esc([i.type, i.length].filter(Boolean).join(" · ")) + "</small>";
+    if (done) small += '<small class="ok">Done' + (i.on ? " " + esc(day(i.on)) : "") + (exam ? (i.score == null ? " · HR is still marking it" : " · " + i.score + " of " + i.max) : "") + "</small>";
+    else if (i.due) small += '<small class="' + (i.state === "Late" ? "late" : "") + '">' + (i.state === "Late" ? "Was due " : "Finish by ") + esc(day(i.due)) + "</small>";
+    return '<div class="task"><span class="n">' + esc(i.title) + small + "</span>" + open + "</div>";
+  }
+  /* Shown once the message desk is on this site (applicant-site/build.js turns it on). */
+  var DESK = false;
+  function desk() { return DESK ? '<section class="card"><h2>Message to management</h2><div class="task"><span class="n">A request, a concern or an idea<small>You can send it without your name.</small></span><a class="btn" href="/desk" rel="noreferrer">Open</a></div></section>' : ""; }
+  function home() {
+    out.hidden = false;
+    document.title = "My page · CORCONDEV Staff";
+    var todo = H.items.filter(function (i) { return i.state !== "Done"; }), done = H.items.filter(function (i) { return i.state === "Done"; });
+    todo.sort(function (a, b) { return (a.due || "9") < (b.due || "9") ? -1 : (a.due || "9") > (b.due || "9") ? 1 : 0; });
+    page("<h1>" + esc(H.name) + '</h1><p class="meta">' + esc([H.position, H.empNo ? "Employee no. " + H.empNo : ""].filter(Boolean).join(" · ")) + "</p>"
+      + '<section class="card"><h2>To do' + (todo.length ? " (" + todo.length + ")" : "") + "</h2>" + (todo.map(taskRow).join("") || "<p>" + (done.length ? "You finished everything. Thank you." + ceb("Nahuman na nimo ang tanan. Salamat.") : "HR has not given you anything yet." + ceb("Wala pay gihatag ang HR.")) + "</p>") + "</section>"
+      + (done.length ? '<section class="card"><h2>Finished</h2>' + done.map(taskRow).join("") + "</section>" : "")
+      + (H.qr ? '<section class="card"><h2>QR codes</h2><div class="task"><span class="n">Time in, time out and site report<small>Show them on this screen, or print them for a site</small></span><a class="btn" href="#qr">Open QR codes</a></div></section>' : "") + desk());
+  }
+
+  /* ---- QR codes ---- */
+
+  var CODES = [
+    { t: "Time in and time out", c: "Time in ug time out", d: "Also for overtime in and out.", u: "https://corcondev-hr.netlify.app/clock" },
+    { t: "Site report", c: "Report sa site", d: "Morning and afternoon report with photos.", u: "https://corcondev-hr.netlify.app/report" },
+  ];
+  function codes() {
+    if (!H.qr) { location.hash = ""; return; }
+    document.title = "QR codes · CORCONDEV Staff";
+    page(BACK + "<h1>QR codes</h1><p class=\"meta\">Workers scan these with their phone camera. They need no sign-in.</p>" + '<div class="qrs">' + CODES.map(function (q, i) {
+      return '<section class="card"><h2>' + q.t + "</h2>" + ceb(q.c) + '<div class="qr">' + window.hrQr.svg(q.u, { px: 240, title: "QR code: " + q.t }) + "</div><p>" + q.d + '</p><p class="row" style="justify-content:center"><a class="btn" href="' + q.u + '" target="_blank" rel="noopener">Open on this phone</a><button type="button" data-print="' + i + '">Print</button></p></section>';
+    }).join("") + "</div>");
+    app.querySelectorAll("[data-print]").forEach(function (b) {
+      b.onclick = function () {
+        var q = CODES[+b.dataset.print];
+        $("poster").innerHTML = "<h1>" + q.t + "</h1><p>" + q.c + "</p>" + window.hrQr.svg(q.u, { px: 480, title: q.t }) + "<p>Open your phone camera and point it here.<br>Ablihi ang camera sa imong phone ug itutok diri.</p><p>" + q.u.replace("https://", "") + "</p>";
+        window.print();
+      };
+    });
+  }
+
+  /* ---- signature pad: finger, Apple Pencil or mouse ---- */
+  function makePad(box) {
+    var canvas = box.querySelector("canvas");
+    var ctx = canvas.getContext("2d");
+    var dpr = Math.max(1, window.devicePixelRatio || 1);
+    var drawing = false, last = null, length = 0, bounds = null, strokes = [];
+
+    function size() {
+      var r = canvas.getBoundingClientRect();
+      var old = canvas.width ? canvas.toDataURL() : null;
+      canvas.width = Math.round(r.width * dpr);
+      canvas.height = Math.round(r.height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue("--pen").trim() || "#13245f";
+      redraw();
+      return old;
+    }
+    function redraw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      strokes.forEach(function (s) {
+        for (var i = 1; i < s.length; i++) seg(s[i - 1], s[i]);
+      });
+    }
+    function seg(a, b) {
+      ctx.lineWidth = 1.4 + 2.2 * (b.p || 0.5);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+    function at(ev) {
+      var r = canvas.getBoundingClientRect();
+      var p = ev.pressure && ev.pointerType === "pen" ? ev.pressure : 0.5;
+      return { x: ev.clientX - r.left, y: ev.clientY - r.top, p: p };
+    }
+    function grow(pt) {
+      if (!bounds) bounds = { x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y };
+      bounds.x0 = Math.min(bounds.x0, pt.x); bounds.y0 = Math.min(bounds.y0, pt.y);
+      bounds.x1 = Math.max(bounds.x1, pt.x); bounds.y1 = Math.max(bounds.y1, pt.y);
+    }
+    canvas.addEventListener("pointerdown", function (ev) {
+      ev.preventDefault();
+      try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
+      drawing = true;
+      last = at(ev);
+      strokes.push([last]);
+      grow(last);
+      seg(last, { x: last.x + 0.1, y: last.y + 0.1, p: last.p });
+      box.dispatchEvent(new Event("change"));
+    });
+    canvas.addEventListener("pointermove", function (ev) {
+      if (!drawing) return;
+      ev.preventDefault();
+      var list = ev.getCoalescedEvents ? ev.getCoalescedEvents() : [ev];
+      list.forEach(function (e) {
+        var pt = at(e);
+        seg(last, pt);
+        length += Math.hypot(pt.x - last.x, pt.y - last.y);
+        strokes[strokes.length - 1].push(pt);
+        grow(pt);
+        last = pt;
+      });
+    });
+    function end() {
+      if (!drawing) return;
+      drawing = false;
+      box.dispatchEvent(new Event("change"));
+    }
+    canvas.addEventListener("pointerup", end);
+    canvas.addEventListener("pointercancel", end);
+    canvas.addEventListener("pointerleave", end);
+    window.addEventListener("resize", function () { if (!drawing) size(); });
+    size();
+
+    return {
+      empty: function () { return length < 40; },
+      clear: function () { strokes = []; length = 0; bounds = null; redraw(); box.dispatchEvent(new Event("change")); },
+      /* crop to the ink, at most 600px wide, transparent background */
+      png: function () {
+        if (!bounds) return "";
+        var pad = 8;
+        var x0 = Math.max(0, bounds.x0 - pad), y0 = Math.max(0, bounds.y0 - pad);
+        var w = Math.min(canvas.width / dpr - x0, bounds.x1 - bounds.x0 + 2 * pad);
+        var h = Math.min(canvas.height / dpr - y0, bounds.y1 - bounds.y0 + 2 * pad);
+        var k = Math.min(2, 600 / w);
+        var out = document.createElement("canvas");
+        out.width = Math.max(1, Math.round(w * k));
+        out.height = Math.max(1, Math.round(h * k));
+        out.getContext("2d").drawImage(canvas, x0 * dpr, y0 * dpr, w * dpr, h * dpr, 0, 0, out.width, out.height);
+        return out.toDataURL("image/png");
+      },
+    };
+  }
+
+
+
+  /* ---- a module ---- */
+
+  function pic(it) { return it.picture ? '<img class="pic" src="' + esc(it.picture) + '" alt="Picture for this question">' : ""; }
+  function choices(it, on) {
+    return '<div role="group">' + it.opts.map(function (o, i) {
+      return '<button type="button" class="opt" data-o="' + it.i + "." + i + '" aria-pressed="' + (on === i) + '"><b>' + String.fromCharCode(65 + i) + "</b><span>" + esc(o) + "</span></button>";
+    }).join("") + "</div>";
+  }
+  function module_(id) {
+    call({ action: "module", id: id }).then(function (m) {
+      V = m; D = { answers: {}, written: {} };
+      document.title = m.title + " · CORCONDEV Staff";
+      var where = m.url || m.link, n = 0;
+      function h2(t) { n += 1; return "<h2>" + n + ". " + t + "</h2>"; }
+      page(BACK + "<h1>" + esc(m.title) + "</h1>" + (m.version ? '<p class="meta">Version ' + esc(m.version) + "</p>" : "")
+        + (m.done ? '<div class="msg ok"><b>You finished this on ' + esc(day(m.done)) + ".</b></div>" : "")
+        + '<section class="card">' + h2(m.sign ? "Read it" : "Open it") + (m.notes ? '<p style="white-space:pre-line">' + esc(m.notes) + "</p>" : "<p>Take your time. You can come back to this page." + ceb("Ayaw pagdali. Makabalik ka niini nga page.") + "</p>")
+        + '<a class="btn pri" id="see" href="' + esc(where) + '" target="_blank" rel="noopener noreferrer">' + (m.url ? "Open the document" : "Open the training") + "</a></section>"
+        + (m.done ? "" : (m.quiz ? '<section class="card">' + h2("Short quiz") + "<p>Get " + m.quiz.passing + " of " + m.quiz.items.length + " right. No time limit, and you can try again." + ceb("Walay oras, ug pwede ka mosulay og usab.") + "</p></section>"
+          + m.quiz.items.map(function (it, k) { return '<section class="card" data-quiz="' + it.i + '"><p class="q">' + (k + 1) + ". " + esc(it.q) + "</p>" + pic(it) + choices(it) + "</section>"; }).join("") : "")
+          + '<section class="card">' + h2(m.sign ? "Sign" : "Finish") + (m.sign ? "<p></p><label>Sign here with your finger" + ceb("Pirmahi diri gamit ang imong tudlo") + '</label><div class="pad" id="pad"><span class="x">×</span><span class="base"></span><canvas aria-label="Signature box"></canvas></div><div class="row" style="justify-content:flex-end;margin:6px 0 14px"><button type="button" id="clear">Clear</button></div>'
+            + '<div class="f"><label for="nm">Your full name' + ceb("Imong tibuok ngalan") + '</label><input id="nm" type="text" autocomplete="name" autocapitalize="words"></div>' : "")
+          + '<label class="agree"><input type="checkbox" id="ok" disabled><span>' + (m.sign ? "I have read this document, I understand it, and I will follow it." + ceb("Nabasa ug nasabtan nako kini, ug sundon nako.") : "I have read or watched all of it." + ceb("Nabasa o natan-aw nako kini tanan.")) + '</span></label><p class="hint" id="first">Open the document above first.</p>'
+          + '<div id="form-msg" aria-live="polite"></div><div style="height:12px"></div><button type="button" class="pri" id="go">' + (m.sign ? "Sign and send" : "I am finished") + "</button></section>"));
+      if (m.done) return;
+      $("see").addEventListener("click", function () { $("ok").disabled = false; $("first").textContent = ""; });
+      if (m.sign) { pad = makePad($("pad")); $("clear").onclick = function () { pad.clear(); }; }
+      $("go").onclick = function () {
+        var go = this;
+        bad("");
+        if (!$("ok").checked) { bad($("ok").disabled ? "Open the document above and read it first." : "Tick the box to confirm."); return; }
+        if (m.quiz && Object.keys(D.answers).length < m.quiz.items.length) { bad("Answer all the quiz questions first."); return; }
+        if (pad && pad.empty()) { bad("Sign in the box first."); return; }
+        go.disabled = true;
+        call({ action: "read", id: id, stamp: m.stamp || "", answers: D.answers, agree: true, signedName: m.sign ? $("nm").value : "", signature: pad ? pad.png() : "" }).then(function () {
+          return finish("Thank you. This is finished.", m.sign ? "Your signed copy is with HR." : "HR can see that you finished it.", "Nahuman na. Naa na kini sa HR.");
+        }).catch(function (err) {
+          go.disabled = false;
+          if (err.code === "signed_out") { trouble(err); return; }
+          bad(err.message);
+          app.querySelectorAll("[data-quiz]").forEach(function (s) { s.classList.toggle("bad", (err.wrong || []).indexOf(+s.dataset.quiz) >= 0); });
+          var one = app.querySelector(".bad");
+          if (one) one.scrollIntoView({ block: "center" });
+        });
+      };
+    }).catch(trouble);
+  }
+  function finish(title, text, cebText) {
+    return call({ action: "home" }).then(function (r) { H = r.home; }, function () {}).then(function () {
+      page('<div class="msg ok" role="status"><b>' + title + "</b></div><p>" + text + ceb(cebText) + "</p>" + BACK);
+    });
+  }
+
+  /* ---- an exam ---- */
+
+  function note(t) { var s = $("saved"); if (s) s.textContent = t; }
+  function changed() { dirty = true; clearTimeout(timer); timer = setTimeout(flush, 1200); }
+  function flush() {
+    clearTimeout(timer);
+    if (saving) return saving.then(flush);
+    if (!dirty || finished || !V || V.kind !== "exam") return Promise.resolve();
+    dirty = false;
+    note("Saving…");
+    saving = call({ action: "save", id: V.id, draft: D }).then(function () { note("Saved"); }, function (err) {
+      if (/^(time_up|done|signed_out|not_found)$/.test(err.code || "")) { note(err.message); return; }
+      dirty = true;
+      note("Not saved yet. " + err.message);
+      timer = setTimeout(flush, 6000);
+    }).then(function () { saving = null; });
+    return saving;
+  }
+  function total() { return V.items.length + V.written.length; }
+  function answered() { return Object.keys(D.answers).length + Object.keys(D.written).filter(function (k) { return D.written[k].trim(); }).length; }
+  function count() { var c = $("count"); if (c) c.textContent = answered() + " of " + total() + " answered"; }
+  function clock() {
+    var c = $("clock");
+    if (!c) { clearInterval(tick); return; }
+    var left = Math.max(0, Math.round((ends - Date.now()) / 1000));
+    c.textContent = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+    c.className = "clock" + (left < 300 ? " low" : "");
+    if (left <= 0) { clearInterval(tick); hand(true); }
+  }
+  function hand(timedOut) {
+    var go = $("go"), id = V.id;
+    if (go.disabled) return;
+    go.disabled = true; go.textContent = "Sending…";
+    dirty = false; clearTimeout(timer);
+    (saving || Promise.resolve()).then(function () { return call({ action: "submit", id: id, draft: D, timedOut: timedOut }); }).then(function (r) { r.id = id; result(r, true); }, function (err) {
+      if (err.code === "done") { exam(id); return; }
+      if (err.code === "signed_out") { trouble(err); return; }
+      bad(err.message);
+      go.disabled = false; go.textContent = "Submit my exam";
+    });
+  }
+  function result(r, fresh) {
+    finished = true;
+    document.title = r.title + " · CORCONDEV Staff";
+    page(BACK + "<h1>" + esc(r.title) + "</h1>" + (fresh ? '<div class="msg ok" role="status"><b>' + (r.timedOut ? "Time is up. Your exam was sent." : "Your exam was sent.") + "</b></div>" : "")
+      + '<section class="card">' + (r.score == null ? "<h2>HR is still marking it</h2><p>Your typed answers are read by HR. Your score will show here." + ceb("Mogawas diri ang imong score human mabasa sa HR.") + "</p>"
+        : '<p class="hint" style="margin:0">Your score</p><p class="big">' + r.score + " of " + r.max + "</p><p>" + (r.score >= r.passing ? "You passed." : "The passing mark is " + r.passing + ". HR will talk with you about a review and another try." + ceb("Makigsulti ang HR nimo bahin sa review ug sunod nga higayon.")) + "</p>")
+      + (r.topics.length > 1 ? "<h2>By topic</h2><table class=\"topics\">" + r.topics.map(function (t) { return "<tr><td>" + esc(t.name) + "</td><td>" + t.right + " of " + t.total + "</td></tr>"; }).join("") + "</table>" : "") + "</section>");
+    if (fresh) call({ action: "home" }).then(function (x) { H = x.home; }, function () {});
+  }
+  function exam(id) {
+    call({ action: "exam", id: id }).then(function (v) { show(id, v); }).catch(trouble);
+  }
+  function show(id, v) {
+    V = v; V.id = id;
+    if (v.status === "Done") { result(v, false); return; }
+    document.title = v.title + " · CORCONDEV Staff";
+    if (v.status !== "Started") {
+      page(BACK + "<h1>" + esc(v.title) + '</h1><p class="meta">for ' + esc(v.name) + '</p><section class="card"><p><b>' + (v.count + v.writtenCount) + " questions, " + v.minutes + " minutes.</b></p><ul>"
+        + "<li>The time starts when you press Start and does not stop, even if you close the page.</li><li>You can change an answer until you submit.</li><li>Your answers are saved as you go. If your phone turns off, sign in and open the exam again.</li><li>You can take it one time, unless HR gives you another try.</li></ul>"
+        + '<p class="ceb">Magsugod ang oras inig pindot nimo sa Start. Usa ra ka higayon, gawas kon hatagan ka sa HR og laing higayon.</p></section>'
+        + '<section class="card"><h2>Data privacy notice</h2><p>' + esc(v.notice.text) + '</p><label class="agree"><input type="checkbox" id="privacy"><span>I read this notice and I agree.' + ceb("Nabasa nako kini ug mouyon ko.") + "</span></label></section>"
+        + '<section class="card"><div id="form-msg" aria-live="polite"></div><button type="button" class="pri" id="start">Start</button></section>');
+      $("start").onclick = function () {
+        var b = this;
+        if (!$("privacy").checked) { bad("Read the data privacy notice and tick the box first."); return; }
+        b.disabled = true;
+        call({ action: "start", id: id, privacy: true }).then(function (x) { show(id, x); }, function (err) { bad(err.message); b.disabled = false; });
+      };
+      return;
+    }
+    var s = v.draft || {};
+    D = { answers: s.answers || {}, written: s.written || {} };
+    page("<h1>" + esc(v.title) + '</h1><p class="meta">' + esc(v.name) + '</p><div class="bar"><span><span id="count"></span><br><span class="saved" id="saved" aria-live="polite"></span></span><span class="clock" id="clock"></span></div>'
+      + v.items.map(function (it, n) { return '<section class="card"><p class="q">' + (n + 1) + ". " + esc(it.q) + "</p>" + pic(it) + choices(it, D.answers[it.i]) + "</section>"; }).join("")
+      + v.written.map(function (w, n) {
+        return '<section class="card"><p class="q">' + (v.items.length + n + 1) + ". " + esc(w.q) + '</p><p class="hint">' + w.pts + (w.pts === 1 ? " point" : " points") + "</p>" + pic(w) + '<textarea data-w="' + w.i + '" aria-label="Your answer" placeholder="Type your answer">' + esc(D.written[w.i] || "") + "</textarea></section>";
+      }).join("")
+      + '<section class="card"><div id="form-msg" aria-live="polite"></div><button type="button" class="pri" id="go">Submit my exam</button></section>');
+    ends = Date.now() + v.secondsLeft * 1000;
+    count(); clock();
+    tick = setInterval(clock, 1000);
+    var sure = false;
+    $("go").onclick = function () {
+      var open = total() - answered();
+      if (open > 0 && !sure) { sure = true; bad(open + (open === 1 ? " question has" : " questions have") + " no answer. Press Submit again to send it anyway."); return; }
+      hand(false);
+    };
+  }
+
+  app.addEventListener("click", function (ev) {
+    var t = ev.target.closest("[data-o]");
+    if (!t) return;
+    var o = t.dataset.o.split(".");
+    D.answers[o[0]] = +o[1];
+    t.parentNode.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-pressed", b === t ? "true" : "false"); });
+    var box = t.closest("[data-quiz]");
+    if (box) box.classList.remove("bad"); else { changed(); count(); }
+  });
+  app.addEventListener("input", function (ev) { if (ev.target.dataset.w) { D.written[ev.target.dataset.w] = ev.target.value; changed(); count(); } });
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") flush(); });
+  out.onclick = function () {
+    flush().then(function () { return call({ action: "logout" }); }).then(function () { H = null; history.replaceState(null, "", location.pathname); signIn(); }, function (err) { trouble(err); });
+  };
+
+  /* ---- which page ---- */
+
+  function route() {
+    var p = new URLSearchParams(String(location.hash || "").replace(/^#/, ""));
+    if (p.get("k")) { firstTime(p.get("k")); return; }
+    if (!H) { call({ action: "home" }).then(function (r) { H = r.home; route(); }, function (err) { if (err.code === "signed_out") signIn(); else trouble(err); }); return; }
+    out.hidden = false;
+    if (p.get("m")) module_(p.get("m"));
+    else if (p.get("x")) exam(p.get("x"));
+    else if (p.has("qr")) codes();
+    else home();
+  }
+  window.addEventListener("hashchange", function () { flush().then(route); });
+  route();
+})();
+</script>
+</body>
+</html>

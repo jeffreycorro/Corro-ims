@@ -338,6 +338,19 @@ hr-artifact/
 - A payroll row stays until that run is approved, for the period open today and the one before it only.
 - "People starting" reads everyone active, not `atWork()`, which leaves out a new number until `rosterConfirmed` is set.
 
+## Staff site: handbook, training and exams for staff
+
+`/staff` on the applicants' site (`public/staff.html`, `netlify/functions/staff.js`, `netlify/lib/staff.js`). HR's side is **Staff Training** in the menu (`public/hr-staff.js`).
+
+- What staff get is the `staff` part of a library document or exam: who, positions, batch (`round`), finish date, sign, quiz. A new batch, or a new file on a signed module, asks again. A signed module needs a file, because a link can change.
+- An exam with `audience: "staff"` stays out of the applicants' exam list. With `ready: false` staff do not see it.
+- Sign-in is the employee number and a PIN each person sets with a one-time card. The `hr_staff` cookie is signed with its own key and is sent only to `/api/staff`, so it never opens the HR portal. A new card with a new PIN ends the old sign-ins.
+- Answer keys and the `why` lines never go to the staff page; `why` shows on HR's paper.
+- Signed papers are filed on the 201 by the HR portal while it is open, not by the staff site.
+- QR codes for time in/out and site report show to HR positions, and to those HR allows under Sign-in cards.
+- Needs `20261230000030_hr_staff_site.sql` in the HR Supabase project. Publish the applicants' site and the HR site together.
+- The link to `/desk` shows only when `public/desk.html` exists.
+
 ## Presentations (2026-12-30)
 
 HR prepares slides under Presentations, and shows them on `/present#t=<token>`: a page with only the slides, no portal and no sign-in.
