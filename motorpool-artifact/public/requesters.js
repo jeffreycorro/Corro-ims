@@ -201,6 +201,55 @@ function appendName(roster, person) {
   return { names: next.names, aliases: next.aliases };
 }
 
+function words(v) {
+  return cleanName(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z\s]/g, " ")
+    .split(/\s+/).filter(function (w) { return w.length > 1; });
+}
+
+/** Someone on the list by name in any order, middle initial or not. Two people that fit: nobody. */
+function resolve(raw, roster) {
+  var person = findPerson(raw, roster);
+  if (person) return person;
+  var want = words(raw);
+  if (want.length < 2) return null;
+  var hits = normalize(roster).names.filter(function (p) {
+    var have = words(p.name);
+    return want.every(function (w) { return have.indexOf(w) >= 0; });
+  });
+  return hits.length === 1 ? hits[0] : null;
+}
+
+/**
+ * The roster staff pick from: HR's 201 list (name and employee number as HR has them),
+ * plus the entries of config/requesters that are not employees (a department, an outside company).
+ * Old spellings stay readable: each one points at the HR name. No HR list: the stored roster as it is.
+ */
+function withStaff(doc, staff) {
+  var own = normalize(doc);
+  if (!Array.isArray(staff) || !staff.length) return own;
+  var hr = normalize({ names: staff.map(function (p) { return { name: p.name, empNo: p.empNo, status: "Active" }; }) });
+  var names = hr.names.slice();
+  var aliases = {};
+  var moved = {};
+  own.names.forEach(function (p) {
+    var same = p.empNo
+      ? hr.names.filter(function (h) { return h.empNo === p.empNo; })[0]
+      : p.status === "External" ? null : resolve(p.name, hr);
+    if (same) {
+      moved[normKey(p.name)] = same.name;
+      if (normKey(p.name) !== normKey(same.name)) aliases[p.name] = same.name;
+      return;
+    }
+    if (findByKey(hr, normKey(p.name))) return;
+    names.push({ name: p.name, empNo: p.empNo, status: p.empNo ? "Separated" : p.status });
+  });
+  Object.keys(own.aliases).forEach(function (k) {
+    aliases[k] = moved[normKey(own.aliases[k])] || own.aliases[k];
+  });
+  names.sort(byName);
+  return { names: names, aliases: aliases };
+}
+
 /**
  * Raw requester on a config/issued record or its sealed snapshot.
  * reserves/YYYY and these snapshots still store old spellings; display uses canon().
@@ -251,7 +300,9 @@ var api = {
   matchSignedIn: matchSignedIn,
   nameFromIssued: nameFromIssued,
   normalize: normalize,
+  resolve: resolve,
   storeOne: storeOne,
+  withStaff: withStaff,
 };
 
 if (typeof module === "object" && module.exports) module.exports = api;

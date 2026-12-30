@@ -409,3 +409,7 @@ HR ticks **Head or engineer** under Staff Training, Sign-in cards. That person t
 - A page shown to one person only (Staff Messages) is in the menu only when its button is in `#nav`.
 - The number on a menu item is the red ones of its pages if there are any, otherwise the plain ones. Point at it for the breakdown.
 - If the file does not load, the long menu is there.
+
+## Names of people are picked, not typed (31 Dec 2026)
+
+`namePick(id, name, opt)` in `public/index.html` is the box for Issued by, Approved by, Interviewer, Witness and the like. The 201 list fills it and the employee number shows beside the name. The hidden field holds the name, so `.value` still reads and saves a name. Options: `out` (someone who isn't staff may be used), `multi`, `keep` (cannot be emptied), `lock`, `attrs`. A saved spelling stays until someone picks again; `empByName` matches only when exactly one active person fits. `empPicker` is still the box that saves a record id.
