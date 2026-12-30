@@ -4712,7 +4712,7 @@ function navCounts(){
     cashadv: Object.values(S.advances).filter(caOpen).length,
     leave: Object.values(S.leaves).filter(l=>l.status==="Filed").length,
     incidents: Object.values(S.incidents).filter(incOpen).length,
-    recruit: Object.values(S.applicants).filter(a=>a.stage!=="Hired"&&a.stage!=="Rejected").length,
+    recruit: Object.values(S.applicants).filter(a=>a.stage!=="Hired"&&a.stage!=="Rejected"&&a.stage!=="Archived").length,
     onboarding: activeEmps().filter(e=>obProgress(e).pct<100).length,
     tasks: Object.values(S.tasks).filter(t=>t.status!=="Done").length
   };
@@ -20595,7 +20595,7 @@ function viewRecruit(){
     return h;
   }
 
-  const as=appList(), open=as.filter(a=>a.stage!=="Hired"&&a.stage!=="Rejected");
+  const as=appList(), open=as.filter(a=>a.stage!=="Hired"&&a.stage!=="Rejected"&&a.stage!=="Archived");
   const both=as.filter(a=>a.hrVerdict&&a.aiVerdict);
   const disagree=both.filter(a=>a.hrVerdict!==a.aiVerdict);
   h+='<div class="strip" id="hr-stage-counts" style="margin-bottom:10px">';
@@ -20696,7 +20696,7 @@ async function appEditor(id){
         + '<div class="f"><label>Name</label><input id="a-name" value="'+esc(a.name)+'"></div>'
         + '<div class="f"><label>Role applied for</label><select id="a-role"><option value="">— not linked to a role —</option>'
           + roleList().map(r=>'<option value="'+r.id+'"'+(a.roleId===r.id?" selected":"")+'>'+esc(r.title)+' ('+esc(r.dept)+')</option>').join("")+'</select></div>'
-        + '<div class="f"><label>Stage</label><select id="a-stage">'+STAGES.map(x=>'<option value="'+esc(x)+'"'+(canonicalApplicantStage(a.stage)===x?" selected":"")+'>'+esc(stageLabel(x))+'</option>').join("")+'</select></div>'
+        + '<div class="f"><label>Stage</label><select id="a-stage">'+STAGES.concat("Archived").map(x=>'<option value="'+esc(x)+'"'+(canonicalApplicantStage(a.stage)===x?" selected":"")+'>'+esc(stageLabel(x))+'</option>').join("")+'</select></div>'
         + '</div>'
         + gatePanel(a)
         + (role?'<div class="note"><b>'+esc(role.title)+'</b> — '+esc(role.purpose||"no purpose recorded")
