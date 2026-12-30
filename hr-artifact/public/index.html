@@ -441,6 +441,9 @@ input[data-cf]:focus{border-color:var(--accent);outline:2px solid var(--accent);
 .epick{position:relative}
 .epick .ep-q{width:100%;font:inherit;padding:7px 9px;border:1px solid var(--line2);border-radius:4px;
   background:var(--surface);color:var(--ink)}
+.epick::after{content:"";position:absolute;right:12px;top:15px;width:7px;height:7px;border:solid var(--ink2,#666);border-width:0 1.5px 1.5px 0;
+  transform:rotate(45deg);pointer-events:none}
+.epick .ep-q{padding-right:28px}
 .epick .ep-q:focus{outline:2px solid var(--acc);outline-offset:1px;border-color:var(--acc)}
 .ep-menu{position:absolute;z-index:40;left:0;right:0;top:calc(100% + 3px);max-height:280px;overflow:auto;
   background:var(--surface);border:1px solid var(--line2);border-radius:6px;
@@ -4779,6 +4782,53 @@ function empPicker(id, sel, ph, attrs){
    + esc(ph||"Type a name or employee number")+'" value="'+esc(empLabel(sel))+'">'
    + '<div class="ep-menu" hidden></div></div>';
 }
+/* A box that holds a person's NAME (Issued by, Approved by, Interviewer …).
+   The names are the 201 list and the employee number shows beside the name;
+   neither can be typed (Jeffrey, 30 Dec 2026). The hidden field holds the name
+   as it is spoken, so everything that reads .value keeps working and a name
+   saved before stays as it was until someone picks another.
+   opt: ph, attrs, lock (signed), keep (cannot be emptied), multi (several
+   people), out (someone who isn't staff may be used, and is marked so). */
+function empByName(n){
+  const words=t=>String(t||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z\s]/g," ")
+    .split(/\s+/).filter(w=>w.length>1);
+  const want=words(n); if(want.length<2) return null;
+  let part=[];
+  for(const e of activeEmps()){
+    const have=words(e.name);
+    if(!want.every(w=>have.includes(w))) continue;
+    if(have.length===want.length) return e;
+    part.push(e);
+  }
+  return part.length===1?part[0]:null;
+}
+function nameLabel(n){
+  const e=n&&empByName(n);
+  return e ? flipName(e.name)+(e.empNo?"  ("+e.empNo+")":"") : String(n||"");
+}
+function npList(v){ return String(v||"").split(/\s*;\s*/).filter(Boolean); }
+function npChips(v){
+  return npList(v).map((n,i)=>'<span class="pill acc" style="margin:6px 6px 0 0">'+esc(nameLabel(n))
+    +' <button type="button" class="btn sm" data-npx="'+i+'" aria-label="Remove '+esc(n)+'" style="padding:0 4px;border:0;background:none;color:inherit">×</button></span>').join("");
+}
+function namePick(id, name, opt){
+  opt=opt||{}; const v=String(name||"");
+  return '<div class="epick" data-np="'+(opt.multi?"multi":"one")+'"'+(opt.out?" data-npout":"")+(opt.keep?" data-npkeep":"")+'>'
+   + '<input type="hidden"'+(id?' id="'+esc(id)+'"':"")+' value="'+esc(v)+'"'+(opt.attrs||"")+'>'
+   + '<input class="ep-q" autocomplete="off" spellcheck="false" placeholder="'+esc(opt.ph||"Pick from the 201 list")+'" value="'
+   + (opt.multi?"":esc(nameLabel(v)))+'"'+(opt.lock?" disabled":"")+'>'
+   + '<div class="ep-menu" hidden></div>'+(opt.multi?'<div class="np-chips">'+npChips(v)+'</div>':"")+'</div>';
+}
+function npSet(box, name, off){
+  const hid=box.querySelector('input[type="hidden"]'), q=box.querySelector(".ep-q");
+  if(box.dataset.np==="multi"){
+    const l=npList(hid.value);
+    if(off!=null) l.splice(off,1); else if(!l.includes(name)) l.push(name);
+    hid.value=l.join("; "); q.value=""; box.querySelector(".np-chips").innerHTML=npChips(hid.value);
+  } else { hid.value=name; q.value=nameLabel(name); }
+  box.querySelector(".ep-menu").hidden=true;
+  ["input","change"].forEach(t=>hid.dispatchEvent(new Event(t,{bubbles:true})));
+}
 /* Records are filed surname-first ("Pedrano, Jaica M.") but every chip, memo
    and signature block shows the name the way it is spoken, so that is the way
    it gets typed. Match against both orders, and treat the query as words
@@ -4820,6 +4870,8 @@ function epRender(box, q){
         + '<span>'+esc(e.empNo||"no number")+(e.position?" · "+esc(e.position):"")+'</span></button>').join("")
       + (hit.length>60?'<div class="ep-more">'+(hit.length-60)+' more — keep typing</div>':"")
     : miss;
+  if(box.dataset.npout!=null && String(q||"").trim().length>2 && !empByName(q))
+    menu.innerHTML+='<button type="button" class="ep-item" data-npout="'+esc(String(q).trim())+'">Use “'+esc(String(q).trim())+'”<span>not staff, no employee number</span></button>';
   menu.hidden=false;
 }
 function wireEmpPickers(){
@@ -4831,11 +4883,18 @@ function wireEmpPickers(){
     const q=ev.target.closest && ev.target.closest(".ep-q"); if(!q) return;
     q.select(); epRender(q.closest(".epick"), "");
   });
+  document.addEventListener("click", ev=>{
+    const q=ev.target.closest && ev.target.closest(".ep-q");   /* a second click on the box opens the list again */
+    if(q && !q.disabled && q.closest(".epick").querySelector(".ep-menu").hidden) epRender(q.closest(".epick"), "");
+    const x=ev.target.closest && ev.target.closest("[data-npx]");
+    if(x) npSet(x.closest(".epick"), "", +x.dataset.npx);
+  });
   document.addEventListener("mousedown", ev=>{
     const it=ev.target.closest && ev.target.closest(".ep-item");
     if(it){
       ev.preventDefault();
       const box=it.closest(".epick");
+      if(box.dataset.np){ const e=S.employees[it.dataset.epid]; npSet(box, e?flipName(e.name):it.dataset.npout||""); return; }
       const hid=box.querySelector('input[type="hidden"]');
       hid.value=it.dataset.epid;
       box.querySelector(".ep-q").value=empLabel(it.dataset.epid);
@@ -4866,6 +4925,12 @@ function wireEmpPickers(){
       const hid=box.querySelector('input[type="hidden"]');
       const menu=box.querySelector(".ep-menu");
       if(menu) menu.hidden=true;
+      if(box.dataset.np){
+        if(box.dataset.np==="multi") q.value="";
+        else if(!q.value.trim() && hid.value && box.dataset.npkeep==null) npSet(box,"");
+        else q.value=nameLabel(hid.value);
+        return;
+      }
       q.value=empLabel(hid.value);
     },140);
   });
@@ -6316,13 +6381,13 @@ function ncrEditor(empId){
     body:'<div class="stack">'
       + '<div class="grid2">'
       + '<div class="f"><label>Date</label><input id="ncf-date" type="date" value="'+esc(TODAY)+'"></div>'
-      + '<div class="f"><label>Recorded by</label><input id="ncf-by" value="'+esc(S.settings.hrHead||"")+'"></div>'
+      + '<div class="f"><label>Recorded by</label>'+namePick("ncf-by", S.settings.hrHead||"")+'</div>'
       + '</div>'
       + '<div class="f"><label>Nature of non-conformance</label><textarea id="ncf-nature" style="min-height:60px"></textarea></div>'
       + '<div class="f"><label>Root cause</label><textarea id="ncf-root" style="min-height:50px"></textarea></div>'
       + '<div class="f"><label>Corrective action</label><textarea id="ncf-corr" style="min-height:70px"></textarea></div>'
       + '<div class="grid2">'
-      + '<div class="f"><label>Action by</label><input id="ncf-actby" value="HR Department"></div>'
+      + '<div class="f"><label>Action by</label>'+namePick("ncf-actby", "HR Department")+'</div>'
       + '<div class="f"><label>Action date</label><input id="ncf-actdate" type="date" value="'+esc(TODAY)+'"></div>'
       + '</div></div>',
     foot:'<button class="btn" id="ncf-cancel">Cancel</button>'
@@ -9061,7 +9126,7 @@ async function tasksForBlankRoles(){
             : !(x.r.purpose||"").trim() ? "purpose" : "duties")+'</span></td></tr>').join("")
       + '</tbody></table></div>'
       + '<div class="grid2">'
-      + '<div class="f"><label>Assign to</label><input id="tb-owner" value="'+esc(S.settings.hrStaff||S.settings.hrHead||"")+'"></div>'
+      + '<div class="f"><label>Assign to</label>'+namePick("tb-owner", S.settings.hrStaff||S.settings.hrHead||"")+'</div>'
       + '<div class="f"><label>Due</label><input id="tb-due" type="date" value="'+addDays(TODAY,14)+'"></div>'
       + '</div></div>',
     foot:'<button class="btn" id="tb-cancel">Cancel</button>'
@@ -9244,7 +9309,8 @@ function fixAlert(key){
           : "")
         + (setts.length
           ? '<div class="grid2">'+setts.map(function(x){ return '<div class="f"><label>'+esc(x[1])+'</label>'
-              + '<input data-fs="'+esc(x[0])+'" value="'+esc(S.settings[x[0]]||"")+'"></div>'; }).join("")+'</div>'
+              + (/Title$/.test(x[0]) ? '<input data-fs="'+esc(x[0])+'" value="'+esc(S.settings[x[0]]||"")+'">'
+                  : namePick("", S.settings[x[0]], {attrs:' data-fs="'+esc(x[0])+'"', keep:true}))+'</div>'; }).join("")+'</div>'
           : "")
         + (fields.length
           ? '<div class="grid2">'+fields.map(fd=>{
@@ -9606,7 +9672,7 @@ async function compMark(k, period){
       + '<div class="f"><label>Reference no.</label><input id="cf-ref" placeholder="'+esc(c.form||"")+'"></div>'
       + '<div class="f"><label>Amount</label><input id="cf-amt" type="number" step="0.01" min="0"></div>'
       + '</div>'
-      + '<div class="f"><label>Filed by</label><input id="cf-by" value="'+esc(S.settings.hrStaff||"")+'"></div>'
+      + '<div class="f"><label>Filed by</label>'+namePick("cf-by", S.settings.hrStaff||"")+'</div>'
       + '<div class="f"><label>Proof (Drive link)</label><input id="cf-link" type="url" placeholder="link to the receipt or filed return"></div>'
       + '</div>',
     foot:'<button class="btn" id="cf-cancel">Cancel</button><button class="btn pri" id="cf-save">Record it</button>'});
@@ -12018,7 +12084,7 @@ function openOtPlanEditor(pre){
       + otFormSites().map(s=>'<option'+(rec.site===s?" selected":"")+'>'+esc(s)+'</option>').join("")
       + '</select></div>'
       + '<div class="f" style="width:180px"><label>Department</label><input id="otp-dept" value="'+esc(rec.department||"")+'"></div>'
-      + '<div class="f" style="width:200px"><label>Department head</label><input id="otp-head" value="'+esc(rec.deptHead||"")+'"></div>'
+      + '<div class="f" style="width:200px"><label>Department head</label>'+namePick("otp-head", rec.deptHead||"")+'</div>'
       + '</div>'
       + '<label><input type="checkbox" id="otp-noot"'+(rec.noOt?" checked":"")+'> No OT for the whole plan</label>'
       + '<div class="lbl">Add employee rows here. Search, tick several, then add them. Each row keeps its own task, reason, and hours. Remove drops that row.</div>'
@@ -12026,9 +12092,9 @@ function openOtPlanEditor(pre){
       + '<div class="tw"><table><thead><tr><th>Employee</th><th>Task</th><th>Reason</th><th>Expected h</th><th>From</th><th>To</th><th>No OT</th><th></th></tr></thead><tbody id="otp-rows"></tbody></table></div>'
       + '<div class="row">'
       + '<label><input type="checkbox" id="otp-dsign"'+((rec.deptSign&&rec.deptSign.signed)?" checked":"")+'> Department head signed</label>'
-      + '<input id="otp-dsign-name" value="'+esc((rec.deptSign&&rec.deptSign.name)||rec.deptHead||"")+'" placeholder="Name">'
+      + namePick("otp-dsign-name", (rec.deptSign&&rec.deptSign.name)||rec.deptHead||"")
       + '<label><input type="checkbox" id="otp-hrsign"'+((rec.hrSign&&rec.hrSign.signed)?" checked":"")+'> HR signed</label>'
-      + '<input id="otp-hrsign-name" value="'+esc((rec.hrSign&&rec.hrSign.name)||(S.settings&&(S.settings.hrStaff||S.settings.hrHead))||"")+'" placeholder="HR name">'
+      + namePick("otp-hrsign-name", (rec.hrSign&&rec.hrSign.name)||(S.settings&&(S.settings.hrStaff||S.settings.hrHead))||"")
       + '</div>'
       + (am?'<div class="note"><b>Amendments</b><br>'+am+'</div>':"")
       + '<div class="note" id="otp-err" style="border-left-color:var(--crit)" hidden></div>'
@@ -12300,9 +12366,9 @@ function openOtReportEditor(pre){
       + '</div>'
       + '<div class="row">'
       + '<label><input type="checkbox" id="otr-dsign"'+((rec.deptSign&&rec.deptSign.signed)?" checked":"")+(signedLock?" disabled":"")+'> Department head signed</label>'
-      + '<input id="otr-dsign-name" value="'+esc((rec.deptSign&&rec.deptSign.name)||rec.deptHead||"")+'" placeholder="Name"'+(signedLock?" readonly":"")+'>'
+      + namePick("otr-dsign-name", (rec.deptSign&&rec.deptSign.name)||rec.deptHead||"", {lock:signedLock})
       + '<label><input type="checkbox" id="otr-hrsign"'+((rec.hrSign&&rec.hrSign.signed)?" checked":"")+(signedLock?" disabled":"")+'> HR signed</label>'
-      + '<input id="otr-hrsign-name" value="'+esc((rec.hrSign&&rec.hrSign.name)||"")+'" placeholder="HR name"'+(signedLock?" readonly":"")+'>'
+      + namePick("otr-hrsign-name", (rec.hrSign&&rec.hrSign.name)||"", {lock:signedLock})
       + '</div>'
       + (signedLock?'<div class="note">This report is signed. Start, end, and hours are not changed here. Use <b>Edit OT</b> on the report list for one person. A reason is required, and both signatures stay.</div>':"")
       + (am?'<div class="note"><b>Amendments</b><br>'+am+'</div>':"")
@@ -14212,8 +14278,8 @@ function empInfo(e,cs){
    + '<div class="f"><label for="f-empNo">Employee no.</label><input id="f-empNo" value="'+esc(e.empNo||"")+'" placeholder="given by the system" disabled>'
    + '<span class="hint">Given by the system once there is a name and an employment status. It cannot be typed or changed.</span></div>'
    + '<div class="f"><label for="f-employeeId">Employee ID</label>'
-   + '<input id="f-employeeId" data-ef="employeeId" value="'+esc(e.employeeId||"")+'" placeholder="'+esc(e.empNo?("CCD"+String(e.empNo).replace(/\D/g,"")):"CCD")+ '">'
-   + '<span class="hint">Printed as CCD plus the employee number when this box is blank. HR confirms the number before it is saved.</span></div>'
+   + '<input id="f-employeeId" data-ef="employeeId" value="'+esc(e.employeeId||(e.empNo?"CCD"+String(e.empNo).replace(/\D/g,""):""))+'" placeholder="follows the employee number" disabled>'
+   + '<span class="hint">CCD plus the employee number. It cannot be typed or changed.</span></div>'
    + fld("Pay type","payType",e.payType||"","select",["","Weekly","Semi-monthly"])
    + fld("Nickname","nickname",e.nickname)
    + fld("Date of birth","birthdate",e.birthdate,"date")
@@ -17317,7 +17383,7 @@ function wuEditor(id,presetEmp){
           + (w.empId?empNTEs(w.empId).map(n=>'<option value="'+n.id+'"'+(w.nteId===n.id?" selected":"")+'>'+esc(n.no||n.id)+'</option>').join(""):"")+'</select></div>'
         + '</div>'
         + '<div class="grid2">'
-        + '<div class="f"><label>Issued by</label><input id="w-by" value="'+esc(w.issuedBy||"")+'"></div>'
+        + '<div class="f"><label>Issued by</label>'+namePick("w-by", w.issuedBy||"")+'</div>'
         + '<div class="f"><label>Employee signature on file</label><select id="w-ack"><option value="0"'+(!w.acked?" selected":"")+'>Not signed</option><option value="1"'+(w.acked?" selected":"")+'>Signed</option></select></div>'
         + '</div>'
         + '<div class="note">A sanction heavier than a written warning needs the twin-notice procedure first. Issue an NTE, take the explanation, then record the outcome here.</div>'
@@ -17535,7 +17601,7 @@ function daEditor(id, presetEmp){
         + (term
           ? '<div class="f"><label>Termination effective</label><input id="da-eff" type="date" value="'+esc(w.effective||"")+'"></div>'
           : "")
-        + '<div class="f"><label>Issued by</label><input id="da-by" value="'+esc(w.issuedBy||S.settings.hrHead||"")+'"></div>'
+        + '<div class="f"><label>Issued by</label>'+namePick("da-by", w.issuedBy||S.settings.hrHead||"")+'</div>'
         + '<div class="f"><label>Signed copy — paste a Drive link</label><input id="da-link" type="url" value="'+esc(w.signedLink||"")+'" placeholder="https://drive.google.com/…">'
         + '<span class="hint">Pasting the link files it on the 201 checklist. Clearing this box does not remove a file already on that row.</span></div>'
         + (known ? signedBlock("discipline", w) : '<div class="note">Save the action first, then use <b>Upload the signed copy</b>. The upload uses the same 201 folder as the checklist.</div>')
@@ -18270,7 +18336,7 @@ function taskEditor(id,preset){
       + '</div>'
       + '<div class="grid3">'
       + '<div class="f"><label>Employee</label>'+empPicker("t-emp", t.empId)+'</div>'
-      + '<div class="f"><label>Owner</label><input id="t-owner" value="'+esc(t.owner)+'"></div>'
+      + '<div class="f"><label>Owner</label>'+namePick("t-owner", t.owner)+'</div>'
       + '<div class="f"><label>Due</label><input id="t-due" type="date" value="'+esc(t.due)+'"></div>'
       + '</div>'
       + '<div class="f"><label>Notes</label><textarea id="t-notes">'+esc(t.notes)+'</textarea></div></div>',
@@ -18296,14 +18362,14 @@ function viewSettings(){
    + '<div class="f mono"><label>Company TIN</label><input data-set="tin" value="'+esc(st.tin)+'"></div>'
    + '<div class="f mono"><label>Document number prefix</label><input data-set="docPrefix" value="'+esc(st.docPrefix||"")+'" placeholder="e.g. CCDTC"><span class="hint">Leads every number: CCDTC-MEMO-2026-0001</span></div>'
    + '</div><div class="grid2">'
-   + '<div class="f"><label>HR head (signs notices)</label><input data-set="hrHead" value="'+esc(st.hrHead)+'"></div>'
+   + '<div class="f"><label>HR head (signs notices)</label>'+namePick("set-hrHead", st.hrHead, {attrs:' data-set="hrHead"', keep:true})+'</div>'
    + '<div class="f"><label>HR title</label><input data-set="hrTitle" value="'+esc(st.hrTitle)+'"></div>'
-   + '<div class="f"><label>Signatory (signs contracts)</label><input data-set="signatory" value="'+esc(st.signatory)+'"></div>'
+   + '<div class="f"><label>Signatory (signs contracts)</label>'+namePick("set-signatory", st.signatory, {attrs:' data-set="signatory"', keep:true})+'</div>'
    + '<div class="f"><label>Signatory title</label><input data-set="signatoryTitle" value="'+esc(st.signatoryTitle)+'"></div>'
-   + '<div class="f"><label>Finance officer</label><input data-set="financeHead" value="'+esc(st.financeHead||"")+'"><span class="hint">Signs cash advances — a separate approval from HR</span></div>'
-   + '<div class="f"><label>Administrative head</label><input data-set="adminHead" value="'+esc(st.adminHead||"")+'"><span class="hint">Conforms to regular contracts</span></div>'
+   + '<div class="f"><label>Finance officer</label>'+namePick("set-financeHead", st.financeHead||"", {attrs:' data-set="financeHead"', keep:true})+'<span class="hint">Signs cash advances — a separate approval from HR</span></div>'
+   + '<div class="f"><label>Administrative head</label>'+namePick("set-adminHead", st.adminHead||"", {attrs:' data-set="adminHead"', keep:true})+'<span class="hint">Conforms to regular contracts</span></div>'
    + '<div class="f"><label>Administrative head title</label><input data-set="adminTitle" value="'+esc(st.adminTitle||"")+'"></div>'
-   + '<div class="f"><label>President</label><input data-set="president" value="'+esc(st.president||"")+'"><span class="hint">Named as the Company in project contracts</span></div>'
+   + '<div class="f"><label>President</label>'+namePick("set-president", st.president||"", {attrs:' data-set="president"', keep:true})+'<span class="hint">Named as the Company in project contracts</span></div>'
    + '<div class="f"><label>President title</label><input data-set="presidentTitle" value="'+esc(st.presidentTitle||"")+'"></div>'
    + '</div></div></div>';
 
@@ -18459,7 +18525,7 @@ function resEditor(id){
       + '<div class="grid3">'
       + '<div class="f"><label>Length</label><input id="r-dur" value="'+esc(r.duration)+'" placeholder="e.g. 12 min, 40 pages"></div>'
       + '<div class="f"><label>Version</label><input id="r-ver" value="'+esc(r.version)+'"></div>'
-      + '<div class="f"><label>Owner</label><input id="r-owner" value="'+esc(r.owner)+'" placeholder="Who keeps it current"></div>'
+      + '<div class="f"><label>Owner</label>'+namePick("r-owner", r.owner)+'</div>'
       + '</div>'
       + '<div class="f"><label>Day-one item</label><select id="r-core"><option value="1"'+(r.core?" selected":"")+'>Yes — cover on the first day</option><option value="0"'+(!r.core?" selected":"")+'>No</option></select></div>'
       + '<div class="f"><label>Notes</label><textarea id="r-notes">'+esc(r.notes)+'</textarea></div></div>',
@@ -19317,7 +19383,7 @@ async function remEditor(id, preset){
           : '<div class="note">AI drafting is not available in this view — write it below.</div>')
         + '<div class="f"><label>The reminder</label><textarea id="rm-body" style="min-height:190px">'+esc(r.body||"")+'</textarea></div>'
         + '<div class="grid2">'
-        + '<div class="f"><label>Given by</label><input id="rm-by" value="'+esc(r.by||"")+'"></div>'
+        + '<div class="f"><label>Given by</label>'+namePick("rm-by", r.by||"")+'</div>'
         + '<div class="f"><label>Status</label><select id="rm-status">'
         + REM_STAT.map(x=>'<option'+(r.status===x?" selected":"")+'>'+x+'</option>').join("")+'</select>'
         + '<span class="hint">Draft, then Issued when it is given out, Acknowledged once the signed sheet is '
@@ -19850,7 +19916,7 @@ function waiveGate(appId){
       + 'with ten years doing this exact job, an internal transfer, a role better judged on a trade test. '
       + 'The reason goes on the file so the decision is visible later.</div>'
       + '<div class="f"><label>Reason</label><textarea id="gw-why" style="min-height:80px" placeholder="e.g. eight years as a bookkeeper with two of our subcontractors; assessed on a live ledger exercise instead"></textarea></div>'
-      + '<div class="f"><label>Waived by</label><input id="gw-by" value="'+esc(S.settings.hrHead||"")+'"></div></div>',
+      + '<div class="f"><label>Waived by</label>'+namePick("gw-by", S.settings.hrHead||"")+'</div></div>',
     foot:'<button class="btn" id="gw-cancel">Cancel</button><button class="btn pri" id="gw-ok">Waive</button>'});
   $("#gw-cancel").onclick=closeModal;
   $("#gw-ok").onclick=async()=>{
@@ -20420,7 +20486,7 @@ function interviewRunner(appId, guideId, existingIdx){
         + '<span class="lbl" id="iv-saved" style="color:var(--ok)"></span></div>'
         + '<div class="grid3">'
         + '<div class="f"><label>Interview type</label><select id="iv-type">'+["Role Interview","HR Screening","Technical","Departmental","Final"].map(x=>'<option'+(iv.type===x?" selected":"")+'>'+x+'</option>').join("")+'</select></div>'
-        + '<div class="f"><label>Interviewer</label><input id="iv-by" value="'+esc(iv.interviewer)+'"></div>'
+        + '<div class="f"><label>Interviewer</label>'+namePick("iv-by", iv.interviewer)+'</div>'
         + '<div class="f"><label>Date</label><input id="iv-date" type="date" value="'+esc(iv.date)+'"></div>'
         + '</div>'
         + '<div class="note">Read each question as written and type what the applicant actually said — short is fine, but keep it in their words. The summary is only as good as these notes.</div>'
@@ -20765,7 +20831,7 @@ async function appEditor(id){
         + '<div class="f"><label>HR verdict</label><select id="a-hrv"><option value="">— not yet decided —</option>'
           + VERDICTS.map(x=>'<option'+(a.hrVerdict===x?" selected":"")+'>'+x+'</option>').join("")+'</select></div>'
         + '<div class="f"><label>HR rating</label><select id="a-hrr">'+[5,4,3,2,1].map(x=>'<option'+(a.hrRating==x?" selected":"")+'>'+x+'</option>').join("")+'</select></div>'
-        + '<div class="f"><label>Assessed by</label><input id="a-hrby" value="'+esc(a.hrBy||"")+'"></div>'
+        + '<div class="f"><label>Assessed by</label>'+namePick("a-hrby", a.hrBy||"")+'</div>'
         + '</div>'
         + '<div class="f"><label>HR\'s reasons — in your own words</label><textarea id="a-hrnotes" style="min-height:96px" placeholder="Why you would or would not take this person on, and what you would watch.">'+esc(a.hrNotes||"")+'</textarea></div>'
 
@@ -21264,7 +21330,7 @@ function caEditor(id){
         + '<div class="grid3">'
         + '<div class="f"><label>Received by (employee)</label>'+empPicker("c-emp", a.empId)+'</div>'
         + '<div class="f"><label>or name, if not an employee</label><input id="c-recv" value="'+esc(a.receivedBy)+'" placeholder="e.g. a subcontractor"></div>'
-        + '<div class="f"><label>Requested / processed by</label><input id="c-req" value="'+esc(a.requestedBy)+'"></div>'
+        + '<div class="f"><label>Requested / processed by</label>'+namePick("c-req", a.requestedBy)+'</div>'
         + '</div>'
         + '<div class="grid3">'
         + '<div class="f"><label>Purpose</label><select id="c-purpose">'+CA_PURPOSE.map(x=>'<option'+(a.purpose===x?" selected":"")+'>'+x+'</option>').join("")+'</select></div>'
@@ -21299,7 +21365,7 @@ function caEditor(id){
         + '<div class="f mono"><label>Petty cash voucher no.</label><input id="c-pcno" value="'+esc(a.pcNo||"")+'" placeholder="PC2026-0001"><span class="hint">From the petty cash log, if one was issued</span></div>'
         + '</div>'
         + '<div class="grid3">'
-        + '<div class="f"><label>Released by</label><input id="c-relby" value="'+esc(a.releasedBy)+'"></div>'
+        + '<div class="f"><label>Released by</label>'+namePick("c-relby", a.releasedBy)+'</div>'
         + '<div class="f"><label>Recovered by payroll deduction</label><input id="c-ded" type="number" step="0.01" min="0" value="'+(a.deducted||0)+'"><span class="hint">How much has come back so far</span></div>'
         + '</div>'
         + '<div class="card" style="background:var(--surface2)"><div class="card-b"><div class="row">'
@@ -21715,7 +21781,7 @@ function lvEditor(id,presetEmp){
         + '<div class="f"><label>Reason</label><textarea id="l-reason" style="min-height:60px">'+esc(l.reason)+'</textarea></div>'
         + '<div class="grid3">'
         + '<div class="f"><label>Filed on</label><input id="l-filed" type="date" value="'+esc(l.filedOn)+'"></div>'
-        + '<div class="f"><label>Approved by</label><input id="l-appby" value="'+esc(l.approvedBy)+'"></div>'
+        + '<div class="f"><label>Approved by</label>'+namePick("l-appby", l.approvedBy)+'</div>'
         + '<div class="f"><label>Approved on</label><input id="l-appon" type="date" value="'+esc(l.approvedOn)+'"></div>'
         + '</div>'
         + '<div class="grid2">'
@@ -22021,7 +22087,7 @@ function incEditor(id){
         + '</div>'
         + '<div class="grid2">'
         + '<div class="f"><label>Others involved (not employees)</label><input id="i-other" value="'+esc(i.otherPersons)+'" placeholder="subcontractor, visitor, third party"></div>'
-        + '<div class="f"><label>Witnesses</label><input id="i-wit" value="'+esc(i.witnesses)+'"></div>'
+        + '<div class="f"><label>Witnesses</label>'+namePick("i-wit", i.witnesses, {multi:true,out:true})+'</div>'
         + '</div>'
         + '<div class="f"><label>What happened — in sequence, in plain words</label>'
         + '<textarea id="i-desc" style="min-height:96px" placeholder="What was being done, what went wrong, what followed. Facts only.">'+esc(i.description)+'</textarea></div>'
@@ -22044,15 +22110,15 @@ function incEditor(id){
         + '</div>'
         + '<div class="f"><label>Corrective action — what is being done about this case</label><textarea id="i-corr" style="min-height:64px">'+esc(i.correctiveAction)+'</textarea></div>'
         + '<div class="grid3">'
-        + '<div class="f"><label>Responsible for it</label><input id="i-corrby" value="'+esc(i.correctiveBy)+'"></div>'
+        + '<div class="f"><label>Responsible for it</label>'+namePick("i-corrby", i.correctiveBy)+'</div>'
         + '<div class="f"><label>Target date</label><input id="i-corrtgt" type="date" value="'+esc(i.correctiveTarget)+'"></div>'
         + '<div class="f"><label>Actually completed on</label><input id="i-corrdone" type="date" value="'+esc(i.correctiveDone)+'"></div>'
         + '</div>'
         + '<div class="f"><label>Preventive action — what stops it happening elsewhere</label><textarea id="i-prev" style="min-height:64px">'+esc(i.preventiveAction)+'</textarea></div>'
         + '<div class="grid3">'
-        + '<div class="f"><label>Investigated by</label><input id="i-invby" value="'+esc(i.investigatedBy)+'"></div>'
+        + '<div class="f"><label>Investigated by</label>'+namePick("i-invby", i.investigatedBy)+'</div>'
         + '<div class="f"><label>Date investigated</label><input id="i-invon" type="date" value="'+esc(i.investigatedOn)+'"></div>'
-        + '<div class="f"><label>Reviewed by</label><input id="i-revby" value="'+esc(i.reviewedBy)+'" placeholder="Safety Officer"></div>'
+        + '<div class="f"><label>Reviewed by</label>'+namePick("i-revby", i.reviewedBy)+'</div>'
         + '</div>'
         + '<div class="f"><label>Photos and evidence (Drive link)</label><input id="i-eviLink" type="url" value="'+esc(i.evidenceLink)+'"></div>'
         + '<div class="f"><label>Closure remarks</label><textarea id="i-close" style="min-height:56px" placeholder="What was concluded, and confirmation the corrective action was verified as done.">'+esc(i.closureRemarks)+'</textarea></div>'

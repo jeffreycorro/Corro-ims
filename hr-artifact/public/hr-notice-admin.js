@@ -34,6 +34,11 @@
     return v == null ? "" : String(v);
   }
 
+  /* the 201 name box of index.html; a plain box only where the page around it is missing (tests) */
+  function namePick(id, value, opt) {
+    if (typeof window !== "undefined" && typeof window.namePick === "function") return window.namePick(id, value, opt);
+    return '<input' + (id ? ' id="' + esc(id) + '"' : "") + ((opt && opt.attrs) || "") + ' value="' + esc(value || "") + '"' + (opt && opt.lock ? " readonly" : "") + ">";
+  }
   function esc(s) {
     return str(s).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
@@ -229,13 +234,13 @@
       + '<h4 style="margin:14px 0 4px">People who sign</h4>'
       + (draft.signers || []).map(function (s, i) {
         return '<div data-signer="1" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">'
-          + '<input data-signer-name value="' + esc(s.name || "") + '" placeholder="Alex Rivera" style="flex:1;min-width:160px">'
+          + '<div style="flex:1;min-width:160px">' + namePick("", s.name, { attrs: " data-signer-name", out: true }) + "</div>"
           + '<input data-signer-role value="' + esc(s.role || "") + '" placeholder="Employee" style="flex:1;min-width:120px">'
           + '<button type="button" class="btn sm" data-ns-remove="signer:' + i + '">Remove</button></div>';
       }).join("")
       + '<button type="button" class="btn sm" data-ns-add="signer" style="margin-top:8px">Add signer</button>'
       + '<h4 style="margin:14px 0 4px">Issued &amp; Reviewed By</h4>'
-      + field("issuer_name", "Name", draft.issuer_name, "Sam Santos")
+      + '<label class="lbl" style="display:block;margin-top:8px">Name</label>' + namePick("", draft.issuer_name, { attrs: ' data-f="issuer_name"' })
       + field("issuer_title", "Title", draft.issuer_title, "HR Officer")
       + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">'
       + '<button type="button" class="btn pri" data-ns-save>Create notice</button>'
