@@ -65,6 +65,10 @@
 [functions.contract-sign]
   timeout = 20
 
+# Paperless hiring links: application form, exam, interview, onboarding (2026-12-30)
+[functions.hire]
+  timeout = 26
+
 # HR's phone editor for Daily Manpower (2026-12-09f)
 [functions.dm-edit]
   timeout = 20
@@ -171,6 +175,12 @@
 [[redirects]]
   from = "/contract"
   to = "/contract.html"
+  status = 200
+
+# Paperless hiring: corcondev-hr.netlify.app/hire#t=<token> (no login).
+[[redirects]]
+  from = "/hire"
+  to = "/hire.html"
   status = 200
 
 # HR's phone editor for one day of Daily Manpower: /dm#<token> from the QR (2026-12-09f).

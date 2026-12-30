@@ -16786,7 +16786,7 @@ function viewOnboarding(){
          + '<td class="mono">'+esc(r.duration||"—")+'</td>'
          + '<td>'+(r.required?'<span class="pill acc">required</span>':'<span class="lbl">reference</span>')+'</td>'
          + '<td>'+(r.link?'<a class="btn sm" href="'+esc(r.link)+'" target="_blank" rel="noopener noreferrer"><svg><use href="#i-link"/></svg> Open</a>':'<span class="pill crit">no link</span>')+'</td>'
-         + '<td><button class="btn sm" data-edit-res="'+r.id+'">Edit</button></td></tr>';
+         + '<td style="white-space:nowrap">'+(typeof window!=="undefined"&&window.hrHire?window.hrHire.resourceButton(r):"")+'<button class="btn sm" data-edit-res="'+r.id+'">Edit</button></td></tr>';
       });
       h+='</tbody></table></div></div>';
     });
@@ -16825,6 +16825,7 @@ function empOnboard(e){
   h+='<div class="row"><div style="flex:1;min-width:180px">'+meterBar(p.pct)+'</div>'
    + '<span class="lbl">'+p.done+' of '+p.need+' required items signed off</span>'
    + '<button class="btn sm" data-goto="onboarding">Open library</button></div>';
+  h+=(typeof window!=="undefined"&&window.hrHire?window.hrHire.employeePanel(e):"");
   h+=onboardingRequirementBlock(e);
   const byT={}; rs.forEach(r=>{ (byT[r.dept]=byT[r.dept]||[]).push(r); });
   ["All",e.dept].forEach(d=>{
@@ -19935,6 +19936,7 @@ function drawSitting(){
       + meterBar(Math.round(answered/items.length*100))
       + '<div class="card"><div class="card-b">'
       + '<div style="font-size:14.5px;line-height:1.55;margin-bottom:14px">'+esc(it.q)+'</div>'
+      + (it.img?'<img alt="Picture for this question" style="max-width:100%;margin-bottom:12px" src="/.netlify/functions/files?path='+encodeURIComponent(it.img)+'">':"")
       + '<div class="stack" style="gap:8px">'
       + it.opts.map((o,oi)=>'<button class="btn opt'+(S1.answers[idx]===oi?" pri":"")+'" '
           + 'data-opt="'+oi+'" style="justify-content:flex-start;text-align:left;white-space:normal;height:auto;padding:10px 12px">'
@@ -20561,7 +20563,7 @@ function viewRecruit(){
        + '<td><span class="pill mut">'+esc(x.dept)+'</span></td><td class="num">'+x.maxScore+'</td><td class="num">'+x.passing+'</td>'
        + '<td class="num">'+rs.length+'</td>'
        + '<td class="num">'+(rs.length?Math.round(rs.filter(r=>r.v.pass).length/rs.length*100)+"%":"—")+'</td>'
-       + '<td><button class="btn sm" data-edit-exam="'+x.id+'">Edit</button></td></tr>';
+       + '<td style="white-space:nowrap">'+(typeof window!=="undefined"&&window.hrHire?window.hrHire.examButton(x):"")+'<button class="btn sm" data-edit-exam="'+x.id+'">Edit</button></td></tr>';
     });
     h+='</tbody></table></div></div>';
     if(results.length){
@@ -20738,11 +20740,12 @@ async function appEditor(id){
         + '</div>'
         + (sittableFor(a).length
             ? '<div class="row" style="margin-top:8px">'
-              + sittableFor(a).map(x=>'<button class="btn pri" data-sit="'+esc(x.id)+'" data-sitapp="'+esc(a.id)+'">'
+              + sittableFor(a).filter(x=>x.programme || !(x.written||[]).length).map(x=>'<button class="btn pri" data-sit="'+esc(x.id)+'" data-sitapp="'+esc(a.id)+'">'
                   + 'Sit ' + esc(x.title) + ' (' + examItems(x).length + ' questions, ' + (x.timeMin||45) + ' min)</button>').join("")
               + '<span class="hint">Marked automatically. Hand the candidate the keyboard.</span></div>'
             : "")
-        + examLinkPanel(a)
+        + (typeof window!=="undefined"&&window.hrHire?window.hrHire.applicantPanel(a):"")
+        + '<details><summary class="lbl" style="cursor:pointer;padding:6px 0">Old way: exam page with a result code</summary>'+examLinkPanel(a)+'</details>'
 
         + '<div class="sect-h" style="margin:6px 0 0"><h2 style="font-size:12.5px">Interviews</h2><span class="rule"></span></div>'
         + ((a.interviews||[]).length?iv:'<div class="lbl" style="padding:4px 0">No interview conducted.</div>')

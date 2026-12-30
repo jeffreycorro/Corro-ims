@@ -72,13 +72,14 @@ function queryPath(event) {
 }
 
 function isContractPath(path) {
-  return String(path || "").startsWith("contracts/");
+  /* contracts, applicants' and new hires' papers, and exam pictures */
+  return /^(contracts|hire|hire-exam)\//.test(String(path || ""));
 }
 
 function assertContractAccess(session, path) {
   if (!isContractPath(path)) return;
   if (!canAccessHr(session)) {
-    throw codedError("not_granted", "Only HR and admin can open employee contracts.");
+    throw codedError("not_granted", "Only HR and admin can open this file.");
   }
 }
 
