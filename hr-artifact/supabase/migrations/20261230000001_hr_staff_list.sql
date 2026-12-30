@@ -9,7 +9,8 @@
 -- (20261203000001_hr_disb_feed.sql). No new secret is needed.
 --
 -- What it returns per employee: record id, ID number, name, nickname, position, department, project, status,
--- date hired and date separated. Never pay, a government or account number, a birthday, a contact or an address.
+-- date hired and date separated. A person with a rehire date after the last day counts as working (the same rule as
+-- 20261230000002_hr_emp_no_lock.sql, so the two files can be run in any order). Never pay, a government or account number, a birthday, a contact or an address.
 
 create extension if not exists pgcrypto;
 
@@ -32,18 +33,19 @@ begin
   end if;
   return coalesce((
     select jsonb_agg(jsonb_build_object(
-             'hrId', d.id,
-             'empNo', d.data->>'empNo',
-             'name', d.data->>'name',
-             'nickname', d.data->>'nickname',
-             'position', d.data->>'position',
-             'dept', d.data->>'dept',
-             'project', d.data->>'project',
-             'status', d.data->>'status',
-             'dateHired', d.data->>'dateHired',
-             'separatedOn', d.data->>'separatedOn') order by d.data->>'name', d.id)
-      from public.docs d
-     where d.collection = 'employees'
+             'hrId', e.id,
+             'empNo', e.d->>'empNo',
+             'name', e.d->>'name',
+             'nickname', e.d->>'nickname',
+             'position', e.d->>'position',
+             'dept', e.d->>'dept',
+             'project', e.d->>'project',
+             'status', case when e.back and coalesce(e.d->>'status', '') ~* '^separat' then 'Project-Based (Rehired)' else e.d->>'status' end,
+             'dateHired', e.d->>'dateHired',
+             'separatedOn', case when e.back then '' else e.d->>'separatedOn' end) order by e.d->>'name', e.id)
+      from (select x.id, x.data d, coalesce(x.data->>'rehireDate', '') <> '' and x.data->>'rehireDate' > coalesce(x.data->>'separatedOn', '')
+                   and x.data->>'rehireDate' <= to_char(now() at time zone 'Asia/Manila', 'YYYY-MM-DD') back
+              from public.docs x where x.collection = 'employees') e
   ), '[]'::jsonb);
 end $$;
 
