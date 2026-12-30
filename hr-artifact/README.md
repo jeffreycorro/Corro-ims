@@ -322,3 +322,12 @@ hr-artifact/
 - An exam is timed and marked on the server. The answer key is not sent to the page. Typed answers wait for HR's mark.
 - An onboarding document can only be sent once its file is uploaded in the Resource library; the signed record keeps the file's SHA-256.
 - The application form does not ask for age or birth date (RA 10911). The privacy wording is in `PRIVACY`; change its version with its text.
+
+## Dashboard: HR's day (2026-12-30)
+
+`public/hr-home.js` draws the top of the Dashboard: payroll, leave, final approval, contracts ending, hiring, people starting and missing 201 papers. It wraps `viewDash`, so a new `index.html` export keeps it; the older tiles and findings stay below it.
+
+- It reads only what the portal has loaded, saves nothing and needs no SQL. Access is the HR site's own sign-in.
+- Do not add pay rates, payroll totals or cash advance amounts to it: it is the first screen that opens, and the Approver's list is behind a password. It shows counts there.
+- A payroll row stays until that run is approved, for the period open today and the one before it only.
+- "People starting" reads everyone active, not `atWork()`, which leaves out a new number until `rosterConfirmed` is set.
