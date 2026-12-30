@@ -1392,6 +1392,19 @@ function keepPendingApplicants(next, local){
   });
   return {map:map, retry:retry};
 }
+/* The database gives the ID number and keeps it (migration 20261230000002): the next one when a record has a
+   name and a working status, never one that was used before. Take whatever number the saved record came back
+   with, so this screen, the Drive folder and the printed forms never show another. */
+function takeEmpNo(id,obj,snap){
+  const d=snap && (typeof snap.data==="function" ? snap.data() : snap.data);
+  if(!d || d.empNo==null) return;
+  const no=String(d.empNo), had=String((obj&&obj.empNo)||"");
+  if(obj) obj.empNo=no;
+  if(S.employees[id]) S.employees[id].empNo=no;
+  if(no===had) return;
+  if(S.ui && S.ui.emp===id){ const f=$("#f-empNo"); if(f) f.value=no; }
+  if(no && !had) toast("ID number "+no+" given to "+(flipName(d.name||"")||"this employee")+".","ok");
+}
 async function put(coll,id,obj,opts){
   /* A deleted 201 must not be saved back by a field that was still open, or
      by the boot check that retries rows missing from the shared store. */
@@ -1437,7 +1450,8 @@ async function put(coll,id,obj,opts){
   ALERTS_GEN++;
   if(!S.db) return true;
   try{
-    await S.db.doc(coll+"/"+id).set(payload);
+    const snap=await S.db.doc(coll+"/"+id).set(payload);
+    if(coll==="employees") takeEmpNo(id,obj,snap);
     /* The shared row now has the file bytes. The browser copy may drop them. */
     if(coll==="otreqs" && S[coll][id]){
       S[coll][id]._formOnServer=true;
@@ -1509,7 +1523,7 @@ async function putMany(coll, entries, onProgress){
       if(S.db){
         let ok=false;
         for(let t=0;t<TRIES && !ok;t++){
-          try{ await S.db.doc(coll+"/"+id).set(payload); ok=true; }
+          try{ const snap=await S.db.doc(coll+"/"+id).set(payload); if(coll==="employees") takeEmpNo(id,obj,snap); ok=true; }
           catch(e){
             if(e && e.code==="employee_deleted"){
               if(typeof rememberDeletedEmployee==="function") rememberDeletedEmployee(obj||{id:id});
@@ -8583,7 +8597,7 @@ async function scanNewFolders(){
       if(hit && hit.length===1){
         e=hit[0];
         /* the record exists but has never carried a number; the folder does */
-        if(n && !normNo(e.empNo)) numbering.push({e, empNo:t.empNo, x, t});
+        /* a folder's number is not copied onto a record: the database gives the ID numbers (30 Dec 2026) */
         else linked.push({e, x, t});
         return;
       }
@@ -8670,10 +8684,10 @@ function newFolderReport(r){
     const entries=[]; let made=0, numbered=0;
     Array.from(document.querySelectorAll("[data-nfadd]")).filter(x=>x.checked).forEach(x=>{
       const u=r.unknown.find(z=>z.x.f.id===x.dataset.nfadd); if(!u) return;
-      const e=newEmp({ empNo:u.t.empNo||"", name:u.t.name, dept:"Unassigned",
+      const e=newEmp({ name:u.t.name, dept:"Unassigned",
         status: u.x.where==="Separated" ? "Separated" : "",
         folderId:u.x.f.id, folderLink:u.x.f.viewUrl||"",
-        notes:"Record created from the 201 folder in Drive on "+TODAY+". Nothing else is known yet." });
+        notes:"Record created from the 201 folder in Drive on "+TODAY+". "+(u.t.empNo?"The folder says number "+u.t.empNo+". ":"")+"Nothing else is known yet." });
       S.employees[e.id]=e; entries.push([e.id,e]); made++;
     });
     Array.from(document.querySelectorAll("[data-nfnum]")).filter(x=>x.checked).forEach(x=>{
@@ -14196,7 +14210,8 @@ function empInfo(e,cs){
 
   h+='<div class="sect-h" style="margin:4px 0 0"><h2 style="font-size:13px">Identification</h2><span class="rule"></span></div><div class="grid2">'
    + fld("File name (Last, First M.)","name",e.name)
-   + fld("Employee no.","empNo",e.empNo)
+   + '<div class="f"><label for="f-empNo">Employee no.</label><input id="f-empNo" value="'+esc(e.empNo||"")+'" placeholder="given by the system" disabled>'
+   + '<span class="hint">Given by the system once there is a name and an employment status. It cannot be typed or changed.</span></div>'
    + '<div class="f"><label for="f-employeeId">Employee ID</label>'
    + '<input id="f-employeeId" data-ef="employeeId" value="'+esc(e.employeeId||"")+'" placeholder="'+esc(e.empNo?("CCD"+String(e.empNo).replace(/\D/g,"")):"CCD")+ '">'
    + '<span class="hint">Printed as CCD plus the employee number when this box is blank. HR confirms the number before it is saved.</span></div>'
@@ -18733,24 +18748,6 @@ function appScore(a){
 function folderNameFor(e){
   return (e.empNo||"____")+" - "+String(e.name||"").trim();
 }
-/* Numbers run in one sequence. 9000 and above are reserved for the officers,
-   so they are ignored when working out the next one. */
-function nextEmpNo(){
-  let mx=1240;
-  Object.values(S.employees).forEach(e=>{
-    const n=parseInt(normNo(e.empNo),10);
-    if(n && n<9000 && n>mx) mx=n;
-  });
-  Object.values(S.filed||{}).forEach(f=>{
-    const n=parseInt(normNo(f.empNo),10);
-    if(n && n<9000 && n>mx) mx=n;
-  });
-  return String(mx+1);
-}
-function empNoTaken(no){
-  const n=normNo(no);
-  return Object.values(S.employees).some(e=>normNo(e.empNo)===n);
-}
 async function createEmpFolder(emp){
   const mcp=await getMcp(); if(!mcp) throw {code:"not_granted"};
   const parent=S.settings.hr201Active;
@@ -18839,9 +18836,8 @@ async function hireApplicant(appId){
   }
   const ro=a.roleId?S.roles[a.roleId]:null;
   const g=gateState(a);
-  const suggested=nextEmpNo();
+  const newId=uid("e");   /* one id for this window: pressing Hire again after a lost connection saves the same record */
   const draw=()=>{
-    const no=($("#hr-no")&&$("#hr-no").value)||suggested;
     openModal({ title:"Take "+(a.name||"this applicant")+" onto the roster", wide:true,
       body:'<div class="stack">'
         + (g.required && !g.ok
@@ -18850,8 +18846,8 @@ async function hireApplicant(appId){
               + 'passed at engagement.</div>'
             : "")
         + '<div class="grid3">'
-        + '<div class="f"><label>Employee number</label><input id="hr-no" value="'+esc(suggested)+'">'
-        + '<span class="hint">next in sequence</span></div>'
+        + '<div class="f"><label>Employee number</label><input value="Given when you save" disabled>'
+        + '<span class="hint">the next free number, given by the system</span></div>'
         + '<div class="f"><label>Date engaged</label><input id="hr-date" type="date" value="'+TODAY+'"></div>'
         + '<div class="f"><label>Employment status</label><select id="hr-status">'
         + ESTAT.filter(x=>x!=="Separated").map(x=>'<option'+(x==="Probationary"?" selected":"")+'>'+x+'</option>').join("")
@@ -18863,9 +18859,9 @@ async function hireApplicant(appId){
         + '</div>'
         + '<div class="sect-h" style="margin:6px 0 0"><h2 style="font-size:12.5px">What will happen</h2><span class="rule"></span></div>'
         + '<div class="tw"><table><tbody>'
-        + '<tr><td style="width:34%"><b>201 record</b></td><td>Created as <span class="mono">'+esc(no)+'</span> — '
+        + '<tr><td style="width:34%"><b>201 record</b></td><td>Created with the next ID number — '
         + esc(a.name||"")+', '+esc(a.position||(ro?ro.title:"")||"—")+'</td></tr>'
-        + '<tr><td><b>Drive folder</b></td><td><span class="mono">'+esc(no+" - "+(a.name||""))+'</span> under 201 FILES / ACTIVE'
+        + '<tr><td><b>Drive folder</b></td><td><span class="mono">'+esc("ID number - "+(a.name||""))+'</span> under 201 FILES / ACTIVE'
         + (S.mcpReady?"":' <span class="pill warn">Drive not connected — folder skipped</span>')+'</td></tr>'
         + '<tr><td><b>Carried over</b></td><td>'
         + [ a.mobile?"mobile":"", a.email?"email":"", a.resumeLink?"CV link":"",
@@ -18884,21 +18880,12 @@ async function hireApplicant(appId){
       foot:'<button class="btn" id="hr-cancel">Cancel</button>'
         + '<button class="btn pri" id="hr-go">Hire and create the 201</button>'});
     $("#hr-cancel").onclick=()=>appEditor(appId);
-    $("#hr-no").oninput=()=>{
-      const v=$("#hr-no").value.trim();
-      const hint=$("#hr-no").nextElementSibling;
-      if(empNoTaken(v)){ hint.textContent="already used by someone on file"; hint.style.color="var(--danger)"; }
-      else { hint.textContent="next in sequence"; hint.style.color=""; }
-    };
     $("#hr-go").onclick=async()=>{
-      const no=$("#hr-no").value.trim();
-      if(!no){ toast("Give the employee a number.","err"); return; }
-      if(empNoTaken(no)){ toast("That number is already used by someone on file.","err"); return; }
       const btn=$("#hr-go"); btn.disabled=true;
       const log=$("#hr-log");
       const say=t=>{ if(log) log.innerHTML='<div class="note">'+esc(t)+'</div>'; };
 
-      const e=newEmp({ empNo:no, name:a.name, dept:a.dept||(ro?ro.dept:"Admin"),
+      const e=newEmp({ id:newId, name:a.name, dept:a.dept||(ro?ro.dept:"Admin"),
         position:a.position||(ro?ro.title:""), mobile:a.mobile, email:a.email,
         status:$("#hr-status").value, dateHired:$("#hr-date").value||TODAY,
         contractStart:$("#hr-date").value||TODAY,
@@ -18910,7 +18897,12 @@ async function hireApplicant(appId){
                        note:"carried over from the recruitment record"}];
       }
       say("Creating the 201 record…");
-      await put("employees",e.id,e);
+      const saved=await put("employees",e.id,e);
+      const no=e.empNo;
+      if(!saved || !no){
+        delete S.employees[e.id]; lsSaveSoon(); btn.disabled=false;
+        say("Nothing was saved, because no ID number came back from the system. Check the connection and press Hire again."); return;
+      }
 
       let folder=null, packed=false;
       if(S.mcpReady){
