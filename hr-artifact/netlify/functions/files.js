@@ -116,6 +116,8 @@ exports.handler = async (event) => {
 
     if (event.httpMethod === "GET") {
       const path = assertSafePath(queryPath(event));
+      /* pictures that came with the exam papers are files of this site */
+      if (/^exam-art\/[a-z0-9-]+\.svg$/.test(path)) return { statusCode: 302, headers: { location: "/" + path }, body: "" };
       assertContractAccess(session, path);
       const q = (event && event.queryStringParameters) || {};
       const signed = await signDownload(path, DOWNLOAD_TTL, q.download ? downloadName(path) : "");

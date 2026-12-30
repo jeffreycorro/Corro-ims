@@ -183,6 +183,12 @@
   to = "/hire.html"
   status = 200
 
+# The interview view: corcondev-hr.netlify.app/interview#room=<id> (HR signed in).
+[[redirects]]
+  from = "/interview"
+  to = "/hire.html"
+  status = 200
+
 # HR's phone editor for one day of Daily Manpower: /dm#<token> from the QR (2026-12-09f).
 [[redirects]]
   from = "/dm"
