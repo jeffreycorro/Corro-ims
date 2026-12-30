@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#1f2a3c">
-<title>Message to management</title>
+<title>Message the owner</title>
 <link rel="icon" href="/favicon.svg">
 <style>
   :root{--ink:#1d2430;--muted:#5d6675;--line:#d6dbe3;--ground:#eef1f5;--brand:#1f2a3c;--ok:#1d6b3a;--err:#9c3131}
@@ -52,7 +52,6 @@
      and the code is not saved here, because phones and iPads are shared. */
   var API = "/.netlify/functions/desk";
   var KINDS = [["request", "Request", "Hangyo"], ["concern", "Concern", "Kabalaka"], ["idea", "Idea", "Ideya o sugyot"], ["complaint", "Complaint", "Reklamo"]];
-  var TOPICS = [["Leave", 1], ["Certificate of employment", 1], ["Pay or payslip", 1], ["Cash advance", 1], ["Tools, PPE or supplies", 0], ["Something else", 0]];
   var main = document.getElementById("main");
   var f, code = "", pass = null;
 
@@ -74,11 +73,11 @@
     });
   }
   function show(html) { main.innerHTML = html; window.scrollTo(0, 0); main.focus({ preventScroll: true }); }
-  function fresh() { f = { kind: "", topic: "", aboutHr: null, named: null }; }
+  function fresh() { f = { kind: "", named: null }; }
 
   function home() {
     code = ""; pass = null; fresh();
-    show('<h1>Message to management</h1><p>Send a request, a concern, an idea or a complaint. You can give your name or stay anonymous.<span class="ceb">Ipadala ang imong hangyo, kabalaka, ideya o reklamo. Pwede nimo ibutang ang imong ngalan o dili.</span></p>'
+    show('<h1>Message the owner</h1><p>Send a request, a concern, an idea or a complaint. You can give your name or stay anonymous. Only Jeffrey Corro can read it. HR cannot.<span class="ceb">Ipadala ang imong hangyo, kabalaka, ideya o reklamo. Pwede nimo ibutang ang imong ngalan o dili. Si Jeffrey Corro ra ang makabasa, dili ang HR.</span></p>'
       + '<button class="pri" id="go">Write a message<span class="ceb" style="color:#d5dce6">Pagsulat og mensahe</span></button>'
       + '<button class="wide" id="chk">Check the reply with my code<span class="ceb">Tan-awa ang tubag gamit ang akong code</span></button>'
       + '<p class="muted" style="margin-top:22px">If someone is hurt or in danger, call your engineer or HR now. Messages here are not read right away.<span class="ceb">Kung naay nasamdan o naa sa peligro, tawag dayon sa engineer o HR.</span></p>'
@@ -91,16 +90,14 @@
   function form() {
     show('<h1>Write a message</h1><form id="fm" autocomplete="off" novalidate>'
       + '<fieldset><legend>What is it?<span class="ceb">Unsa ni?</span></legend><div class="opts">' + KINDS.map(function (k) { return opt("kind", k[0], k[1], k[2]); }).join("") + "</div></fieldset>"
-      + '<div class="f" id="tp" hidden><label for="topic">What do you need?<span class="ceb">Unsa imong kinahanglan?</span></label><select id="topic"><option value="">Choose one</option>' + TOPICS.map(function (t) { return "<option>" + t[0] + "</option>"; }).join("") + "</select></div>"
-      + '<fieldset><legend>Is it about someone in HR?<span class="ceb">Bahin ba ni sa taga-HR?</span></legend><div class="opts">' + opt("aboutHr", "0", "No", "Dili") + opt("aboutHr", "1", "Yes", "Oo") + '</div><p class="muted" id="who" style="margin:8px 0 0" aria-live="polite"></p></fieldset>'
+      + '<p class="note" id="tp" hidden>For leave, cash advance, pay or a certificate of employment, go to HR. HR cannot see messages sent here.<span class="ceb">Para sa leave, cash advance, sweldo o COE, adto sa HR. Dili makita sa HR ang mga mensahe diri.</span></p>'
       + '<div class="f"><label for="text">Your message<span class="ceb">Imong mensahe</span></label><textarea id="text" maxlength="4000"></textarea></div>'
       + '<fieldset id="nm"><legend>Give your name?<span class="ceb">Ibutang ang imong ngalan?</span></legend><div class="opts">' + opt("named", "0", "Stay anonymous", "Dili ko magpaila") + opt("named", "1", "Give my name", "Ibutang ang ngalan") + "</div></fieldset>"
-      + '<div id="anon" class="note" hidden>We do not save your name, ID number, phone or the time you sent this. Readers get it at 8 AM, 12 noon or 5 PM. Leave out details that only you would know. The company that runs our website keeps a short log of visits, without names or messages.<span class="ceb">Dili namo i-save ang imong ngalan, ID number, cellphone o oras. Ayaw isulat ang mga detalye nga ikaw ra ang nakahibalo.</span></div>'
-      + '<div id="id" hidden><p class="muted" id="why" hidden>This request needs your name, so HR knows who it is for.<span class="ceb">Kinahanglan ang imong ngalan ani nga hangyo.</span></p><p id="as" hidden></p><div id="typed" hidden><p class="muted"><a href="/staff">Sign in</a> first, or type your name and ID number here.</p><div class="f"><label for="name">Full name<span class="ceb">Tibuok ngalan</span></label><input id="name" maxlength="120"></div><div class="f"><label for="no">ID number</label><input id="no" inputmode="numeric" maxlength="20"></div></div>'
-      + '<p class="muted">Only HR and management use your name and ID number, to answer you (Republic Act 10173, Data Privacy Act of 2012).</p></div>'
+      + '<div id="anon" class="note" hidden>We do not save your name, ID number, phone or the time you sent this. Jeffrey Corro gets it at 8 AM, 12 noon or 5 PM. Leave out details that only you would know. The company that runs our website keeps a short log of visits, without names or messages.<span class="ceb">Dili namo i-save ang imong ngalan, ID number, cellphone o oras. Ayaw isulat ang mga detalye nga ikaw ra ang nakahibalo.</span></div>'
+      + '<div id="id" hidden><p id="as" hidden></p><div id="typed" hidden><p class="muted"><a href="/staff">Sign in</a> first, or type your name and ID number here.</p><div class="f"><label for="name">Full name<span class="ceb">Tibuok ngalan</span></label><input id="name" maxlength="120"></div><div class="f"><label for="no">ID number</label><input id="no" inputmode="numeric" maxlength="20"></div></div>'
+      + '<p class="muted">Only Jeffrey Corro sees your name and ID number. HR may be asked to act on a request (Republic Act 10173, Data Privacy Act of 2012).</p></div>'
       + '<p class="err" id="er" role="alert"></p><button class="pri" id="send">Send<span class="ceb" style="color:#d5dce6">Ipadala</span></button><button type="button" class="wide" id="back">Back</button></form>');
     el("back").onclick = home;
-    el("topic").onchange = function () { f.topic = this.value; paint(); };
     el("fm").onclick = function (ev) {
       var b = ev.target.closest("[data-k]");
       if (!b) return;
@@ -109,17 +106,13 @@
     };
     el("fm").onsubmit = send;
   }
-  function mustName() { return f.kind === "request" && TOPICS.some(function (t) { return t[0] === f.topic && t[1]; }); }
   function paint() {
-    var must = mustName(), named = must || f.named;
+    var named = f.named;
+    el("tp").hidden = f.kind !== "request";
     main.querySelectorAll("[data-k]").forEach(function (b) {
       var v = f[b.dataset.k];
       b.setAttribute("aria-pressed", String(b.dataset.k === "kind" ? v === b.dataset.v : v === (b.dataset.v === "1")));
     });
-    el("tp").hidden = f.kind !== "request";
-    el("who").textContent = f.aboutHr === true ? "Only Jeffrey Corro can read it. HR will not see it." : f.aboutHr === false ? "Jeffrey Corro and HR can read it." : "";
-    el("nm").hidden = must;
-    el("why").hidden = !must;
     el("anon").hidden = named !== false;
     el("id").hidden = !named;
     if (named) askPass();
@@ -129,8 +122,8 @@
   }
   function send(ev) {
     ev.preventDefault();
-    var named = mustName() || f.named, b = el("send");
-    var body = { action: "send", kind: f.kind, topic: f.kind === "request" ? f.topic : "", aboutHr: f.aboutHr, named: named, text: el("text").value };
+    var named = f.named, b = el("send");
+    var body = { action: "send", kind: f.kind, named: named, text: el("text").value };
     if (named && pass && pass.pass) body.pass = pass.pass;
     else if (named) { body.name = el("name").value; body.empNo = el("no").value; }
     b.disabled = true; el("er").textContent = "";
@@ -140,7 +133,7 @@
     code = out.code;
     show('<h1>Sent. Keep this code.</h1><p>It is the only way to read the reply. We cannot give it to you again. Take a screenshot or write it down, and do not show it to anyone.<span class="ceb">Mao ra ni ang paagi aron makita nimo ang tubag. I-screenshot o isulat, ug ayaw ipakita sa uban.</span></p>'
       + '<div class="code">' + esc(out.code) + '</div><button class="wide" id="cp">Copy the code</button>'
-      + '<p class="muted" style="margin-top:16px">' + (named ? "HR and management can see your name on it." : "Your name is not on it. Management gets it on " + esc(when(out.shows)) + ".") + "</p>"
+      + '<p class="muted" style="margin-top:16px">' + (named ? "Jeffrey Corro can see your name on it." : "Your name is not on it. Jeffrey Corro gets it on " + esc(when(out.shows)) + ".") + "</p>"
       + '<button class="pri" id="ok">I saved my code</button>');
     el("cp").onclick = function () { var b = this; navigator.clipboard.writeText(out.code).then(function () { b.textContent = "Copied"; }, function () { b.textContent = "Could not copy. Write it down."; }); };
     el("ok").onclick = home;
@@ -155,9 +148,9 @@
       call({ action: "check", code: code }).then(function (o) { thread(o.message); }, function (e) { el("send").disabled = false; el("er").textContent = e.message; });
     };
   }
-  var STATE = { Sent: "Sent. Nobody has read it yet.", Read: "Read. No reply yet.", Answered: "Management replied.", Closed: "Closed. You can still answer." };
+  var STATE = { Sent: "Sent. Nobody has read it yet.", Read: "Read. No reply yet.", Answered: "You have a reply.", Closed: "Closed. You can still answer." };
   function thread(m, note) {
-    show("<h1>" + esc(m.kind) + (m.topic ? ": " + esc(m.topic) : "") + '</h1><p class="muted">' + STATE[m.state] + "</p>"
+    show("<h1>" + esc(m.kind) + '</h1><p class="muted">' + STATE[m.state] + "</p>"
       + m.messages.map(function (x) { return '<div class="m' + (x.from === "staff" ? " me" : "") + '"><b>' + (x.from === "staff" ? "You" : esc(x.by)) + (x.at ? " · " + esc(when(x.at)) : "") + "</b>" + esc(x.text) + "</div>"; }).join("")
       + (note ? '<p class="muted" role="status">' + note + "</p>" : "")
       + '<form id="fm" autocomplete="off"><div class="f"><label for="text">Answer back<span class="ceb">Tubaga</span></label><textarea id="text" maxlength="4000" style="min-height:90px"></textarea></div><p class="err" id="er" role="alert"></p><button class="pri" id="send">Send</button><button type="button" class="wide" id="back">Back</button></form>');

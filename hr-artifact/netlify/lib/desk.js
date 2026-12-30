@@ -7,6 +7,8 @@
  * to management , i want to build an compalint desk and they can be
  * anonymous ?"
  *
+ * Who reads them: "Only me can read", "Not HR" (Jeffrey, 30 Dec 2026).
+ *
  * What keeps an anonymous message anonymous:
  *   - nothing about the sender is stored: no name, ID number, IP or device;
  *   - the time sent is not stored. Readers get it at the next 8 AM, 12 NN or
@@ -20,8 +22,6 @@ const crypto = require("crypto");
 const { isPresident } = require("./hr-operator");
 
 const KINDS = Object.freeze({ request: "Request", concern: "Concern", idea: "Idea", complaint: "Complaint" });
-/* true: HR cannot act on it without knowing who asks */
-const TOPICS = Object.freeze({ "Leave": true, "Certificate of employment": true, "Pay or payslip": true, "Cash advance": true, "Tools, PPE or supplies": false, "Something else": false });
 const SLOTS = [8, 12, 17]; /* Manila hours */
 const MIN_WAIT_MS = 30 * 60 * 1000;
 const MANILA_MS = 8 * 3600 * 1000;
@@ -68,11 +68,7 @@ function textOf(body) {
 function createRow(body, now, staff) {
   const kind = str(body.kind);
   if (!Object.prototype.hasOwnProperty.call(KINDS, kind)) return fail(400, "bad_request", "Choose what kind of message this is.");
-  if (typeof body.aboutHr !== "boolean") return fail(400, "bad_request", "Say if it is about someone in HR.");
   if (typeof body.named !== "boolean") return fail(400, "bad_request", "Choose to give your name or stay anonymous.");
-  const topic = kind === "request" ? str(body.topic) : "";
-  if (kind === "request" && !Object.prototype.hasOwnProperty.call(TOPICS, topic)) return fail(400, "bad_request", "Choose what you are requesting.");
-  if (TOPICS[topic] && !body.named) return fail(400, "need_name", "This request needs your name, so HR knows who it is for.");
   const t = textOf(body);
   if (t.no) return t.no;
   const sure = body.named && staff ? staff : null;
@@ -85,7 +81,7 @@ function createRow(body, now, staff) {
     status: 200,
     code: showCode(code),
     row: {
-      id: "m_" + crypto.randomBytes(12).toString("hex"), code_hash: codeHash(code), kind: kind, topic: topic, about_hr: body.aboutHr,
+      id: "m_" + crypto.randomBytes(12).toString("hex"), code_hash: codeHash(code), kind: kind, about_hr: false, /* column of the first design; Jeffrey reads all */
       named: body.named, emp_no: no, emp_name: name, emp_match: sure ? true : null, signed_in: !!sure, messages: [{ from: "staff", at: at, text: t.text }], show_at: at, seen_at: null, closed_at: null, rev: 1,
     },
   };
@@ -108,24 +104,21 @@ function staffView(row) {
   const last = row.messages[row.messages.length - 1];
   const closed = isClosed(row, row.messages);
   return {
-    kind: KINDS[row.kind], topic: row.topic, aboutHr: row.about_hr, named: row.named, closed: closed,
+    kind: KINDS[row.kind], named: row.named, closed: closed,
     state: closed ? "Closed" : last.from !== "staff" ? "Answered" : ms(row.seen_at) >= ms(mine[mine.length - 1].at) ? "Read" : "Sent",
-    messages: row.messages.map(function (m) { return { from: m.from, by: m.from === "staff" ? "" : m.from === "ceo" ? "Jeffrey Corro" : "HR", at: row.named || m.from !== "staff" ? m.at : "", text: m.text }; }),
+    messages: row.messages.map(function (m) { return { from: m.from, by: m.from === "staff" ? "" : "Jeffrey Corro", at: row.named || m.from !== "staff" ? m.at : "", text: m.text }; }),
   };
 }
 
-/* Who may read a row. Jeffrey, on his own sign-in, reads all. HR and the other
-   admins read all except what staff marked as about HR. */
-function readsAll(who) { return isPresident(who); }
-function mayRead(row, who, now) {
-  return !!row && ms(row.show_at) <= now.getTime() && (!row.about_hr || readsAll(who));
-}
+/* Jeffrey only, on his own sign-in: not HR, not the other admins. */
+function isReader(who) { return isPresident(who); }
+function isShown(row, now) { return !!row && ms(row.show_at) <= now.getTime(); }
 function deskView(row, now) {
   const seen = row.messages.filter(function (m) { return ms(m.at) <= now.getTime(); });
   const staff = seen.filter(function (m) { return m.from === "staff"; });
   const closed = isClosed(row, seen);
   return {
-    id: row.id, kind: KINDS[row.kind], topic: row.topic, aboutHr: row.about_hr, named: row.named, empNo: row.emp_no, name: row.emp_name, match: row.emp_match, signedIn: row.signed_in,
+    id: row.id, kind: KINDS[row.kind], named: row.named, empNo: row.emp_no, name: row.emp_name, match: row.emp_match, signedIn: row.signed_in,
     messages: seen, lastAt: seen[seen.length - 1].at, closed: closed,
     isNew: !closed && ms(staff[staff.length - 1].at) > ms(row.seen_at), waiting: !closed && seen[seen.length - 1].from === "staff",
   };
@@ -140,15 +133,15 @@ function answerPatch(row, body, now) {
   if (t.no) return t.no;
   return addPatch(row, { from: "staff", at: (row.named ? now : nextSlot(now)).toISOString(), text: t.text });
 }
-function replyPatch(row, body, who, by, now) {
+function replyPatch(row, body, now) {
   const at = now.toISOString();
   const text = block(body.text);
   if (!text && body.close) return { status: 200, patch: { seen_at: at, closed_at: at } };
   const t = textOf(body);
   if (t.no) return t.no;
-  const out = addPatch(row, { from: isPresident(who) ? "ceo" : "hr", by: by, at: at, text: t.text });
+  const out = addPatch(row, { from: "ceo", at: at, text: t.text });
   if (out.patch) { out.patch.seen_at = at; out.patch.closed_at = body.close ? at : null; }
   return out;
 }
 
-module.exports = { ID_RE, KINDS, TOPICS, answerPatch, codeHash, createRow, deskView, fail, mayRead, nameMatches, nextSlot, readsAll, replyPatch, staffView };
+module.exports = { ID_RE, KINDS, answerPatch, codeHash, createRow, deskView, fail, isReader, isShown, nameMatches, nextSlot, replyPatch, staffView };

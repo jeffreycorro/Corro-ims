@@ -17,8 +17,8 @@ create table if not exists public.hr_desk (
   id text primary key,
   code_hash text not null unique,
   kind text not null,
-  topic text not null default '',
-  about_hr boolean not null,
+  topic text not null default '', -- not used
+  about_hr boolean not null, -- not used: Jeffrey reads all
   named boolean not null,
   emp_no text not null default '',
   emp_name text not null default '',

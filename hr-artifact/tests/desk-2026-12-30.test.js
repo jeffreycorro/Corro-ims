@@ -12,7 +12,7 @@ const { nextSlot } = require("../netlify/lib/desk");
 const HR = { email: "hr@corroconstruction.com", role: "hr", sub: "u1" };
 const ADMIN = { email: "someone@corroconstruction.com", role: "admin", sub: "u2" };
 const CEO = { email: "jeffreycorro@corroconstruction.com", role: "admin", sub: "u3", name: "Jeffrey" };
-const ANON = { action: "send", kind: "complaint", aboutHr: false, named: false, text: "The water at the site is dirty." };
+const ANON = { action: "send", kind: "complaint", named: false, text: "The water at the site is dirty." };
 
 function world() {
   const w = { rows: [], at: new Date("2026-12-30T01:07:13.456Z"), who: null, asked: 0 };
@@ -25,7 +25,7 @@ function world() {
     employeeNo: async (id) => (id === "e1" ? "9001" : ""),
     employeeName: async (no) => (no === "9001" ? "Cruz, Ben Santos" : ""),
   };
-  const handler = makeHandler({ store, now: () => new Date(w.at), session: () => { w.asked += 1; return w.who; }, actor: () => ({ ok: true, name: "HR Person" }), pass: (p) => (p === "good" ? { empId: "e1", name: "Cruz, Ben Santos" } : null) });
+  const handler = makeHandler({ store, now: () => new Date(w.at), session: () => { w.asked += 1; return w.who; }, pass: (p) => (p === "good" ? { empId: "e1", name: "Cruz, Ben Santos" } : null) });
   w.post = async (body, headers) => { const r = await handler({ httpMethod: "POST", headers: headers || { "x-forwarded-for": "203.0.113.77", "user-agent": "SecretPhone/9", cookie: "hr_session=who-i-am" }, body: JSON.stringify(body) }); return { status: r.statusCode, body: JSON.parse(r.body), raw: r.body }; };
   w.as = async (who, body) => { w.who = who; const r = await w.post(body); w.who = null; return r; };
   w.time = (iso) => { w.at = new Date(iso); };
@@ -43,7 +43,7 @@ test("an anonymous message stores nothing that leads to the sender, even if the 
   assert.equal(out.status, 200, out.raw);
   const stored = JSON.stringify(w.rows);
   for (const bad of ["Cruz", "9001", "203.0.113.77", "SecretPhone", "who-i-am", out.body.code, out.body.code.replace(/-/g, ""), "01:07"]) assert.ok(!stored.includes(bad), "stored " + bad);
-  assert.deepEqual(Object.keys(w.rows[0]).sort(), ["about_hr", "closed_at", "code_hash", "emp_match", "emp_name", "emp_no", "id", "kind", "messages", "named", "rev", "seen_at", "show_at", "signed_in", "topic"]);
+  assert.deepEqual(Object.keys(w.rows[0]).sort(), ["about_hr", "closed_at", "code_hash", "emp_match", "emp_name", "emp_no", "id", "kind", "messages", "named", "rev", "seen_at", "show_at", "signed_in"]);
   assert.equal(w.asked, 0, "the sign-in is never looked at");
   assert.deepEqual(logged, []);
 });
@@ -58,37 +58,42 @@ test("an anonymous message waits for the next 8 AM, 12 NN or 5 PM", async () => 
   await w.post(ANON);
   assert.equal((await w.as(CEO, { action: "list" })).body.messages.length, 0);
   w.time("2026-12-30T04:00:00Z");
-  assert.equal((await w.as(HR, { action: "list" })).body.messages.length, 1);
+  assert.equal((await w.as(CEO, { action: "list" })).body.messages.length, 1);
 });
 
 test("a reader is not told early that an anonymous sender answered", async () => {
   const w = world();
   const code = (await w.post(ANON)).body.code;
   w.time("2026-12-30T04:05:00Z");
-  const id = (await w.as(HR, { action: "list" })).body.messages[0].id;
-  assert.equal((await w.as(HR, { action: "reply", id, text: "Thank you, we will check.", close: true })).status, 200);
-  const before = (await w.as(HR, { action: "list" })).raw;
+  const id = (await w.as(CEO, { action: "list" })).body.messages[0].id;
+  assert.equal((await w.as(CEO, { action: "reply", id, text: "Thank you, we will check.", close: true })).status, 200);
+  const before = (await w.as(CEO, { action: "list" })).raw;
   assert.equal((await w.post({ action: "answer", code, text: "It is dirty again." })).status, 200);
-  assert.equal((await w.as(HR, { action: "list" })).raw, before);
-  assert.equal((await w.as(HR, { action: "open", id })).body.message.messages.length, 2);
+  assert.equal((await w.as(CEO, { action: "list" })).raw, before);
+  assert.equal((await w.as(CEO, { action: "open", id })).body.message.messages.length, 2);
   w.time("2026-12-30T09:00:00Z");
-  const after = (await w.as(HR, { action: "list" })).body.messages[0];
+  const after = (await w.as(CEO, { action: "list" })).body.messages[0];
   assert.deepEqual([after.closed, after.isNew, after.waiting, after.messages.length], [false, true, true, 3]);
 });
 
-test("a message about HR is read by Jeffrey only", async () => {
+test("only Jeffrey reads: HR and other admins are refused everything", async () => {
   const w = world();
-  await w.post({ ...ANON, aboutHr: true });
+  await w.post(ANON);
+  await w.post({ ...ANON, named: true, pass: "good" });
   w.time("2026-12-30T04:00:00Z");
   const id = w.rows[0].id;
-  for (const who of [HR, ADMIN]) {
-    assert.deepEqual((await w.as(who, { action: "list" })).body.messages, []);
-    for (const action of ["open", "reply", "reopen"]) assert.equal((await w.as(who, { action, id, text: "Hello there" })).status, 404);
+  const before = JSON.stringify(w.rows);
+  for (const who of [HR, ADMIN, { email: "x@y.test", role: "staff" }]) {
+    for (const action of ["list", "open", "reply", "reopen"]) {
+      const r = await w.as(who, { action, id, text: "Hello there" });
+      assert.equal(r.status, 403);
+      assert.deepEqual(Object.keys(r.body).sort(), ["code", "error"]);
+    }
   }
-  assert.equal((await w.as(CEO, { action: "list" })).body.messages.length, 1);
-  assert.equal((await w.as(CEO, { action: "reply", id, text: "I will look into it." })).body.message.messages[1].from, "ceo");
+  assert.equal(JSON.stringify(w.rows), before);
   assert.equal((await w.as(null, { action: "list" })).status, 401);
-  assert.equal((await w.as({ email: "x@y.test", role: "staff" }, { action: "list" })).status, 403);
+  assert.equal((await w.as(CEO, { action: "list" })).body.messages.length, 2);
+  assert.equal((await w.as(CEO, { action: "reply", id, text: "I will look into it." })).body.message.messages[1].from, "ceo");
 });
 
 test("the sender reads the reply with the code, typed loosely, and a wrong code opens nothing", async () => {
@@ -98,25 +103,22 @@ test("the sender reads the reply with the code, typed loosely, and a wrong code 
   assert.equal((await w.post({ action: "check", code })).body.message.state, "Sent");
   w.time("2026-12-30T04:01:00Z");
   const id = w.rows[0].id;
-  await w.as(HR, { action: "open", id });
+  await w.as(CEO, { action: "open", id });
   assert.equal((await w.post({ action: "check", code })).body.message.state, "Read");
-  await w.as(HR, { action: "reply", id, text: "New filters come Friday." });
+  await w.as(CEO, { action: "reply", id, text: "New filters come Friday." });
   const got = await w.post({ action: "check", code: " " + code.toLowerCase().replace(/-/g, " ") });
   assert.equal(got.body.message.state, "Answered");
-  assert.equal(got.body.message.messages[1].by, "HR", "not which HR person");
-  assert.ok(!got.raw.includes("HR Person"));
+  assert.equal(got.body.message.messages[1].by, "Jeffrey Corro");
   for (const c of ["", "ABCD", "AAAA-AAAA-AAAA", id]) assert.equal((await w.post({ action: "check", code: c })).status, 404);
 });
 
-test("a leave request needs a name, and HR sees if it agrees with the 201", async () => {
+test("a typed name needs an ID number, and Jeffrey sees if it agrees with the 201", async () => {
   const w = world();
-  const ask = { action: "send", kind: "request", topic: "Leave", aboutHr: false, text: "Leave on January 4." };
-  assert.equal((await w.post({ ...ask, named: false })).body.code, "need_name");
+  const ask = { action: "send", kind: "idea", text: "Label the shelves." };
   assert.equal((await w.post({ ...ask, named: true, name: "Ben Cruz" })).status, 400);
   assert.equal((await w.post({ ...ask, named: true, name: "Ben Cruz", empNo: "9001" })).status, 200);
   assert.equal((await w.post({ ...ask, named: true, name: "Ana Reyes", empNo: "9001" })).status, 200);
-  assert.deepEqual((await w.as(HR, { action: "list" })).body.messages.map((m) => m.match), [true, false], "named messages show at once");
-  assert.equal((await w.post({ ...ask, topic: "Tools, PPE or supplies", named: false })).status, 200);
+  assert.deepEqual((await w.as(CEO, { action: "list" })).body.messages.map((m) => m.match), [true, false], "named messages show at once");
 });
 
 test("a signed-in name comes from the pass, not from what was typed", async () => {
