@@ -40,7 +40,7 @@ function grid(head, list) {
 function signed(row, what) {
   const r = row.result || {};
   return '<div class="sig"><img alt="Signature" src="' + esc(r.signature) + '"><b>' + esc(r.signedName) + "</b><span>" + esc(what) + "</span><span>Signed "
-    + esc(stamp(row.done_at)) + (r.via === "in person" ? ", in person" : ", on their own link") + "</span></div>";
+    + esc(stamp(row.done_at)) + (r.via === "interview view" ? ", signed in to the HR portal as " + esc(r.signedInAs) : r.via === "in person" ? ", in person" : ", on their own link") + "</span></div>";
 }
 
 const LABEL = {
@@ -72,10 +72,11 @@ function body(row) {
       })) : "")
       + (r.written.length ? "<h2>Typed answers</h2>" + grid(["No.", "Question", "Answer given", "Mark"], r.written.map(function (w, i) {
         return [String(i + 1), w.q, w.a || "No answer", (w.mark == null ? "Not marked" : w.mark) + " / " + w.pts];
-      })) : "");
+      })) : "")
+      + (r.privacy ? "<h2>Data privacy consent</h2><p>" + esc(r.privacy.text) + "</p><p>Accepted by the candidate before starting.</p>" : "");
   }
   if (row.kind === "interview") {
-    return "<h1>Interview evaluation</h1>" + rows([["Applicant", row.person_name], ["Position", p.position], ["Interview", p.type], ["Script", p.guideTitle], ["Date", stamp(row.done_at)]])
+    return "<h1>Interview evaluation</h1>" + rows([["Applicant", row.person_name], ["Position", p.position], ["Interview", r.type || p.type], ["Script", p.guideTitle], ["Date", stamp(row.done_at)]])
       + grid(["No.", "Question", "What they said", "Rating"], r.answers.map(function (a, i) { return [String(i + 1), a.q, a.a, a.r ? a.r + " / 5" : ""]; }))
       + rows([["Overall rating", r.overall + " / 5"], ["Recommendation", r.verdict], ["Remarks", r.notes]]) + signed(row, "Interviewer");
   }

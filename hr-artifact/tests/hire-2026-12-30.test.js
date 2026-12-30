@@ -38,6 +38,7 @@ function world() {
     insert: async (r) => { w.rows.push(structuredClone(r)); return r; },
     patch: async (row, p) => { const r = w.rows.find((x) => x.id === row.id); if (!r || r.rev !== row.rev) return null; Object.assign(r, structuredClone(p), { rev: r.rev + 1 }); return structuredClone(r); },
     list: async () => structuredClone(w.rows),
+    forPerson: async (ids) => structuredClone(w.rows.filter((r) => ids.includes(r.ref_id))),
     putFile: async (p, b) => { w.files[p] = b; },
     dropFile: async (p) => { delete w.files[p]; },
     fileUrl: async (p) => "https://files.example.test/" + p,
@@ -56,7 +57,7 @@ test("the answer key and the model answer never reach the applicant", async () =
   const l = await w.make({ kind: "exam", refId: "a1", examId: "x1" });
   const before = await w.post({ action: "view", token: l.token });
   assert.equal(before.body.items, undefined, "no questions before Start");
-  const started = await w.post({ action: "start", token: l.token });
+  const started = await w.post({ action: "start", token: l.token, privacy: true });
   assert.equal(started.status, 200, started.raw);
   const seen = await w.post({ action: "view", token: l.token });
   assert.equal(seen.body.items.length, 2);
@@ -67,7 +68,7 @@ test("the answer key and the model answer never reach the applicant", async () =
 test("an exam is marked by the server, and typed answers wait for HR", async () => {
   const w = world();
   const l = await w.make({ kind: "exam", refId: "a1", examId: "x1" });
-  await w.post({ action: "start", token: l.token });
+  await w.post({ action: "start", token: l.token, privacy: true });
   w.wait(4);
   const done = await w.post({ action: "submit", token: l.token, draft: { answers: { 0: 1, 1: 1 }, written: { 0: "Because" } } });
   assert.equal(done.status, 200, done.raw);
@@ -90,7 +91,7 @@ test("an exam is marked by the server, and typed answers wait for HR", async () 
 test("time up: late answers do not count, and a shut page is marked on what was saved", async () => {
   const w = world();
   const l = await w.make({ kind: "exam", refId: "a1", examId: "x3" });
-  await w.post({ action: "start", token: l.token });
+  await w.post({ action: "start", token: l.token, privacy: true });
   await w.post({ action: "save", token: l.token, draft: { answers: { 0: 1 } } });
   w.wait(20);
   assert.notEqual((await w.post({ action: "save", token: l.token, draft: { answers: { 0: 0 } } })).status, 200);
@@ -103,9 +104,9 @@ test("time up: late answers do not count, and a shut page is marked on what was 
 test("a finished, stopped or expired link does not open again", async () => {
   const w = world();
   const l = await w.make({ kind: "exam", refId: "a1", examId: "x3" });
-  await w.post({ action: "start", token: l.token });
+  await w.post({ action: "start", token: l.token, privacy: true });
   await w.post({ action: "submit", token: l.token, draft: { answers: {} } });
-  assert.deepEqual(Object.keys((await w.post({ action: "view", token: l.token })).body).filter((k) => k !== "ok").sort(), ["doneAt", "kind", "status"]);
+  assert.deepEqual(Object.keys((await w.post({ action: "view", token: l.token })).body).filter((k) => k !== "ok").sort(), ["doneAt", "kind", "status", "steps"]);
   assert.equal((await w.post({ action: "submit", token: l.token, draft: {} })).status, 409);
   const s = await w.make({ kind: "apply" });
   await w.post({ action: "stop", id: s.id });
@@ -121,7 +122,7 @@ test("only HR makes, lists, reads or marks links", async () => {
   const l = await w.make({ kind: "apply" });
   for (const who of [null, { email: "site@example.test", role: "engineer" }]) {
     w.who = who;
-    for (const action of ["create", "list", "get", "stop", "filed", "mark", "library"]) assert.ok([401, 403].includes((await w.post({ action, id: l.id, kind: "apply" })).status), action);
+    for (const action of ["create", "list", "get", "stop", "filed", "mark", "library", "room", "room-save", "room-submit"]) assert.ok([401, 403].includes((await w.post({ action, id: l.id, kind: "apply" })).status), action);
     assert.ok([401, 403].includes((await w.record(l.id)).statusCode));
   }
   assert.equal((await w.post({ action: "view", token: l.token })).status, 200, "the applicant needs no sign-in");
@@ -209,4 +210,95 @@ test("the table is closed to everyone but the function, and the page is wired in
   assert.match(read("netlify.toml"), /from = "\/hire"/);
   const html = read("public/index.html");
   for (const f of ["applicantPanel", "employeePanel", "examButton", "resourceButton"]) assert.match(html, new RegExp("hrHire\\." + f));
+});
+
+test("an exam does not start before the privacy notice is accepted, and the record keeps it", async () => {
+  const w = world();
+  const l = await w.make({ kind: "exam", refId: "a1", examId: "x3" });
+  assert.match((await w.post({ action: "view", token: l.token })).body.notice.text, /10173/);
+  assert.equal((await w.post({ action: "start", token: l.token })).body.code, "no_consent");
+  assert.equal((await w.post({ action: "start", token: l.token, privacy: true })).status, 200);
+  await w.post({ action: "submit", token: l.token, draft: { answers: { 0: 1 } } });
+  assert.match((await w.post({ action: "get", id: l.id })).body.result.privacy.text, /10173/);
+});
+
+test("an applicant sees their own next steps, and no score, remark or other person", async () => {
+  const w = world();
+  const first = await w.make({ kind: "exam", refId: "a1", examId: "x3" });
+  await w.post({ action: "start", token: first.token, privacy: true });
+  await w.post({ action: "submit", token: first.token, draft: { answers: { 0: 1 } } });
+  const next = await w.make({ kind: "exam", refId: "a1", examId: "x1" });
+  const talk = await w.make({ kind: "interview", refId: "a1", guideId: "g1" });
+  const other = await w.make({ kind: "onboard", refId: "e1", resources: [] });
+  const seen = await w.post({ action: "view", token: first.token });
+  const steps = seen.body.steps;
+  assert.deepEqual(steps.map((s) => [s.kind, s.status]), [["exam", "Done"], ["exam", "Open"], ["interview", "Later"]]);
+  assert.ok(steps[1].url.endsWith(next.token), "the next step opens from the finished one");
+  assert.equal(steps[2].url, "", "the interviewer's page is never offered");
+  for (const t of [talk.token, other.token, "score"]) assert.ok(!seen.raw.includes(t), t);
+  await w.post({ action: "stop", id: next.id });
+  assert.ok(!(await w.post({ action: "view", token: first.token })).raw.includes(next.token), "a stopped step is gone");
+});
+
+test("the interview view: HR signed in sees the scores, and the result is filed with who signed in", async () => {
+  const w = world();
+  const x = await w.make({ kind: "exam", refId: "a1", examId: "x3" });
+  await w.post({ action: "start", token: x.token, privacy: true });
+  await w.post({ action: "submit", token: x.token, draft: { answers: { 0: 1 } } });
+  const l = await w.make({ kind: "interview", refId: "a1", guideId: "g1" });
+  const room = await w.post({ action: "room", id: l.id });
+  assert.deepEqual([room.body.sheet.exams[0].score, room.body.sheet.exams[0].max], [1, 1]);
+  assert.equal((await w.post({ action: "view", token: l.token })).body.sheet, undefined, "a link without sign-in shows no scores");
+  assert.equal((await w.post({ action: "room", id: x.id })).status, 404, "only an interview opens this way");
+  const draft = { type: "Final", answers: [{ a: "Ten years", r: "4" }], overall: "4", verdict: "Recommend" };
+  assert.equal((await w.post({ action: "room-save", id: l.id, draft })).status, 200);
+  assert.equal((await w.post({ action: "room", id: l.id })).body.draft.overall, "4", "saved as they go");
+  assert.equal((await w.post({ action: "room-submit", id: l.id, draft, signedName: "R. Santos", signature: SIG, agree: true })).status, 200);
+  const got = (await w.post({ action: "get", id: l.id })).body;
+  assert.equal(got.result.signedInAs, HR.email);
+  assert.equal(page.fileInterview({ id: "a1" }, got).interviews[0].type, "Final");
+  assert.match((await w.record(l.id)).body, /hr@example\.test/);
+  assert.equal((await w.post({ action: "room-submit", id: l.id, draft, signedName: "X Y Z", signature: SIG, agree: true })).status, 409, "finished stays finished");
+});
+
+test("live links: the applicant's go to their own site, the interviewer's stays on the HR site", () => {
+  const lib = require("../netlify/lib/hire");
+  const o = { hr: "https://hr", applicant: lib.APPLICANT_SITE };
+  for (const kind of ["apply", "exam", "onboard"]) assert.equal(lib.originFor({ kind }, o), "https://corcondev-applicants.netlify.app");
+  assert.equal(lib.originFor({ kind: "interview" }, o), "https://hr");
+});
+
+test("the applicants' site holds only the applicant's page and pictures", () => {
+  const site = path.join(__dirname, "../applicant-site");
+  require("node:child_process").execFileSync(process.execPath, [path.join(site, "build.js")]);
+  assert.deepEqual(fs.readdirSync(path.join(site, "dist")).sort(), ["exam-art", "favicon.svg", "hire.html", "index.html", "robots.txt"]);
+  const html = fs.readFileSync(path.join(site, "dist/hire.html"), "utf8");
+  assert.match(html, /fetch\("\/api\/hire"/);
+  assert.match(fs.readFileSync(path.join(site, "netlify.toml"), "utf8"), /from = "\/api\/hire"\s+to = "https:\/\/corcondev-hr\.netlify\.app\/\.netlify\/functions\/hire"/);
+});
+
+test("each position finds its interview questions", () => {
+  const g = ["Admin Staff", "Human Resource", "Material Controller", "Motorpool Staff", "Purchasing Officer", "Site / Project Engineer", "Office Engineer", "Driver / Equipment Operator", "Site Worker (labor, mason, carpenter, painter)"].map((t, i) => ({ id: "g" + i, title: t + " — initial interview" }));
+  const of = (position, role) => (g.find((x) => x.id === page.guideFor({ position }, role, g)) || {}).title || "";
+  assert.match(of("Administrative Staff"), /Admin Staff/);
+  assert.match(of("HR / Admin Assistant"), /Human Resource/);
+  assert.match(of("ADMIN STAFF- MOTORPOOL"), /Motorpool/);
+  assert.match(of("Procurement Officer"), /Purchasing/);
+  assert.match(of("Site Engineer"), /Site \/ Project/);
+  assert.match(of("Office Engineer"), /Office Engineer/);
+  assert.match(of("Backhoe Operator"), /Operator/);
+  assert.match(of("LABOR"), /Site Worker/);
+  assert.equal(of("Bookkeeper"), "", "no guess when nothing fits");
+  assert.match(of("Bookkeeper", { guideId: "g0" }), /Admin Staff/, "the script set on the role comes first");
+});
+
+test("the paper exams in the SQL can be sent, and every picture is there", () => {
+  const sql = fs.readFileSync(path.join(__dirname, "../supabase/migrations/20261230000010_hr_exam_papers.sql"), "utf8");
+  const lib = require("../netlify/lib/hire");
+  const blocks = [...sql.matchAll(/\$j\$([\s\S]*?)\$j\$::jsonb/g)].map((m) => JSON.parse(m[1]));
+  const exams = [0, 2, 4].map((i) => ({ kind: "exam", title: "t", timeMin: 45, items: blocks[i], written: blocks[i + 1] }));
+  assert.deepEqual(exams.map((x) => lib.createRow({ kind: "exam" }, { applicant: { id: "a" }, exam: x }, HR, new Date(), SECRET).row.payload.max), [20, 20, 9]);
+  const pics = sql.match(/exam-art\/[a-z0-9-]+\.svg/g);
+  assert.ok(pics.length >= 7);
+  for (const p of pics) assert.ok(fs.existsSync(path.join(__dirname, "../public", p)), p);
 });

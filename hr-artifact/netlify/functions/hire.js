@@ -8,6 +8,8 @@
  * POST, with a link:   view {token}   start {token}   save {token, draft}
  *                      upload {token, key, name, data | remove}
  *                      submit {token, draft, signature, …}
+ * POST, HR signed in, the interview view:
+ *                      room {id}   room-save {id, draft}   room-submit {id, …}
  * GET ?record=<id>, HR signed in: the finished paper.
  *
  * Rows live in public.hr_hire_links
@@ -46,6 +48,10 @@ function defaultStore() {
     async list() {
       return (await supabase.rest({ method: "GET", path: TABLE, query: "select=" + lib.LIST_COLUMNS.join(",") + "&order=created_at.desc&limit=500" })) || [];
     },
+    /* Every link of one person: their applicant record, and their 201 once hired. */
+    async forPerson(ids) {
+      return (await supabase.rest({ method: "GET", path: TABLE, query: "ref_id=in.(" + ids.map(function (i) { return enc('"' + String(i).replace(/["\\]/g, "") + '"'); }).join(",") + ")&select=*&order=created_at.asc&limit=100" })) || [];
+    },
     async putFile(path, bytes, mime) { await storage.putObject(path, bytes, mime); },
     async dropFile(path) { await storage.removeObject(path); },
     async fileUrl(path) { return (await storage.signDownload(path, FILE_SECONDS)).signedUrl; },
@@ -53,11 +59,12 @@ function defaultStore() {
   };
 }
 
-function originOf(event) {
-  if (process.env.URL && /corcondev-hr/.test(process.env.URL)) return process.env.URL;
+function originsOf(event) {
+  if (process.env.URL && /corcondev-hr/.test(process.env.URL)) return { hr: process.env.URL, applicant: lib.APPLICANT_SITE };
   const h = event.headers || {};
   const host = String(h["x-forwarded-host"] || h.host || h.Host || "").split(",")[0].trim();
-  return host ? "https://" + host : "";
+  const here = host ? "https://" + host : "";
+  return { hr: here, applicant: here };
 }
 
 function makeHandler(deps) {
@@ -82,35 +89,60 @@ function makeHandler(deps) {
   }
 
   async function withUrls(body) {
-    const url = async function (o, from, to) { if (o[from]) { try { o[to] = await store.fileUrl(o[from]); } catch (e) { o[to] = ""; } } delete o[from]; };
+    const url = async function (o, from, to) { if (/^exam-art\//.test(o[from] || "")) o[to] = "/" + o[from]; else if (o[from]) { try { o[to] = await store.fileUrl(o[from]); } catch (e) { o[to] = ""; } } delete o[from]; };
     await Promise.all((body.docs || []).map(function (d) { return url(d, "path", "url"); })
       .concat((body.items || []).concat(body.written || []).map(function (it) { return url(it, "img", "picture"); })));
     return body;
   }
 
-  async function view(body) {
-    let row = await byToken(body);
-    const out = lib.viewOf(row, now());
+  async function person(row) {
+    if (!row.ref_id) return [row];
+    const a = row.kind === "onboard" ? null : await store.doc("applicants", row.ref_id);
+    return store.forPerson([row.ref_id].concat(a && a.hiredEmpId ? [a.hiredEmpId] : []));
+  }
+
+  async function view(body, event) {
+    const row = await byToken(body);
+    let steps = [];
+    if (row && (row.kind === "apply" || row.kind === "exam")) {
+      /* the form still opens if the steps cannot be read */
+      try { steps = lib.stepsOf(await person(row), row, now(), function (r) { return lib.linkOf(r, lib.originFor(r, originsOf(event)), secret); }); } catch (e) { steps = []; }
+    }
+    const out = lib.viewOf(row, now(), steps);
     if (out.status !== 200) return no(out);
     if (!row.opened_at && row.status === "Open") await store.patch(row, { opened_at: now().toISOString() });
     return json(200, await withUrls(out.body));
   }
 
-  async function start(body) {
+  async function start(body, event) {
     const row = await byToken(body);
-    const out = lib.startPatch(row, now());
+    const out = lib.startPatch(row, now(), body);
     if (out.status !== 200) return no(out);
     if (out.patch && !(await store.patch(row, out.patch))) {
       /* two taps on Start: the first one counts */
       const again = await byToken(body);
       if (!again || again.status !== "Started") return busy();
     }
-    return view(body);
+    return view(body, event);
   }
 
-  async function save(body) {
+  /* The interview view: HR signed in, by the link's id instead of its token. */
+  async function roomRow(body) {
+    const row = await byId(body.id);
+    return row && row.kind === "interview" ? row : null;
+  }
+  async function room(body) {
+    const row = await roomRow(body);
+    const out = lib.viewOf(row, now());
+    if (out.status !== 200) return no(out);
+    if (row.status !== "Done") out.body.sheet = lib.sheetOf(await store.doc("applicants", row.ref_id), await store.forPerson([row.ref_id]));
+    if (!row.opened_at && row.status === "Open") await store.patch(row, { opened_at: now().toISOString() });
+    return json(200, out.body);
+  }
+
+  async function save(body, find) {
     for (let i = 0; i < 2; i += 1) {
-      const row = await byToken(body);
+      const row = await (find || byToken)(body);
       const out = lib.savePatch(row, body, now());
       if (out.status !== 200) return no(out);
       if (await store.patch(row, out.patch)) return json(200, { ok: true });
@@ -135,11 +167,11 @@ function makeHandler(deps) {
     return busy();
   }
 
-  async function submit(body, event) {
+  async function submit(body, event, find, who) {
     const h = event.headers || {};
-    const meta = { ip: docSign.clientIp(h), userAgent: h["user-agent"] || h["User-Agent"] || "" };
+    const meta = { ip: docSign.clientIp(h), userAgent: h["user-agent"] || h["User-Agent"] || "", hr: who ? who.email || who.sub || "HR" : "" };
     for (let i = 0; i < 2; i += 1) {
-      const row = await byToken(body);
+      const row = await (find || byToken)(body);
       const out = lib.submitPatch(row, body, meta, now());
       if (out.status !== 200) return no(out);
       if (await store.patch(row, out.patch)) return json(200, { ok: true });
@@ -163,7 +195,7 @@ function makeHandler(deps) {
     const made = lib.createRow(body, src, who, now(), secret);
     if (made.status !== 200) return no(made);
     await store.insert(made.row);
-    return json(200, { ok: true, link: lib.summary(made.row, originOf(event), secret, now()) });
+    return json(200, { ok: true, link: lib.summary(made.row, originsOf(event), secret, now()) });
   }
 
   async function list(event) {
@@ -172,7 +204,7 @@ function makeHandler(deps) {
       const over = r.kind === "exam" && r.status === "Started" && Date.parse(r.deadline_at) + lib.GRACE_MS < now().getTime();
       rows.push(over ? await settle(await store.byId(r.id)) : r);
     }
-    return json(200, { ok: true, links: rows.map(function (r) { return lib.summary(r, originOf(event), secret, now()); }) });
+    return json(200, { ok: true, links: rows.map(function (r) { return lib.summary(r, originsOf(event), secret, now()); }) });
   }
 
   async function byId(id) { return lib.ID_RE.test(String(id || "")) ? store.byId(String(id)) : null; }
@@ -228,13 +260,16 @@ function makeHandler(deps) {
       if (event.httpMethod !== "POST") return json(405, { error: "Method not allowed" });
       const body = JSON.parse(event.body || "{}");
       const action = String(body.action || "");
-      if (action === "view") return await view(body);
-      if (action === "start") return await start(body);
+      if (action === "view") return await view(body, event);
+      if (action === "start") return await start(body, event);
       if (action === "save") return await save(body);
       if (action === "upload") return await upload(body);
       if (action === "submit") return await submit(body, event);
       const g = hr();
       if (g.no) return g.no;
+      if (action === "room") return await room(body);
+      if (action === "room-save") return await save(body, roomRow);
+      if (action === "room-submit") return await submit(body, event, roomRow, g.who);
       if (action === "create") return await create(body, g.who, event);
       if (action === "list") return await list(event);
       if (action === "get") return await get(body);

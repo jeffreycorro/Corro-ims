@@ -1,0 +1,27 @@
+# The applicants' own site: corcondev-applicants.netlify.app (2026-12-30).
+# It holds no data and no keys. It serves the form page and passes its calls
+# to the HR site's hire function, where the link's token decides what opens.
+# HR's sign-in belongs to the HR site, so nothing that needs it works here.
+[build]
+  command = "node build.js"
+  publish = "dist"
+
+[[redirects]]
+  from = "/hire"
+  to = "/hire.html"
+  status = 200
+
+[[redirects]]
+  from = "/api/hire"
+  to = "https://corcondev-hr.netlify.app/.netlify/functions/hire"
+  status = 200
+  force = true
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "no-referrer"
+    X-Content-Type-Options = "nosniff"
+    Cache-Control = "no-store"

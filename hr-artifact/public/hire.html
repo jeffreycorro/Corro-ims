@@ -71,6 +71,21 @@
   .pic{max-width:100%;border:1px solid var(--line);border-radius:8px;margin:8px 0}
   .q{font-weight:600;margin:0 0 10px;white-space:pre-wrap}
   .saved{color:var(--muted);font-size:13px}
+  .steps{list-style:none;display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px;padding:0}
+  .steps li{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-weight:600;font-size:14px}
+  .steps li small{font-weight:500;color:var(--muted)}
+  .steps li.done small{color:var(--ok)}
+  .steps li.here{border-color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand)}
+  .steps li .btn{min-height:44px;padding:8px 14px;background:var(--brand);border-color:var(--brand);color:#fff}
+  main.room{max-width:1240px}
+  .cols{display:grid;grid-template-columns:minmax(270px,340px) minmax(0,1fr);gap:18px;align-items:start}
+  .side{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
+  .side dl{margin:0}.side dt{color:var(--muted);font-size:13px;margin-top:10px}.side dd{margin:0;font-weight:600;overflow-wrap:anywhere;white-space:pre-line}
+  .side h3{font-size:15px;margin:18px 0 4px;border-top:1px solid var(--line);padding-top:12px}
+  .side .ex{display:flex;justify-content:space-between;gap:10px;padding:6px 0;font-weight:600}.side .ex span:last-child{white-space:nowrap}
+  .side .good{color:var(--ok)}.side .low{color:var(--err)}
+  .side .more{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}.side summary{cursor:pointer;font-weight:600;padding:8px 0;min-height:44px;box-sizing:border-box;display:list-item}
+  @media (max-width:820px){.cols{grid-template-columns:1fr}.side{position:static;max-height:none}}
   :focus-visible{outline:3px solid #6d8fd6;outline-offset:2px}
 </style>
 </head>
@@ -79,14 +94,18 @@
 <main id="app"><p class="muted">Opening…</p></main>
 <script>
 /* One page for the four hiring links (2026-12-30): application form, exam,
-   interview and onboarding. The token stays in the fragment. Drafts are kept
+   interview and onboarding. Applicants open it on their own site
+   (applicant-site/). #room=<id> is the interview view: HR signed in, on the
+   HR site only, with the applicant's sheet beside the questions. The token stays in the fragment. Drafts are kept
    on the server only, so nothing personal is left on a shared iPad. */
 (function () {
   "use strict";
 
   var app = document.getElementById("app");
+  var main = app;
   var params = new URLSearchParams(String(location.hash || "").replace(/^#/, ""));
   var token = params.get("t") || "";
+  var room = params.get("room") || "";
   var inPerson = params.get("p") === "1";
   var V = null;      /* what the server sent */
   var D = null;      /* the draft */
@@ -106,8 +125,8 @@
     return fetch("/.netlify/functions/hire", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify(Object.assign({ token: token }, body)),
-      credentials: "omit",
+      body: JSON.stringify(room ? Object.assign({ id: room }, body, { action: body.action === "view" ? "room" : "room-" + body.action }) : Object.assign({ token: token }, body)),
+      credentials: room ? "include" : "omit",
       cache: "no-store",
     }).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (j) {
@@ -122,6 +141,11 @@
   }
 
   function fail(message) {
+    if (room) {
+      app.innerHTML = '<div class="msg err" role="alert">' + esc(message) + '</div><p class="row"><a class="btn" href="/" target="_blank" rel="noopener">Open the HR portal to sign in</a><button type="button" id="again">Try again</button></p>';
+      document.getElementById("again").onclick = open;
+      return;
+    }
     app.innerHTML = '<div class="msg err" role="alert">' + esc(message) + '</div><p class="muted">If you need help, message CORCONDEV HR.</p>';
   }
 
@@ -289,7 +313,7 @@
       if (t.dataset.f) { D.form[t.dataset.f] = t.value; changed(); }
       if (t.dataset.l) { var p = t.dataset.l.split("."); D.form[p[0]][+p[1]][p[2]] = t.value; changed(); }
       if (t.dataset.iv) { D[t.dataset.iv] = t.value; changed(); }
-      if (t.dataset.ia) { D.answers[+t.dataset.ia].a = t.value; changed(); }
+      if (t.dataset.ia) { D.answers[+t.dataset.ia].a = t.value; changed(); rated(); }
       if (t.dataset.w) { D.written[t.dataset.w] = t.value; changed(); count(); }
     });
     app.addEventListener("change", function (ev) {
@@ -307,7 +331,7 @@
         var box = app.querySelector('[data-ack="' + CSS.escape(t.dataset.open) + '"]');
         if (box) box.disabled = false;
       }
-      if (t.dataset.r) { var a = t.dataset.r.split("."); D.answers[+a[0]].r = a[1]; press(t); changed(); }
+      if (t.dataset.r) { var a = t.dataset.r.split("."); D.answers[+a[0]].r = a[1]; press(t); changed(); rated(); }
       if (t.dataset.overall) { D.overall = t.dataset.overall; press(t); changed(); }
       if (t.dataset.o) { var o = t.dataset.o.split("."); D.answers[o[0]] = +o[1]; press(t); changed(); count(); }
     });
@@ -369,12 +393,31 @@
     call({ action: "upload", key: key, remove: true }).then(function (out) { files = out.files; redrawUpload(key); }, function (err) { redrawUpload(key, err.message); });
   }
 
+  /* The applicant's own steps. No scores and no remarks reach this page. */
+  function stepsHtml(list) {
+    if (!list || !list.length) return "";
+    return '<ol class="steps" aria-label="Your steps">' + list.map(function (s) {
+      var what = s.status === "Done" ? "Done" : s.here ? "You are here" : s.url ? "" : s.kind === "interview" ? "HR will message you the schedule" : "HR will tell you";
+      var go = s.url ? '<a class="btn" data-step href="' + esc(s.url + (inPerson ? "&p=1" : "")) + '">Open</a>' : "";
+      return '<li class="' + (s.status === "Done" ? "done" : s.here ? "here" : "") + '"' + (s.here ? ' aria-current="step"' : "") + "><span>" + esc(s.title) + (what ? "<br><small>" + what + "</small>" : "") + "</span>" + go + "</li>";
+    }).join("") + "</ol>";
+  }
+  function showSteps() {
+    var box = document.getElementById("next");
+    if (!box || room) return;
+    call({ action: "view" }).then(function (v) {
+      if (v.steps && v.steps.length) box.innerHTML = "<h2>Your steps</h2>" + stepsHtml(v.steps) + (inPerson ? "" : '<p class="hint">Keep this link. When HR sends the next step, it shows here.' + ceb("Ayaw iwala kini nga link. Mogawas diri ang sunod nga lakang.") + "</p>");
+    }, function () {});
+  }
+
   function done(title, text, cebText) {
     finished = true;
     clearTimeout(timer);
+    main.className = "";
     app.innerHTML = '<div class="msg ok" role="status"><b>' + title + "</b></div><p>" + text + "</p>" + (cebText ? '<p class="ceb">' + cebText + "</p>" : "")
-      + "<p><b>" + (inPerson ? "Please hand the iPad back to HR." : "You can close this page.") + "</b></p>";
+      + '<div id="next"></div><p><b>' + (inPerson ? "Please hand the iPad back to HR." : "You can close this page.") + "</b></p>";
     window.scrollTo(0, 0);
+    showSteps();
   }
 
   function submit(extra, thanks) {
@@ -411,7 +454,7 @@
     D = { form: Object.assign({}, V.prefill, (V.draft && V.draft.form) || {}) };
     Object.keys(V.prefill || {}).forEach(function (k) { if (!D.form[k]) D.form[k] = V.prefill[k]; });
     ["work", "refs"].forEach(function (k) { if (!D.form[k] || !D.form[k].length) D.form[k] = [{}]; });
-    app.innerHTML = "<h1>Application form</h1><p class=\"meta\">Fill in what applies to you. Items with * are needed. Your answers are saved as you type." + ceb("Sulati ang angay kanimo. Kinahanglan ang naay *.") + "</p>"
+    app.innerHTML = stepsHtml(V.steps) + "<h1>Application form</h1><p class=\"meta\">Fill in what applies to you. Items with * are needed. Your answers are saved as you type." + ceb("Sulati ang angay kanimo. Kinahanglan ang naay *.") + "</p>"
       + privacyCard()
       + '<section class="card"><h2>About you</h2><p></p><div class="two">'
       + field("lastName", "Last name", "Apelyido", { need: 1, auto: "family-name" }) + field("firstName", "First name", "Pangalan", { need: 1, auto: "given-name" }) + field("middleName", "Middle name", "")
@@ -439,6 +482,7 @@
     function h2(t) { n += 1; return "<h2>" + n + ". " + t + "</h2>"; }
     app.innerHTML = "<h1>Welcome, " + esc(V.name) + '</h1><p class="meta">' + esc([V.position, V.empNo ? "Employee no. " + V.empNo : ""].filter(Boolean).join(" · ")) + "</p>"
       + "<p>Finish these steps on this page. It is saved as you go, so you can come back on the same link." + ceb("Humana kini nga mga lakang. Ma-save kini, mao nga makabalik ka gamit ang samang link.") + "</p>"
+      + (V.presentation ? '<section class="card"><h2>See the presentation first</h2><p>It shows the company, the rules and safety on site.' + ceb("Tan-awa una ang presentasyon.") + '</p><a class="btn" href="' + esc(V.presentation) + '" target="_blank" rel="noopener">See the presentation</a></section>' : "")
       + privacyCard()
       + '<section class="card">' + h2("Check your details") + '<p>Items with * are needed.</p><div class="two">'
       + field("birthdate", "Birth date", "", { need: 1, type: "date", auto: "bday" }) + field("sex", "Sex", "", { opts: ["Male", "Female"] }) + field("civil", "Civil status", "", { opts: ["Single", "Married", "Widowed", "Separated"] })
@@ -466,11 +510,32 @@
   function rates(attr, value) {
     return '<div class="rates" role="group">' + RATE.map(function (r) { return '<button type="button" ' + attr(r[0]) + ' aria-pressed="' + (value === r[0]) + '">' + r[0] + "<br>" + r[1] + "</button>"; }).join("") + "</div>";
   }
+  /* What HR needs to see while asking: the application and the exam scores. */
+  function sheetHtml(x) {
+    var row = function (n, v) { return v ? "<dt>" + n + "</dt><dd>" + esc(v) + "</dd>" : ""; };
+    var link = function (href, t) { return '<a class="btn" style="margin:10px 8px 0 0" href="' + esc(href) + '" target="_blank" rel="noopener">' + t + "</a>"; };
+    return '<aside class="card side" aria-label="About the applicant"><h2>' + esc(V.name) + "</h2><dl>" + row("Applying for", x.position) + "</dl>"
+      + (x.applicationId ? link("/.netlify/functions/hire?record=" + encodeURIComponent(x.applicationId), "Application form") : "") + (x.resume ? link(x.resume, "Resume") : "")
+      + "<h3>Exam scores</h3>" + (x.exams.length ? x.exams.map(function (e) {
+        var ok = e.score != null && e.passing != null ? (e.score >= e.passing ? "good" : "low") : "";
+        return '<div class="ex"><span>' + esc(e.title) + (e.on ? '<br><small class="muted">' + esc(e.on) + "</small>" : "") + '</span><span class="' + ok + '">' + (e.score == null ? "To be marked" : esc(e.score) + (e.max ? " / " + esc(e.max) : "") + (ok ? "<br><small>" + (ok === "good" ? "Passed" : "Below " + esc(e.passing)) + "</small>" : "")) + "</span></div>";
+      }).join("") : '<p class="hint">No exam taken yet.</p>')
+      + '<details class="more"' + (window.innerWidth > 820 ? " open" : "") + '><summary>Details and work history</summary><dl>' + row("Mobile", x.mobile) + row("Email", x.email) + row("Address", x.address) + row("Expected pay", x.expected) + row("Can start", x.available) + row("Any site?", x.sites) + row("Years of experience", x.years) + row("Education", x.education) + row("Skills", x.skills) + "</dl>"
+      + (x.work.length ? "<h3>Work history</h3>" + x.work.map(function (w) { return '<p style="margin:6px 0"><b>' + esc(w.position || w.company) + "</b><br>" + esc([w.position ? w.company : "", [w.from, w.to].filter(Boolean).join(" to ")].filter(Boolean).join(", ")) + (w.reason ? '<br><span class="hint">Left: ' + esc(w.reason) + "</span>" : "") + "</p>"; }).join("") : "")
+      + (x.refs.length ? "<h3>References</h3>" + x.refs.map(function (w) { return '<p style="margin:6px 0"><b>' + esc(w.name) + "</b><br>" + esc([w.relation, w.mobile].filter(Boolean).join(", ")) + "</p>"; }).join("") : "") + "</details></aside>";
+  }
+  function rated() {
+    var c = document.getElementById("rated");
+    if (c) c.textContent = D.answers.filter(function (a) { return a.r || a.a.trim(); }).length + " of " + V.items.length + " questions answered";
+  }
   function drawInterview() {
     var s = V.draft || {};
-    D = { interviewer: s.interviewer || V.interviewer || "", overall: s.overall || "", verdict: s.verdict || "", notes: s.notes || "", answers: V.items.map(function (it, i) { var a = (s.answers || [])[i] || {}; return { a: a.a || "", r: a.r || "" }; }) };
-    app.innerHTML = "<h1>Interview: " + esc(V.name) + '</h1><p class="meta">' + esc([V.position, V.type, V.title].filter(Boolean).join(" · ")) + "</p>"
-      + '<p class="hint">For the interviewer. Read each question, rate the answer, and write what they said in their own words.</p>'
+    if (room) main.className = "room";
+    D = { type: s.type || V.type || "", interviewer: s.interviewer || V.interviewer || "", overall: s.overall || "", verdict: s.verdict || "", notes: s.notes || "", answers: V.items.map(function (it, i) { var a = (s.answers || [])[i] || {}; return { a: a.a || "", r: a.r || "" }; }) };
+    app.innerHTML = "<h1>Interview: " + esc(V.name) + '</h1><p class="meta">' + esc([V.position, room ? "" : V.type, V.title].filter(Boolean).join(" · ")) + "</p>"
+      + (room && V.sheet ? '<div class="cols">' + sheetHtml(V.sheet) + "<div>" : "")
+      + (room ? '<div class="bar"><span id="rated"></span><span class="saved" id="saved" aria-live="polite"></span></div><div class="f"><label for="type">Which interview</label><select id="type" data-iv="type">' + V.types.map(function (x) { return "<option" + (x === D.type ? " selected" : "") + ">" + esc(x) + "</option>"; }).join("") + "</select></div>" : "")
+      + '<p class="hint">Read each question, rate the answer, and write what they said in their own words. It is saved as you go.</p>'
       + V.items.map(function (it, i) {
         return '<section class="card"><p class="q">' + (i + 1) + ". " + esc(it.q) + "</p>" + rates(function (r) { return 'data-r="' + i + "." + r + '"'; }, D.answers[i].r)
           + '<textarea data-ia="' + i + '" aria-label="What they said" placeholder="What they said">' + esc(D.answers[i].a) + "</textarea></section>";
@@ -478,10 +543,12 @@
       + '<section class="card"><h2>Overall</h2><p></p>' + rates(function (r) { return 'data-overall="' + r + '"'; }, D.overall)
       + '<div class="f"><label for="verdict">Your recommendation</label><select id="verdict" data-iv="verdict"><option value=""></option>' + V.verdicts.map(function (x) { return "<option" + (x === D.verdict ? " selected" : "") + ">" + esc(x) + "</option>"; }).join("") + "</select></div>"
       + '<div class="f"><label for="notes">Remarks</label><textarea id="notes" data-iv="notes">' + esc(D.notes) + "</textarea></div></section>"
-      + signCard("Interviewer's full name", "Ngalan sa nag-interview", "This is my own assessment of the applicant.", "Kini ang akong kaugalingong pagtimbang-timbang.", "Sign and send to HR");
+      + signCard("Interviewer's full name", "Ngalan sa nag-interview", "This is my own assessment of the applicant.", "Kini ang akong kaugalingong pagtimbang-timbang.", room ? "Finish the interview" : "Sign and send to HR") + (room && V.sheet ? "</div></div>" : "");
+    if (room) { var two = document.querySelectorAll("#saved"); if (two[1]) two[1].remove(); }
     wireCommon();
+    rated();
     document.getElementById("nm").value = D.interviewer;
-    document.getElementById("go").onclick = function () { submit({}, function () { done("Sent. HR has your interview.", "Thank you.", ""); }); };
+    document.getElementById("go").onclick = function () { submit({}, function () { done(room ? "Interview finished." : "Sent. HR has your interview.", room ? "It goes on the applicant in the HR portal by itself. You do not need to type it again." : "Thank you.", ""); }); };
   }
 
   /* ---- exam ---- */
@@ -518,13 +585,14 @@
   }
   function drawExam() {
     if (V.status !== "Started") {
-      app.innerHTML = "<h1>" + esc(V.title) + '</h1><p class="meta">for ' + esc(V.name) + '</p><section class="card"><p><b>' + (V.count + V.writtenCount) + " questions, " + V.minutes + " minutes.</b></p><ul>"
+      app.innerHTML = stepsHtml(V.steps) + "<h1>" + esc(V.title) + '</h1><p class="meta">for ' + esc(V.name) + '</p><section class="card"><p><b>' + (V.count + V.writtenCount) + " questions, " + V.minutes + " minutes.</b></p><ul>"
         + "<li>The time starts when you press Start and does not stop, even if you close the page.</li><li>You can change an answer until you submit.</li><li>Your answers are saved as you go. If your phone turns off, open the same link again.</li><li>You can take it one time only.</li></ul>"
-        + '<p class="ceb">Magsugod ang oras inig pindot nimo sa Start. Usa ra ka higayon ka makatubag niini.</p><div id="form-msg"></div><button type="button" class="pri" id="start">Start</button></section>';
+        + '<p class="ceb">Magsugod ang oras inig pindot nimo sa Start. Usa ra ka higayon ka makatubag niini.</p></section>' + privacyCard() + '<section class="card"><div id="form-msg" aria-live="polite"></div><button type="button" class="pri" id="start">Start</button></section>';
       document.getElementById("start").onclick = function () {
         var b = this;
+        if (!document.getElementById("privacy").checked) { document.getElementById("form-msg").innerHTML = '<div class="msg err" role="alert">Read the data privacy notice and tick the box first.' + ceb("Basaha una ang data privacy notice ug i-tsek.") + "</div>"; return; }
         b.disabled = true;
-        call({ action: "start" }).then(function (v) { V = v; draw(); }, function (err) {
+        call({ action: "start", privacy: true }).then(function (v) { V = v; draw(); }, function (err) {
           document.getElementById("form-msg").innerHTML = '<div class="msg err" role="alert">' + esc(err.message) + "</div>";
           b.disabled = false;
         });
@@ -574,8 +642,12 @@
 
   document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") flush(); });
 
-  if (!token) { fail("This link is incomplete. Open the whole link HR sent you."); return; }
-  call({ action: "view" }).then(function (v) { V = v; draw(); }, function (err) { fail(err.message); });
+  function open() { call({ action: "view" }).then(function (v) { V = v; draw(); }, function (err) { fail(err.message); }); }
+
+  /* the next step is this same page with another token */
+  window.addEventListener("hashchange", function () { location.reload(); });
+  if (!token && !room) { fail("This link is incomplete. Open the whole link HR sent you."); return; }
+  open();
 })();
 </script>
 </body>
