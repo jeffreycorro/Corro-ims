@@ -1148,6 +1148,8 @@
     /* after hr-asks.js and hr-approver.js: salary increases and evaluation reports (2026-12-30) */
     loadCompanion("/hr-raise.js", "data-hr-raise");
     loadCompanion("/hr-evals.js", "data-hr-evals");
+    /* the short menu: reads the buttons the others add to #nav (2026-12-30) */
+    loadCompanion("/hr-menu.js", "data-hr-menu");
   }
 
   var apiObj = {

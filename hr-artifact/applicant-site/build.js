@@ -13,7 +13,7 @@ const to = path.join(__dirname, "dist");
 fs.rmSync(to, { recursive: true, force: true });
 fs.mkdirSync(to, { recursive: true });
 fs.copyFileSync(path.join(__dirname, "index.html"), path.join(to, "index.html"));
-["favicon.svg", "robots.txt", "staff.html", "ask.html", "presentations.html", "slides-room.js", "hr-qr.js", "slides-draw.js", "slides-mark.png"].forEach(function (f) { fs.copyFileSync(path.join(from, f), path.join(to, f)); });
+["favicon.svg", "robots.txt", "staff.html", "ask.html", "ask-poster.html", "presentations.html", "slides-room.js", "hr-qr.js", "slides-draw.js", "slides-mark.png"].forEach(function (f) { fs.copyFileSync(path.join(from, f), path.join(to, f)); });
 fs.cpSync(path.join(from, "exam-art"), path.join(to, "exam-art"), { recursive: true });
 
 /* The same page, calling this site's own address for a function. */

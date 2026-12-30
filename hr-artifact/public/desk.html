@@ -81,7 +81,7 @@
       + '<button class="pri" id="go">Write a message<span class="ceb" style="color:#d5dce6">Pagsulat og mensahe</span></button>'
       + '<button class="wide" id="chk">Check the reply with my code<span class="ceb">Tan-awa ang tubag gamit ang akong code</span></button>'
       + '<p class="muted" style="margin-top:22px">If someone is hurt or in danger, call your engineer or HR now. Messages here are not read right away.<span class="ceb">Kung naay nasamdan o naa sa peligro, tawag dayon sa engineer o HR.</span></p>'
-      + '<p class="muted">Is the Corro portal not working? Use "Report a problem" in the portal instead.</p>');
+      + '<p class="muted">Is the Corro portal not working? Use "Report a problem" in the portal instead.</p><p class="muted"><a href="/ask">Leave, cash advance or other requests to HR</a></p>');
     el("go").onclick = form;
     el("chk").onclick = askCode;
   }
@@ -90,7 +90,7 @@
   function form() {
     show('<h1>Write a message</h1><form id="fm" autocomplete="off" novalidate>'
       + '<fieldset><legend>What is it?<span class="ceb">Unsa ni?</span></legend><div class="opts">' + KINDS.map(function (k) { return opt("kind", k[0], k[1], k[2]); }).join("") + "</div></fieldset>"
-      + '<p class="note" id="tp" hidden>For leave, cash advance, pay or a certificate of employment, go to HR. HR cannot see messages sent here.<span class="ceb">Para sa leave, cash advance, sweldo o COE, adto sa HR. Dili makita sa HR ang mga mensahe diri.</span></p>'
+      + '<p class="note" id="tp" hidden>For leave, cash advance, a certificate or other HR requests, <a href="/ask">file a request</a> instead. HR cannot see messages sent here.<span class="ceb">Para sa leave, cash advance, certificate o uban pang hangyo sa HR, pag-file og request. Dili makita sa HR ang mga mensahe diri.</span></p>'
       + '<div class="f"><label for="text">Your message<span class="ceb">Imong mensahe</span></label><textarea id="text" maxlength="4000"></textarea></div>'
       + '<fieldset id="nm"><legend>Give your name?<span class="ceb">Ibutang ang imong ngalan?</span></legend><div class="opts">' + opt("named", "0", "Stay anonymous", "Dili ko magpaila") + opt("named", "1", "Give my name", "Ibutang ang ngalan") + "</div></fieldset>"
       + '<div id="anon" class="note" hidden>We do not save your name, ID number, phone or the time you sent this. Jeffrey Corro gets it at 8 AM, 12 noon or 5 PM. Leave out details that only you would know. The company that runs our website keeps a short log of visits, without names or messages.<span class="ceb">Dili namo i-save ang imong ngalan, ID number, cellphone o oras. Ayaw isulat ang mga detalye nga ikaw ra ang nakahibalo.</span></div>'

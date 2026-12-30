@@ -382,8 +382,30 @@ HR makes slides at `/presentations` on the staff site (corcondev-applicants), no
 
 - Rules: `netlify/lib/desk.js`. Endpoint: `netlify/functions/desk.js`. Pages: `public/desk.html`, `public/hr-desk.js`. Needs `supabase/migrations/20261230000040_hr_desk.sql`, which a deploy does not run.
 - Only Jeffrey's own sign-in reads them (`isReader`), checked on the server. HR and the other admins get a 403 and see no menu.
+- One QR for everybody and every place: `public/ask-poster.html`, an A4 poster for `/ask`. Do not add a site or a code to its address: a scan must not show where it came from.
 - Leave, cash advance, pay and certificates are not taken here: HR cannot read this desk.
 - Anonymous: no name, ID number, IP, device or time sent is stored. Readers get it at the next 8 AM, 12 NN or 5 PM. Anything a reader sees must come from visible messages only, or it gives away the time.
 - Do not add to this function: a log line, a `created_at`, a cookie read on the staff actions, or the code in an address.
 - What remains: Netlify's own request log keeps the address and time of visits for a while; only someone with the Netlify account can open it. It has no message text or name.
 - A name comes from the staff sign-in (a ten-minute pass from `/api/staff`), or is typed; HR sees which, and whether a typed name agrees with the 201.
+
+## Heads and engineers: salary increases and evaluation reports (2026-12-30)
+
+HR ticks **Head or engineer** under Staff Training, Sign-in cards. That person then has **My team** on the staff site (`#team`). Rules: `netlify/lib/heads.js`; endpoint: `netlify/functions/staff.js`; rows: `hr_staff_requests`, kinds `raise` and `eval`. Needs `supabase/migrations/20261230000060_hr_heads.sql`, which a deploy does not run, **before** the staff function is published (it reads `can_head`).
+
+- **Salary increase** (`public/hr-raise.js`, menu Payroll, Salary Increases). A head recommends a person with a reason and maybe an amount. No rate is ever sent to the staff site, and the head sees only the state. HR makes the list; sending it makes one `docreg` record, series `SIR`, with `raise: {from, lines}`, that waits like a COE.
+- Approving it (Approver tab or the chat door) puts both signatures on the form and one entry in `employee.rates` for each person, dated from its start, with `ref` = the form's id, so it is never added twice. `raise.appliedOn` says that all were saved. If it stops halfway, the HR portal finishes it when it is open.
+- `dailyRate`, which many screens read, follows a raise dated ahead on its day, when the HR portal is open. The payroll sheet reads `rates` by date.
+- The **Rate** button in People & Pay still changes a rate without approval.
+- **Evaluation report** (`public/hr-evals.js`, menu 201 Files, Evaluation Reports). HR asks a supervisor about one or more people. The supervisor needs a sign-in card, not the tick. The answers and signature print on the company's R43 form when HR files it (series `PE`, row `perfeval` on the 201). The register id comes with the request, so filing again continues the same one.
+- The words of R43 are in `index.html` (`PE_CORE`, `PE_TRAITS` and the rest) and in `heads.js`; a test keeps them the same.
+- The person rated never sees the report online and does not sign it there: part III is confidential.
+
+## The short menu (2026-12-30)
+
+`public/hr-menu.js` puts pages that do one job under one menu item, with tabs above the page. `GROUPS` at its top is the whole list.
+
+- The long list in `#nav` is still drawn, by `VIEWS` in `index.html` and by each companion's `ensureNav`, only hidden. The short menu reads it and clicks the button there. A new page still adds its button to `#nav`; add its key to `GROUPS` too, or it shows as a menu item of its own.
+- A page shown to one person only (Staff Messages) is in the menu only when its button is in `#nav`.
+- The number on a menu item is the red ones of its pages if there are any, otherwise the plain ones. Point at it for the breakdown.
+- If the file does not load, the long menu is there.
