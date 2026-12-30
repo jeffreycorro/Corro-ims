@@ -5,6 +5,7 @@
  *
  * POST, anyone:        send {kind, named, pass, text}
  *                      check {code}   answer {code, text}
+ * POST, Claude:        list (view only, lib/claude-view.js)
  * POST, Jeffrey only:  list   open {id}   reply {id, text, close}   reopen {id}
  *
  * The three staff actions never read the cookies and nothing here writes to
@@ -114,10 +115,11 @@ function makeHandler(deps) {
 
       const who = session(event);
       if (!who) return json(401, { code: "needs_reauth", error: "Sign in to the HR portal first." });
-      if (!lib.isReader(who)) return json(403, { code: "not_granted", error: "Only Jeffrey Corro can open these messages." });
+      const helper = lib.isHelper(who);
+      if (!lib.isReader(who) && !(helper && action === "list")) return json(403, { code: "not_granted", error: "Only Jeffrey Corro can open these messages." });
       const view = function (row) { return lib.deskView(row, now()); };
       if (action === "list") {
-        const rows = (await store.list(now())).filter(function (r) { return lib.isShown(r, now()); });
+        const rows = (await store.list(now())).filter(function (r) { return lib.isShown(r, now()) && (!helper || lib.helperMay(r)); });
         return json(200, { ok: true, messages: rows.map(view) });
       }
       const find = async function () {
@@ -137,4 +139,4 @@ function makeHandler(deps) {
 }
 
 exports.makeHandler = makeHandler;
-exports.handler = makeHandler();
+exports.handler = require("../lib/claude-view").guard(makeHandler(), { reads: ["list"] });

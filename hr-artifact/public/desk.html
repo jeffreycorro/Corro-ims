@@ -99,7 +99,7 @@
 
   function home() {
     code = ""; pass = null; fresh();
-    show('<h1>Message the owner</h1><p>Send a request, a concern, an idea or a complaint. You can give your name or stay anonymous. Only Jeffrey Corro can read it. HR cannot.<span class="ceb">Ipadala ang imong hangyo, kabalaka, ideya o reklamo. Pwede nimo ibutang ang imong ngalan o dili. Si Jeffrey Corro ra ang makabasa, dili ang HR.</span></p>'
+    show('<h1>Message the owner</h1><p>Send a request, a concern, an idea or a complaint. You can give your name or stay anonymous. Only Jeffrey Corro and Claude, the AI assistant that helps read messages, can see it. HR cannot.<span class="ceb">Ipadala ang imong hangyo, kabalaka, ideya o reklamo. Pwede nimo ibutang ang imong ngalan o dili. Si Jeffrey Corro ug si Claude, ang AI assistant nga motabang og basa, ra ang makakita. Dili ang HR.</span></p>'
       + '<button class="pri" id="go">Write a message<span class="ceb" style="color:#d5dce6">Pagsulat og mensahe</span></button>'
       + '<button class="wide" id="chk">Check the reply with my code<span class="ceb">Tan-awa ang tubag gamit ang akong code</span></button>'
       + '<p class="muted" style="margin-top:22px">If someone is hurt or in danger, call your engineer or HR now. Messages here are not read right away.<span class="ceb">Kung naay nasamdan o naa sa peligro, tawag dayon sa engineer o HR.</span></p>'
@@ -117,7 +117,7 @@
       + '<fieldset id="nm"><legend>Give your name?<span class="ceb">Ibutang ang imong ngalan?</span></legend><div class="opts">' + opt("named", "0", "Stay anonymous", "Dili ko magpaila") + opt("named", "1", "Give my name", "Ibutang ang ngalan") + "</div></fieldset>"
       + '<div id="anon" class="note" hidden>We do not save your name, ID number, phone or the time you sent this. Jeffrey Corro gets it at 8 AM, 12 noon or 5 PM. Leave out details that only you would know. The company that runs our website keeps a short log of visits, without names or messages.<span class="ceb">Dili namo i-save ang imong ngalan, ID number, cellphone o oras. Ayaw isulat ang mga detalye nga ikaw ra ang nakahibalo.</span></div>'
       + '<div id="id" hidden><div id="as" hidden></div><div id="typed" hidden><p>Sign in, so your name and ID number come from your HR record.<span class="ceb">Pag-sign in, aron ang imong ngalan ug ID number gikan sa HR.</span></p><div class="f"><label for="no">Employee number</label><input id="no" inputmode="numeric" maxlength="20" placeholder="for example 1320"></div><div class="f"><label for="pin">PIN (6 numbers)</label><input id="pin" type="password" inputmode="numeric" maxlength="6"></div><p class="err" id="ie" role="alert"></p><button type="button" class="wide" id="in" style="margin:0 0 12px">Sign in</button><p class="muted">No PIN yet? Ask HR for your sign-in card. You can also send this now without your name.<span class="ceb">Wala pay PIN? Pangayo sa HR sa imong sign-in card. Pwede sad nimo ipadala karon nga walay ngalan.</span></p></div>'
-      + '<p class="muted">Only Jeffrey Corro sees your name and ID number. HR may be asked to act on a request (Republic Act 10173, Data Privacy Act of 2012).</p></div>'
+      + '<p class="muted">Only Jeffrey Corro and the AI assistant Claude see your name and ID number. HR may be asked to act on a request (Republic Act 10173, Data Privacy Act of 2012).</p></div>'
       + '<p class="err" id="er" role="alert"></p><button class="pri" id="send">Send<span class="ceb" style="color:#d5dce6">Ipadala</span></button><button type="button" class="wide" id="back">Back</button></form>');
     el("back").onclick = home;
     el("in").onclick = signIn;
@@ -157,7 +157,7 @@
     code = out.code;
     show('<h1>Sent. Keep this code.</h1><p>It is the only way to read the reply. We cannot give it to you again. Take a screenshot or write it down, and do not show it to anyone.<span class="ceb">Mao ra ni ang paagi aron makita nimo ang tubag. I-screenshot o isulat, ug ayaw ipakita sa uban.</span></p>'
       + '<div class="code">' + esc(out.code) + '</div><button class="wide" id="cp">Copy the code</button>'
-      + '<p class="muted" style="margin-top:16px">' + (named ? "Jeffrey Corro can see your name on it." : "Your name is not on it. Jeffrey Corro gets it on " + esc(when(out.shows)) + ".") + "</p>"
+      + '<p class="muted" style="margin-top:16px">' + (named ? "Jeffrey Corro and the AI assistant Claude can see your name on it." : "Your name is not on it. Jeffrey Corro gets it on " + esc(when(out.shows)) + ".") + "</p>"
       + '<button class="pri" id="ok">I saved my code</button>');
     el("cp").onclick = function () { var b = this; navigator.clipboard.writeText(out.code).then(function () { b.textContent = "Copied"; }, function () { b.textContent = "Could not copy. Write it down."; }); };
     el("ok").onclick = home;
@@ -172,7 +172,7 @@
       call({ action: "check", code: code }).then(function (o) { thread(o.message); }, function (e) { el("send").disabled = false; el("er").textContent = e.message; });
     };
   }
-  var STATE = { Sent: "Sent. Nobody has read it yet.", Read: "Read. No reply yet.", Answered: "You have a reply.", Closed: "Closed. You can still answer." };
+  var STATE = { Sent: "Sent. Jeffrey Corro has not opened it yet.", Read: "Read. No reply yet.", Answered: "You have a reply.", Closed: "Closed. You can still answer." };
   function thread(m, note) {
     show("<h1>" + esc(m.kind) + '</h1><p class="muted">' + STATE[m.state] + "</p>"
       + m.messages.map(function (x) { return '<div class="m' + (x.from === "staff" ? " me" : "") + '"><b>' + (x.from === "staff" ? "You" : esc(x.by)) + (x.at ? " · " + esc(when(x.at)) : "") + "</b>" + esc(x.text) + "</div>"; }).join("")

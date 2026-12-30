@@ -13,7 +13,7 @@ function unavailable(err) {
  * Read-only match of a Motorpool voucher number against Finance registers.
  * Does not insert, update, or delete. Returns the register label and status only.
  */
-exports.handler = async (event) => {
+const handler = async (event) => {
   try {
     if (event.httpMethod === "OPTIONS") return { statusCode: 204, body: "" };
     if (event.httpMethod !== "POST") return json(405, { error: "Method not allowed" });
@@ -45,3 +45,5 @@ exports.handler = async (event) => {
     return json(status, { error: err.message || "Voucher lookup failed" });
   }
 };
+
+exports.handler = require("../lib/claude-view").guard(handler, { reads: [""] });

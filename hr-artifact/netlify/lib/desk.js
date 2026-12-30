@@ -7,7 +7,8 @@
  * to management , i want to build an compalint desk and they can be
  * anonymous ?"
  *
- * Who reads them: "Only me can read", "Not HR" (Jeffrey, 30 Dec 2026).
+ * Who reads them: "Only me can read", "Not HR" (Jeffrey, 30 Dec 2026), and
+ * since then Claude, to help Jeffrey (isHelper). The pages say so to staff.
  *
  * What keeps an anonymous message anonymous:
  *   - nothing about the sender is stored: no name, ID number, IP or device;
@@ -105,6 +106,18 @@ function staffView(row) {
 
 /* Jeffrey only, on his own sign-in: not HR, not the other admins. */
 function isReader(who) { return isPresident(who); }
+
+/* Claude reads too, to help Jeffrey ("You can have access", 30 Dec 2026), and
+   only looks. Staff were told "only Jeffrey" before, so it gets no message from
+   before CLAUDE_DESK_FROM, the time the page began to say so. Unset: none. An
+   anonymous row holds its 8/12/5 slot, not its time, so it must be past the
+   slot that a message sent at that moment would have had. */
+function deskFrom() { return ms(process.env.CLAUDE_DESK_FROM); }
+function isHelper(who) { return !!(who && who.view === true && deskFrom()); }
+function helperMay(row) {
+  const from = deskFrom();
+  return !!from && ms(row.show_at) > (row.named ? from : nextSlot(new Date(from)).getTime());
+}
 function isShown(row, now) { return !!row && ms(row.show_at) <= now.getTime(); }
 function deskView(row, now) {
   const seen = row.messages.filter(function (m) { return ms(m.at) <= now.getTime(); });
@@ -137,4 +150,4 @@ function replyPatch(row, body, now) {
   return out;
 }
 
-module.exports = { ID_RE, KINDS, answerPatch, codeHash, createRow, deskView, fail, isReader, isShown, nextSlot, replyPatch, staffView };
+module.exports = { ID_RE, KINDS, answerPatch, codeHash, createRow, deskView, fail, helperMay, isHelper, isReader, isShown, nextSlot, replyPatch, staffView };

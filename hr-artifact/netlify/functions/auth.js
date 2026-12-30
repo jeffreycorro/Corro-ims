@@ -6,6 +6,7 @@ const {
   gateRequired,
   json,
   readSession,
+  sessionOf,
   safeEqual,
   sessionCookie,
   signSession,
@@ -17,6 +18,7 @@ const hrOperator = require("../lib/hr-operator");
 const { formatManilaIso } = require("../lib/manila");
 const { capabilities } = require("../lib/capabilities");
 const { attachFunctionEvent } = require("../lib/google-sa");
+const view = require("../lib/claude-view");
 
 const loginAttempts = new Map();
 
@@ -77,8 +79,39 @@ function sessionPublicFields(session, event) {
   };
 }
 
+/* Claude's view-only session is a session here too: this function changes nothing. */
+function whoIs(event) {
+  const s = sessionOf(event);
+  return s && s.view ? (view.live(s) ? s : null) : readSession(event);
+}
+
+/* Claude's own sign-in (lib/claude-view.js). view-setup turns the key in the
+   header into the hash to keep, only while no hash is kept yet. */
+function viewAction(action, event) {
+  const key = view.headerKey(event);
+  const stored = view.storedHash();
+  if (action === "view-setup") {
+    if (stored) return json(404, { error: "Unknown action" });
+    if (key.length < view.MIN_KEY) return json(400, { code: "no_key", error: "No key arrived, or it is under " + view.MIN_KEY + " characters." });
+    rateLimitLogin(event);
+    return json(200, { hash: view.hashKey(key) });
+  }
+  if (action === "view-pass") {
+    const s = whoIs(event);
+    if (!s || !s.view) return json(401, { error: "Sign in first." });
+    return json(200, { staff: view.newPass("staff", new Date()), motorpool: view.newPass("motorpool", new Date()) });
+  }
+  if (!stored) return json(404, { error: "Unknown action" });
+  if (!view.keyOk(key, stored)) {
+    rateLimitLogin(event);
+    return json(401, { error: "Invalid credentials" });
+  }
+  const s = view.payload(new Date());
+  return json(200, { authenticated: true, ...sessionPublicFields(s, event) }, { "set-cookie": sessionCookie(signSession(s), event) });
+}
+
 async function statusBody(event) {
-  const session = readSession(event);
+  const session = whoIs(event);
   return {
     authenticated: Boolean(session),
     ...sessionPublicFields(session, event),
@@ -133,6 +166,8 @@ exports.handler = async (event) => {
         { "set-cookie": sessionCookie("", event, { clear: true }) }
       );
     }
+
+    if (action === "view-setup" || action === "view-login" || action === "view-pass") return viewAction(action, event);
 
     if (action !== "login") {
       return json(400, { error: "Unknown action" });
