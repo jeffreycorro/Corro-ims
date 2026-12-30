@@ -246,3 +246,10 @@ test("the second site is built with the staff page and its own addresses", () =>
   for (const u of ["/staff", "/api/staff", "/present", "/api/slides"]) assert.ok(toml.includes('from = "' + u + '"'), u);
   assert.match(fs.readFileSync(path.join(__dirname, "../public/claude-shim.js"), "utf8"), /hr-staff\.js/);
 });
+
+test("a staff exam waits for its check, and finds the 201's own spelling of a role", () => {
+  const x = { id: "s", kind: "exam", title: "T", audience: "staff", ready: false, timeMin: 5, passing: 1, items: [{ q: "A?", opts: ["a", "b"], a: 0 }], staff: { on: true, who: "all" } };
+  assert.equal(lib.itemsOf([], [x]).length, 0);
+  assert.equal(lib.itemsOf([], [Object.assign({}, x, { ready: true })]).length, 1);
+  assert.deepEqual(page.positionsFor(["Material Officer", "Bookkeeper"], [{ position: "MATERIAL  OFFICER" }, { position: "Mason" }]), ["MATERIAL OFFICER"]);
+});

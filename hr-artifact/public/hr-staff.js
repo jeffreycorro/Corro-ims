@@ -125,9 +125,10 @@
   function sect(t, more) { return '<div class="sect-h"><h2>' + t + '</h2><span class="rule"></span>' + (more || "") + "</div>"; }
 
   function whoHtml(b) {
-    var people = shown(b, st.all), mark = toMark(b), name = {};
+    var people = shown(b, st.all), mark = toMark(b), lost = noRoleExam(b), name = {};
     b.people.forEach(function (p) { name[p.id] = p.name; });
     return (mark.length ? sect("Needs you") + table(["Name", "Exam", ""], mark.map(function (r) { return '<tr><td class="nm">' + esc(name[r.empId]) + "</td><td>" + esc(r.title) + "</td><td>" + btn("mark", "Mark the typed answers", { pri: 1, id: r.id }) + "</td></tr>"; }), "") : "")
+      + (lost.length ? '<div class="note"><b>No exam for their role yet:</b> ' + lost.map(function (p) { return esc(p.name) + " (" + esc(p.position || "no position on the 201") + ")"; }).join(", ") + ".</div>" : "")
       + sect("Who has finished", btn("all", st.all ? "Show office staff only" : "Show site workers too"))
       + table(["Name", "Position", "Sign-in", "Finished", ""], people.map(function (p) {
         var n = progress(p);
@@ -141,7 +142,7 @@
     var bad = {};
     b.problems.forEach(function (p) { bad[p.key] = p.problem; });
     var list = Object.values(S.resources).sort(function (a, c) { return (a.order || 0) - (c.order || 0); }).map(function (r) { return { key: "read:" + r.id, d: r, type: r.type || "Module", ready: !!(r.file || r.link) }; })
-      .concat(Object.values(S.exams).filter(function (x) { return x.kind === "exam"; }).sort(function (a, c) { return str(a.title).localeCompare(str(c.title)); }).map(function (x) { return { key: "exam:" + x.id, d: x, type: "Exam", ready: !!((x.items || []).length || (x.written || []).length) }; }));
+      .concat(Object.values(S.exams).filter(function (x) { return x.kind === "exam"; }).sort(function (a, c) { return str(a.title).localeCompare(str(c.title)); }).map(function (x) { return { key: "exam:" + x.id, d: x, type: "Exam", ready: !!((x.items || []).length || (x.written || []).length), wait: x.audience === "staff" && x.ready === false }; }));
     var on = list.filter(function (i) { return i.d.staff && i.d.staff.on; }), off = list.filter(function (i) { return on.indexOf(i) < 0; });
     var tools = function (i) {
       return i.type === "Exam" ? (window.hrHire ? window.hrHire.examButton(i.d) : "") : btn("edit", "Edit", { id: i.d.id }) + (window.hrHire ? window.hrHire.resourceButton(i.d) : "");
@@ -153,7 +154,7 @@
     }), "Nothing yet. Choose something below and press Give to staff.")
       + sect("Library and exams, not given yet", btn("new-module", "New module") + btn("new-exam", "New exam"))
       + table(["What", "Type", ""], off.map(function (i) {
-        return '<tr><td class="nm">' + esc(i.d.title) + "</td><td>" + esc(i.type) + '</td><td style="white-space:nowrap">' + (i.ready ? btn("give", "Give to staff", { pri: 1, id: i.key }) : pill("mut", i.type === "Exam" ? "No questions yet" : "No file or link yet") + " ") + tools(i) + "</td></tr>";
+        return '<tr><td class="nm">' + esc(i.d.title) + "</td><td>" + esc(i.type) + '</td><td style="white-space:nowrap">' + (i.wait ? pill("warn", "Questions not checked yet") + " " : i.ready ? btn("give", "Give to staff", { pri: 1, id: i.key }) : pill("mut", i.type === "Exam" ? "No questions yet" : "No file or link yet") + " ") + tools(i) + "</td></tr>";
       }), "Everything is given.");
   }
 
@@ -177,9 +178,22 @@
 
   /* ---- windows ---- */
 
+  /* The 201's own spelling of the roles an exam was written for. */
+  function positionsFor(roles, people) {
+    var want = (roles || []).map(job), out = {};
+    people.forEach(function (p) { if (want.indexOf(job(p.position)) >= 0) out[job(p.position)] = 1; });
+    return Object.keys(out);
+  }
+  /* Office staff whose position has no exam of its own, once the first role exam is given. */
+  function noRoleExam(b) {
+    var keys = b.items.filter(function (i) { var d = i.kind === "exam" && source(i.key); return d && d.staff && d.staff.who === "positions"; }).map(function (i) { return i.key; });
+    return keys.length ? b.people.filter(function (p) { return p.office && !keys.some(function (k) { return p.cells[k]; }); }) : [];
+  }
+
   function giveModal(key) {
     var d = source(key), exam = key.indexOf("exam:") === 0;
-    var s = Object.assign({ on: true, who: "office", positions: d.positions || [], round: str(new Date(Date.now() + 8 * 3600000).getUTCFullYear()), due: "", sign: !exam && /handbook|policy|code of/i.test(d.title + " " + d.type), quiz: "" }, d.staff);
+    var fits = positionsFor(d.roles, st.board.people);
+    var s = Object.assign({ on: true, who: (d.roles || []).length && d.staffRole !== "all" ? "positions" : "office", positions: fits, round: str(new Date(Date.now() + 8 * 3600000).getUTCFullYear()), due: "", sign: !exam && /handbook|policy|code of/i.test(d.title + " " + d.type), quiz: "" }, d.staff);
     var jobs = {};
     st.board.people.forEach(function (p) { if (job(p.position)) jobs[job(p.position)] = (jobs[job(p.position)] || 0) + 1; });
     (s.positions || []).forEach(function (j) { jobs[j] = jobs[j] || 0; });
@@ -189,7 +203,7 @@
     openModal({
       title: (d.staff && d.staff.on ? "Given to staff — " : "Give to staff — ") + d.title,
       body: '<div class="stack"><div class="f"><label for="stf-who">Who</label><select id="stf-who">' + opt("office", "Office staff, " + office + " people (everyone not project-based)", s.who) + opt("positions", "Only these positions", s.who) + opt("all", "Everyone, " + st.board.people.length + " people, with site workers", s.who) + "</select></div>"
-        + '<div id="stf-jobs"' + (s.who === "positions" ? "" : " hidden") + '><div style="columns:2 220px">' + Object.keys(jobs).sort().map(function (j) { return '<label style="display:flex;gap:8px;align-items:center;padding:3px 0"><input type="checkbox" class="stf-job" value="' + esc(j) + '"' + (s.positions.indexOf(j) >= 0 ? " checked" : "") + ">" + esc(j) + " (" + jobs[j] + ")</label>"; }).join("") + "</div></div>"
+        + '<div id="stf-jobs"' + (s.who === "positions" ? "" : " hidden") + '>' + ((d.roles || []).length ? '<div class="hint" style="margin:0 0 6px">Written for: ' + esc(d.roles.join(", ")) + ". Titles in the 201 can be spelled another way, so check the ticks.</div>" : "") + '<div style="columns:2 220px">' + Object.keys(jobs).sort().map(function (j) { return '<label style="display:flex;gap:8px;align-items:center;padding:3px 0"><input type="checkbox" class="stf-job" value="' + esc(j) + '"' + (s.positions.indexOf(j) >= 0 ? " checked" : "") + ">" + esc(j) + " (" + jobs[j] + ")</label>"; }).join("") + "</div></div>"
         + '<div class="grid2"><div class="f"><label for="stf-due">Finish by</label><input id="stf-due" type="date" value="' + esc(s.due) + '"></div><div class="f"><label for="stf-round">Batch</label><input id="stf-round" value="' + esc(s.round) + '" placeholder="2027"></div></div><div class="hint">A new batch name asks everyone again, for example next year. Papers of the old batch stay on file.</div>'
         + (exam ? "" : '<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="stf-sign"' + (s.sign ? " checked" : "") + '>They must sign it</label><div class="hint">The signed paper goes to the 201. If you replace the file later, they are asked to sign the new one.</div>'
           + '<div class="f"><label for="stf-quiz">Short quiz before they finish</label><select id="stf-quiz">' + opt("", "No quiz", s.quiz) + quizzes.map(function (x) { return opt(x.id, x.title, s.quiz); }).join("") + "</select></div>"
@@ -197,6 +211,8 @@
       foot: (d.staff && d.staff.on ? '<button type="button" class="btn danger" id="stf-off">Take it off the staff site</button>' : "") + '<button type="button" class="btn" id="stf-no">Cancel</button><button type="button" class="btn pri" id="stf-ok">Save</button>',
     });
     el("stf-who").onchange = function () { el("stf-jobs").hidden = this.value !== "positions"; };
+    /* A first finish date next year means next year's batch. */
+    if (!d.staff) el("stf-due").onchange = function () { if (/^20\d\d-/.test(this.value)) el("stf-round").value = this.value.slice(0, 4); };
     el("stf-no").onclick = closeModal;
     var save = function (staff, note) {
       /* the document as it is now, not as it was when this window opened */
@@ -361,5 +377,5 @@
     setInterval(function () { if (document.visibilityState === "visible" && typeof S !== "undefined" && S.ready) refresh(); }, 5 * 60000);
   }
 
-  return { VIEW: VIEW, attach: attach, cardSheet: cardSheet, employeePanel: employeePanel, fileOn: fileOn, itemCount: itemCount, progress: progress, state: st, toFile: toFile, viewHtml: viewHtml };
+  return { VIEW: VIEW, attach: attach, cardSheet: cardSheet, employeePanel: employeePanel, fileOn: fileOn, itemCount: itemCount, positionsFor: positionsFor, progress: progress, state: st, toFile: toFile, viewHtml: viewHtml };
 });

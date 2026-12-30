@@ -97,7 +97,7 @@
 </style>
 </head>
 <body>
-<header><div class="in"><span>CORCONDEV Staff<small>Corro Const. Development and Trade Corporation</small></span><button type="button" id="out" hidden>Sign out</button></div></header>
+<header><div class="in"><span>CORCONDEV Staff<small>Corro Const. Development and Trade Corporation</small></span><button type="button" id="out" style="white-space:nowrap" hidden>Sign out</button></div></header>
 <main id="app"><p class="muted">Opening…</p></main>
 <div class="poster" id="poster"></div>
 <script src="/hr-qr.js"></script>
@@ -159,7 +159,7 @@
       + '<form class="card" id="f"><div class="f"><label for="no">Employee number</label><input id="no" type="text" inputmode="numeric" autocomplete="username" placeholder="for example 1320"></div>'
       + '<div class="f"><label for="pin">PIN (6 numbers)</label><input class="pin" id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password"></div>'
       + '<div id="form-msg" aria-live="polite"></div><button class="pri" id="go">Sign in</button></form>'
-      + '<p><b>First time, or forgot your PIN?</b> Ask HR for your sign-in card, then scan its QR code.' + ceb("Unang higayon o nakalimot sa PIN? Pangayo sa HR sa imong card ug i-scan ang QR code.") + "</p>");
+      + '<p><b>First time, or forgot your PIN?</b> Ask HR for your sign-in card, then scan its QR code.' + ceb("Unang higayon o nakalimot sa PIN? Pangayo sa HR sa imong card ug i-scan ang QR code.") + "</p>" + desk());
     if (note) bad(note);
     $("f").onsubmit = function (ev) {
       ev.preventDefault();
@@ -196,6 +196,9 @@
     else if (i.due) small += '<small class="' + (i.state === "Late" ? "late" : "") + '">' + (i.state === "Late" ? "Was due " : "Finish by ") + esc(day(i.due)) + "</small>";
     return '<div class="task"><span class="n">' + esc(i.title) + small + "</span>" + open + "</div>";
   }
+  /* Shown once the message desk is on this site (applicant-site/build.js turns it on). */
+  var DESK = false;
+  function desk() { return DESK ? '<section class="card"><h2>Message to management</h2><div class="task"><span class="n">A request, a concern or an idea<small>You can send it without your name.</small></span><a class="btn" href="/desk" rel="noreferrer">Open</a></div></section>' : ""; }
   function home() {
     out.hidden = false;
     document.title = "My page · CORCONDEV Staff";
@@ -204,7 +207,7 @@
     page("<h1>" + esc(H.name) + '</h1><p class="meta">' + esc([H.position, H.empNo ? "Employee no. " + H.empNo : ""].filter(Boolean).join(" · ")) + "</p>"
       + '<section class="card"><h2>To do' + (todo.length ? " (" + todo.length + ")" : "") + "</h2>" + (todo.map(taskRow).join("") || "<p>" + (done.length ? "You finished everything. Thank you." + ceb("Nahuman na nimo ang tanan. Salamat.") : "HR has not given you anything yet." + ceb("Wala pay gihatag ang HR.")) + "</p>") + "</section>"
       + (done.length ? '<section class="card"><h2>Finished</h2>' + done.map(taskRow).join("") + "</section>" : "")
-      + (H.qr ? '<section class="card"><h2>QR codes</h2><div class="task"><span class="n">Time in, time out and site report<small>Show them on this screen, or print them for a site</small></span><a class="btn" href="#qr">Open QR codes</a></div></section>' : ""));
+      + (H.qr ? '<section class="card"><h2>QR codes</h2><div class="task"><span class="n">Time in, time out and site report<small>Show them on this screen, or print them for a site</small></span><a class="btn" href="#qr">Open QR codes</a></div></section>' : "") + desk());
   }
 
   /* ---- QR codes ---- */
