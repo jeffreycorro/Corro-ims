@@ -23,7 +23,6 @@ function world() {
     patch: async (row, p) => { const r = w.rows.find((x) => x.id === row.id && x.rev === row.rev); if (!r) return null; Object.assign(r, structuredClone(p), { rev: r.rev + 1 }); return structuredClone(r); },
     list: async () => structuredClone(w.rows), /* unfiltered on purpose: the handler must filter too */
     employeeNo: async (id) => (id === "e1" ? "9001" : ""),
-    employeeName: async (no) => (no === "9001" ? "Cruz, Ben Santos" : ""),
   };
   const handler = makeHandler({ store, now: () => new Date(w.at), session: () => { w.asked += 1; return w.who; }, pass: (p) => (p === "good" ? { empId: "e1", name: "Cruz, Ben Santos" } : null) });
   w.post = async (body, headers) => { const r = await handler({ httpMethod: "POST", headers: headers || { "x-forwarded-for": "203.0.113.77", "user-agent": "SecretPhone/9", cookie: "hr_session=who-i-am" }, body: JSON.stringify(body) }); return { status: r.statusCode, body: JSON.parse(r.body), raw: r.body }; };
@@ -112,13 +111,14 @@ test("the sender reads the reply with the code, typed loosely, and a wrong code 
   for (const c of ["", "ABCD", "AAAA-AAAA-AAAA", id]) assert.equal((await w.post({ action: "check", code: c })).status, 404);
 });
 
-test("a typed name needs an ID number, and Jeffrey sees if it agrees with the 201", async () => {
+test("a typed name is refused: only the staff sign-in gives a name", async () => {
   const w = world();
-  const ask = { action: "send", kind: "idea", text: "Label the shelves." };
-  assert.equal((await w.post({ ...ask, named: true, name: "Ben Cruz" })).status, 400);
-  assert.equal((await w.post({ ...ask, named: true, name: "Ben Cruz", empNo: "9001" })).status, 200);
-  assert.equal((await w.post({ ...ask, named: true, name: "Ana Reyes", empNo: "9001" })).status, 200);
-  assert.deepEqual((await w.as(CEO, { action: "list" })).body.messages.map((m) => m.match), [true, false], "named messages show at once");
+  const ask = { action: "send", kind: "idea", text: "Label the shelves.", named: true };
+  const out = await w.post({ ...ask, name: "Ben Cruz", empNo: "9001" });
+  assert.deepEqual([out.status, out.body.code, w.rows.length], [401, "sign_in", 0]);
+  assert.equal((await w.post({ ...ask, pass: "good" })).status, 200);
+  const m = (await w.as(CEO, { action: "list" })).body.messages;
+  assert.deepEqual([m.length, m[0].name, m[0].empNo, m[0].signedIn], [1, "Cruz, Ben Santos", "9001", true], "named messages show at once");
 });
 
 test("a signed-in name comes from the pass, not from what was typed", async () => {
@@ -142,6 +142,7 @@ test("the page sends no cookie, keeps nothing, and is wired on both sites", () =
   const page = read("public/desk.html");
   assert.match(page, /credentials: "omit"/);
   assert.doesNotMatch(page, /localStorage|sessionStorage|document\.cookie|indexedDB|https?:\/\//);
+  assert.doesNotMatch(page, /id="name"/);
   assert.equal(page.split('"/.netlify/functions/desk"').length, 2);
   assert.match(read("public/claude-shim.js"), /"\/hr-desk\.js"/);
   for (const t of ["netlify.toml", "applicant-site/netlify.toml"]) assert.match(read(t), /to = "\/desk\.html"/);

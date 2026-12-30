@@ -387,7 +387,7 @@ HR makes slides at `/presentations` on the staff site (corcondev-applicants), no
 - Anonymous: no name, ID number, IP, device or time sent is stored. Readers get it at the next 8 AM, 12 NN or 5 PM. Anything a reader sees must come from visible messages only, or it gives away the time.
 - Do not add to this function: a log line, a `created_at`, a cookie read on the staff actions, or the code in an address.
 - What remains: Netlify's own request log keeps the address and time of visits for a while; only someone with the Netlify account can open it. It has no message text or name.
-- A name comes from the staff sign-in (a ten-minute pass from `/api/staff`), or is typed; HR sees which, and whether a typed name agrees with the 201.
+- A name and ID number come only from the staff sign-in (a ten-minute pass from `/api/staff`), locked, never typed (Jeffrey, 30 Dec 2026: "name and id number should be locked"). Do not put a list of staff on this page: it opens without a sign-in.
 
 ## The short menu (2026-12-30)
 
