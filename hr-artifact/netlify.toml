@@ -194,3 +194,9 @@
   from = "/dm"
   to = "/dm.html"
   status = 200
+
+# Presentations, slides only: corcondev-hr.netlify.app/present#t=<token> (no login, 2026-12-30).
+[[redirects]]
+  from = "/present"
+  to = "/present.html"
+  status = 200
