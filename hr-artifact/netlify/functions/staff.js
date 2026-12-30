@@ -41,6 +41,7 @@ const slides = require("../lib/slides");
 const asks = require("../lib/asks");
 const heads = require("../lib/heads");
 const { recordHtml } = require("../lib/hire-record");
+const view = require("../lib/claude-view");
 
 const ACCESS = "/rest/v1/hr_staff_access";
 const RECORDS = "/rest/v1/hr_staff_records";
@@ -134,6 +135,7 @@ function makeHandler(deps) {
 
   /* The person behind the cookie: still at work, and the PIN not replaced since. */
   async function me(event) {
+    if (lib.readViewCookie(event, now(), secret)) return { e: lib.VIEWER, access: { can_qr: true, can_head: true }, view: true };
     const c = lib.readCookie(event, secret);
     if (!c) return null;
     const got = await Promise.all([staffNow(), store.access(c.empId)]);
@@ -410,6 +412,7 @@ function makeHandler(deps) {
     return (await store.patch(row, patch)) ? json(200, { ok: true }) : busy();
   }
 
+  const VIEW_READS = ["home", "module", "asks", "heads", "exam", "slides-pass"];
   const HEAD = ["head", "head-list", "head-get", "head-back", "raise-filed", "eval-ask", "eval-drop", "eval-take", "eval-filed"];
   const HR = HEAD.concat(["board", "codes", "qr", "retake", "answers", "mark", "filed", "ask-list", "ask-get", "ask-take", "ask-filed", "ask-answer"]);
   return async function handler(event) {
@@ -435,9 +438,15 @@ function makeHandler(deps) {
       if (action === "code") return await code(body);
       if (action === "claim") return await claim(body, event);
       if (action === "login") return await login(body, event);
+      if (action === "view-enter") {
+        if (!view.readPass(body.pass, "staff", secret)) return wall();
+        return json(200, { ok: true }, { "set-cookie": lib.viewCookie(now(), event, secret) });
+      }
       if (action === "logout") return json(200, { ok: true }, { "set-cookie": lib.clearCookie(event) });
       const who = await me(event);
       if (!who) return wall();
+      /* Claude's view-only sign-in: nobody on the 201, and it can only look. */
+      if (who.view && VIEW_READS.indexOf(action) < 0) return json(403, { code: "view_only", error: "This sign-in can only look. Nothing was changed." });
       if (action === "home") return json(200, { ok: true, home: await home(who) });
       if (action === "pass") return json(200, { ok: true, name: lib.line(who.e.name), empNo: lib.line(who.e.empNo, 20), pass: lib.newPass(who.e, now(), secret) });
       if (action === "slides-pass") {
@@ -470,5 +479,5 @@ function makeHandler(deps) {
   };
 }
 
-exports.handler = makeHandler();
+exports.handler = require("../lib/claude-view").guard(makeHandler(), { get: true, reads: ["board", "answers", "ask-list", "ask-get", "head-list", "head-get"] });
 exports.makeHandler = makeHandler;

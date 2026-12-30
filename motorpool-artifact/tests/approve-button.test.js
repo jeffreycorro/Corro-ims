@@ -251,7 +251,7 @@ function browser() {
     URLSearchParams,
     Map,
     Set,
-    Option(text, value) {
+    Option: function Option(text, value) {
       const node = createElement("option");
       node.textContent = text;
       node.value = value == null ? text : value;
@@ -314,7 +314,7 @@ function decisionButton(root) {
 function field(root, placeholder) {
   let found = null;
   walk(root, (node) => {
-    if (!found && node.tagName === "INPUT" && node.placeholder === placeholder) found = node;
+    if (!found && (node.placeholder === placeholder || node.getAttribute("placeholder") === placeholder)) found = node;
   });
   return found;
 }

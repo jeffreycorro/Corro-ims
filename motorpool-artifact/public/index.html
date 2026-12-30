@@ -1488,6 +1488,72 @@ function fillRequesterSelect(sel, current, opts){
   sel.value=ok?want:"";
   sel._reqOpts=opts;
 }
+/* A person's name is picked from HR's 201 list with the employee number beside it, never typed
+   (Jeffrey, 30 Dec 2026). opts.outsider: the box may hold someone who isn't staff; that choice opens a small box. */
+var OUTSIDER_OPT="__not_staff__";
+function staffBox(current, opts){
+  opts=opts||{};
+  var api=requesterApi(), sel=el("select"), last="";
+  sel.pick=function(name){
+    var known=name&&api&&api.resolve?api.resolve(name, rosterDoc()):null;
+    var v=known?known.name:String(name||"").trim();
+    if(v && ![].some.call(sel.options,function(o){ return o.value===v; })) sel.add(new Option(known?api.label(known):v, v), sel.options[1]||null);
+    sel.value=last=v;
+  };
+  sel.appendChild(new Option(opts.ph||"— pick a person —",""));
+  (api&&api.choices?api.choices(rosterDoc()):[]).forEach(function(p){ sel.appendChild(new Option(api.label(p), p.name)); });
+  if(opts.outsider) sel.appendChild(new Option("Not staff ("+opts.outsider+")…",OUTSIDER_OPT));
+  sel.pick(current);
+  sel.addEventListener("change",function(ev){
+    if(sel.value!==OUTSIDER_OPT){ last=sel.value; return; }
+    ev.stopImmediatePropagation();
+    sel.value=last;
+    var box=el("input"), done=false;
+    box.placeholder="Name of the "+opts.outsider+", then Enter"; box.style.marginTop="6px";
+    function take(){
+      if(done) return; done=true;
+      var n=box.value.replace(/\s+/g," ").trim(); box.remove();
+      if(!n) return;
+      sel.pick(n);
+      sel.dispatchEvent(new Event("input",{bubbles:true})); sel.dispatchEvent(new Event("change",{bubbles:true}));
+    }
+    box.addEventListener("blur",take);
+    box.addEventListener("keydown",function(e){ if(e.key==="Enter"){ e.preventDefault(); take(); } });
+    sel.insertAdjacentElement("afterend",box); box.focus();
+  });
+  return sel;
+}
+/* "Your name" is the person signed in. A name already on the record stays. Only a sign-in with no name picks one. */
+function meBox(kept){
+  if(!signedInName()) return staffBox(kept);
+  var i=el("input"); i.value=String(kept||"").trim()||signedInName(); i.readOnly=true; i.title="The person signed in";
+  return i;
+}
+/* Who approves: only the names on the approver list. An approver who is signed in is already chosen and cannot be changed.
+   canRefuse adds the person signed in, since anyone may reject with a reason; an approval under that name is still refused. */
+function approverBox(canRefuse){
+  var me=signedInName(), mine=namedApprover(me), sel=el("select");
+  sel.setAttribute("placeholder","Jeffrey James M. Corro or Carmel");
+  if(mine.ok){ sel.appendChild(new Option(mine.name,mine.name)); sel.value=mine.name; sel.disabled=true; return sel; }
+  sel.appendChild(new Option("— pick the approver —",""));
+  var list=typeof MotorpoolApprovers!=="undefined"&&MotorpoolApprovers&&MotorpoolApprovers.approverRoster?MotorpoolApprovers.approverRoster():[];
+  list.forEach(function(p){ sel.appendChild(new Option(p.name,p.name)); });
+  if(canRefuse&&me) sel.appendChild(new Option(me+" (to reject only)",me));
+  return sel;
+}
+async function loadStaff(){
+  try{
+    var res=await fetch("/.netlify/functions/staff",{credentials:"include",headers:{accept:"application/json"}});
+    if(!res.ok) return [];
+    var got=await res.json();
+    return Array.isArray(got.people)?got.people:[];
+  }catch(e){ return []; }
+}
+function applyRoster(){
+  var api=requesterApi(), doc=S.requesterDoc||{names:[],aliases:{}};
+  S.requesters=api&&api.withStaff?api.withStaff(doc, S.staff):doc;
+  publishRoster();
+}
 function requesterSelect(current, opts){
   var sel=el("select");
   sel.multiple=false;
@@ -1497,7 +1563,7 @@ function requesterSelect(current, opts){
 }
 function attachAddName(field, sel){
   if(!isRosterAdmin()||!field||!sel) return;
-  var add=el("button","btn sm","Add name…");
+  var add=el("button","btn sm","Add someone who isn't staff…");
   add.type="button";
   add.style.marginTop="6px";
   add.addEventListener("click",function(ev){
@@ -1517,16 +1583,11 @@ function askAddRequester(after){
   var m=el("div","modal"); m.id="addReqSheet";
   var sheet=el("div","sheet"); sheet.style.maxWidth="480px";
   var b=el("div"); b.style.padding="var(--space-5) var(--space-6)";
-  b.appendChild(el("h3",null,"Add name"));
-  b.appendChild(el("div","hint","One person on the requester roster. Staff pick this name. They cannot type a different one."));
+  b.appendChild(el("h3",null,"Add someone who isn't staff"));
+  b.appendChild(el("div","hint","An outside company or a department. Staff come from HR's 201 list by themselves, with their employee number."));
   function fld(l,n){ var x=el("div","field"); x.style.marginTop="var(--space-3)"; x.appendChild(el("label",null,l)); x.appendChild(n); return x; }
-  var nameIn=el("input"); nameIn.placeholder="Surname, Given M.";
-  var empIn=el("input"); empIn.placeholder="optional";
-  var st=el("select");
-  ["Active","Separated","External"].forEach(function(s){ st.appendChild(new Option(s,s)); });
+  var nameIn=el("input"); nameIn.placeholder="Company or department";
   b.appendChild(fld("Name", nameIn));
-  b.appendChild(fld("Employee no.", empIn));
-  b.appendChild(fld("Status", st));
   var msg=el("div","hint"); msg.style.marginTop="var(--space-2)";
   b.appendChild(msg);
   var acts=el("div"); acts.style.cssText="display:flex;gap:var(--space-2);justify-content:flex-end;margin-top:var(--space-4)";
@@ -1537,11 +1598,13 @@ function askAddRequester(after){
     var api=requesterApi();
     if(!api){ msg.textContent="The roster did not load."; msg.style.color="var(--danger)"; return; }
     var next;
-    try{ next=api.appendName(rosterDoc(),{name:nameIn.value, empNo:empIn.value, status:st.value}); }
+    var staff=api.resolve(nameIn.value, rosterDoc());
+    if(staff && staff.empNo){ msg.textContent=api.label(staff)+" is on HR's list already. Pick the name there."; msg.style.color="var(--danger)"; return; }
+    try{ next=api.appendName(S.requesterDoc,{name:nameIn.value, status:"External"}); }
     catch(err){ msg.textContent=(err&&err.message)||"Could not add that name."; msg.style.color="var(--danger)"; return; }
     go.disabled=true;
-    S.requesters=next;
-    publishRoster();
+    S.requesterDoc=next;
+    applyRoster();
     try{ await writeDoc(PATHS.requesters,{names:next.names, aliases:next.aliases||{}}); }
     catch(err){ go.disabled=false; msg.textContent="Saved on this device only."; msg.style.color="var(--danger)"; }
     var stored=commitRequester(canon(nameIn.value));
@@ -1566,7 +1629,7 @@ function requesterRosterCard(){
   hd.appendChild(el("span","note", all.length+" on the roster"));
   card.appendChild(hd);
   var bd=el("div","bd");
-  bd.appendChild(el("div","hint","Settings for Requested by. The list is config/requesters. Separated people stay off new VRFs and still show on old ones. Staff get a single choice — no typed name."));
+  bd.appendChild(el("div","hint","Names and employee numbers come from HR's 201 list. To correct one, HR corrects the 201 file. Only outside companies and departments are added here."));
   if(!all.length) bd.appendChild(el("div","hint","No names yet."));
   else{
     all.forEach(function(p){
@@ -1574,7 +1637,7 @@ function requesterRosterCard(){
       bd.appendChild(el("div",null, line+" · "+(p.status||"Active")));
     });
   }
-  var add=el("button","btn","Add name…");
+  var add=el("button","btn","Add someone who isn't staff…");
   add.type="button";
   add.style.marginTop="var(--space-3)";
   add.addEventListener("click",function(){ askAddRequester(function(){ render(); }); });
@@ -3555,9 +3618,12 @@ async function loadAll(){
   }
   var issuedDoc = await readDoc("config/issued");
   S.issued=(issuedDoc&&issuedDoc.numbers)?issuedDoc:{numbers:{}};
+  var staffAsked = loadStaff();
   var reqDoc = await readDoc(PATHS.requesters);
   S.requesters=(requesterApi()&&requesterApi().normalize)?requesterApi().normalize(reqDoc):{names:[], aliases:{}};
-  publishRoster();
+  S.requesterDoc=S.requesters;
+  S.staff=await staffAsked;
+  applyRoster();
   var cfg = await readDoc(PATHS.cfg);
   if(cfg) S.cfg = {nextVrf: cfg.nextVrf||5793, pass: cfg.pass||null, fuel: cfg.fuel||null,
     varianceTol: (typeof cfg.varianceTol==="number")?cfg.varianceTol:VARIANCE_TOL_DEFAULT,
@@ -5204,7 +5270,7 @@ function appendSpendVarianceApproval(host, entry){
   });
   (lines&&lines.lines||[]).forEach(function(text){ bd.appendChild(el("div",null,text)); });
   bd.appendChild(el("div","hint","This VRF is not closed yet. Jeffrey James M. Corro or Carmel approves the variance. Any other name, or a bare \"api\", is refused."));
-  var name=el("input"); name.placeholder="Jeffrey James M. Corro or Carmel"; name.value=signedInName();
+  var name=approverBox();
   name.setAttribute("data-spend-variance-approver","1");
   var row=el("div","field"); row.style.marginTop="var(--space-3)"; row.style.maxWidth="360px";
   row.appendChild(el("label",null,"Approved by")); row.appendChild(name);
@@ -5255,7 +5321,7 @@ function appendVarianceApproval(host, reserve, canApprove){
     bd.appendChild(el("div","hint","The office approves this variance. Until then the liquidated VRF can be previewed, not printed. The original approved print is still available."));
     card.appendChild(bd); host.appendChild(card); return;
   }
-  var name=el("input"); name.placeholder="Jeffrey James M. Corro or Carmel"; name.value=signedInName();
+  var name=approverBox();
   var note=el("input"); note.placeholder="note";
   var row=el("div","f3"); row.style.marginTop="var(--space-3)";
   function fld(l,n){ var x=el("div","field"); x.appendChild(el("label",null,l)); x.appendChild(n); return x; }
@@ -6932,9 +6998,7 @@ function appendLiquidationAttachments(host, entry){
   fi.style.cssText="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0";
   var cap=el("input");
   cap.placeholder="what this shows, e.g. official receipt";
-  var by=el("input");
-  by.placeholder="your name";
-  by.value=typeof signedInName==="function"?signedInName():"";
+  var by=meBox();
   var btnWrap=el("div","field");
   btnWrap.appendChild(el("label",null,"Add to this liquidation"));
   var btn=el("button","btn","Liquidation attachments");
@@ -8859,7 +8923,7 @@ function askVoidRequested(entry, after){
   var no=r.vrfNo?("VRF "+r.vrfNo):("RSV-"+r.no);
   b.appendChild(el("h3",null,"Cancel "+no));
   b.appendChild(el("div","hint","The request stays on file with status Cancelled. A reason is required. This does not delete it."));
-  var who=el("input"); who.placeholder="your name"; who.value=signedInName();
+  var who=meBox();
   var why=el("input"); why.placeholder="why this request is void";
   function fld(l,n){ var x=el("div","field"); x.style.marginTop="var(--space-3)"; x.appendChild(el("label",null,l)); x.appendChild(n); return x; }
   b.appendChild(fld("Cancelled by", who));
@@ -10750,7 +10814,7 @@ async function liqProofPanel(entry, body, reopen){
   var f1=el("div","f3"); f1.style.marginTop="var(--space-3)";
   var fi=el("input"); fi.type="file"; fi.multiple=true; fi.accept=VL.PROOF_ACCEPT;
   var cap=el("input"); cap.placeholder=kind==="withdrawal slip"?"e.g. withdrawal slip #123":"e.g. OR 004512 — Kapitan";
-  var who=el("input"); who.placeholder="your name"; who.value=rec.by||L.by||"";
+  var who=meBox(rec.by||L.by);
   f1.appendChild(fld("Upload "+kind,fi,"Photo or PDF from this phone or computer."));
   f1.appendChild(fld("Caption",cap)); f1.appendChild(fld("Liquidated by",who));
   bd.appendChild(f1);
@@ -10946,7 +11010,8 @@ function render(){
   $("#crumb").textContent = S.db ? "" : "offline copy";
   var v=$("#view"); v.innerHTML="";
   if(!S.ready){ v.appendChild(el("div","empty","Opening the workbook…")); return; }
-  if(isOffice && !S.office){ v.appendChild(gateView()); return; }
+  /* Claude's view-only sign-in reads the office pages; the server refuses its changes. */
+  if(isOffice && !S.office && !(window.__mpAuth&&window.__mpAuth.viewOnly)){ v.appendChild(gateView()); return; }
   var fn={yard:yardView,ask:askView,remind:remindView,rsv:rsvView,approve:approveView,vrf:vrfView,fuel:fuelView,down:downView,
     tasks:tasksView,store:storeView,inv:invView,vrflog:vrfLogView,parts:partsView,fleet:fleetView,
     spend:spendView,vrfrpt:vrfReportView,cxllog:vrfCancelLogView,unliq:unliqView,fuelecon:fuelEconView,fuelaudit:fuelAuditView,consume:consumeView,plan:planView,health:healthView}[S.view]||yardView;
@@ -12058,8 +12123,7 @@ function fuelGatePanel(state,onChange,opts){
       rs.value=state.override?state.override.reason:"";
       var nt=el("input"); nt.placeholder="what actually happened";
       nt.value=state.override?state.override.note:"";
-      var wh=el("input"); wh.placeholder="your name";
-      wh.value=state.override?state.override.by:"";
+      var wh=meBox(state.override?state.override.by:"");
       r1.appendChild(f3("Reason",rs)); r1.appendChild(f3("Note",nt));
       r1.appendChild(f3(asBypass?"Logged by":"Approved by",wh));
       ob.appendChild(r1);
@@ -12662,7 +12726,7 @@ function openReserve(no,asApprover){
     jt.placeholder="What changed on the job — extra parts found, price moved, scope grew.";
     var jf=el("div","field"); jf.appendChild(el("label",null,"Explanation")); jf.appendChild(jt);
     jb.appendChild(jf);
-    var jw=el("input"); jw.placeholder="your name"; jw.value=r.justifiedBy||"";
+    var jw=meBox(r.justifiedBy);
     var jwf=el("div","field"); jwf.style.cssText="max-width:280px;margin-top:var(--space-3)";
     jwf.appendChild(el("label",null,"Written by")); jwf.appendChild(jw);
     jb.appendChild(jwf);
@@ -12701,7 +12765,7 @@ function openReserve(no,asApprover){
         dec.appendChild(wn);
       }
       var dn=el("input"); dn.placeholder="anything you want on the record";
-      var dw=el("input"); dw.placeholder="your name";
+      var dw=meBox();
       var dr=el("div","f3");
       function f5(l,n){ var x=el("div","field"); x.appendChild(el("label",null,l)); x.appendChild(n); return x; }
       dr.appendChild(f5("Note",dn)); dr.appendChild(f5("Closed by",dw));
@@ -12751,9 +12815,7 @@ function openReserve(no,asApprover){
       if(h) x.appendChild(el("div","hint",h)); return x; }
     var ab2=el("input"); ab2.type="number"; ab2.step="100"; ab2.value=moneyNum(r.budget)>0?String(moneyNum(r.budget)):"";
     var an=el("input"); an.placeholder="note";
-    var aw=el("input"); aw.type="text"; aw.placeholder="Jeffrey James M. Corro or Carmel";
-    var signedApprover=namedApprover(signedInName());
-    if(signedApprover.ok) aw.value=signedApprover.name;
+    var aw=approverBox(true);
     ar.appendChild(f6("Approved budget",ab2,"Asked for "+peso(r.budget)+". Change it to approve a different figure."));
     ar.appendChild(f6("Note",an)); ar.appendChild(f6("Approved by",aw));
     acb.appendChild(ar);
@@ -13190,7 +13252,7 @@ function tasksView(){
   function fld(l,n){ var x=el("div","field"); x.appendChild(el("label",null,l)); x.appendChild(n); return x; }
   var r1=el("div","f3");
   var ti=el("input"); ti.placeholder="what needs doing";
-  var as=el("input"); as.placeholder="who is on it";
+  var as=staffBox("",{outsider:"outside mechanic"});
   var du=el("input"); du.type="date";
   r1.appendChild(fld("Task",ti)); r1.appendChild(fld("Assigned to",as)); r1.appendChild(fld("Due",du));
   b.appendChild(r1);
@@ -13362,7 +13424,7 @@ function openTask(no){
   var eb=el("div","bd");
   var ti=el("input"); ti.value=t.title||"";
   var de=el("textarea"); de.rows=3; de.value=t.detail||"";
-  var as=el("input"); as.value=t.assigned||"";
+  var as=staffBox(t.assigned,{outsider:"outside mechanic"});
   var tvs=unitPicker(t.vehicle||"",null,{hint:"Leave it blank if the task is not about one unit."});
   var pr=el("select"); ["Normal","High","Urgent"].forEach(function(x){
     pr.appendChild(new Option(x,x)); }); pr.value=t.priority||"Normal";
@@ -13387,7 +13449,7 @@ function openTask(no){
   taskEditProjF.style.marginTop="var(--space-3)";
   eb.appendChild(taskEditProjF);
   if(done){
-    [ti,de,as,du].forEach(function(x){ x.readOnly=true; });
+    [ti,de,as,du].forEach(function(x){ x.readOnly=true; if(x.tagName==="SELECT") x.disabled=true; });
     [pr,ca].forEach(function(x){ x.disabled=true; });
   }else{
     var esave=el("div","row"); esave.style.marginTop="var(--space-4)";
@@ -13417,7 +13479,7 @@ function openTask(no){
   var gal=el("div","pgrid"); gal.appendChild(el("div","hint","Loading…"));
   pb.appendChild(gal);
   var links=el("div"); pb.appendChild(links);
-  var cby=el("input"); cby.placeholder="who did it";
+  var cby=staffBox("",{outsider:"outside mechanic"});
   var closeBtn=el("button","btn pri","Mark it done");
   var closeWhy=el("div","hint");
   function syncClose(){
@@ -13441,7 +13503,7 @@ function openTask(no){
     });
   }
 
-  var aby=el("input"); aby.placeholder="your name";
+  var aby=meBox();
   if(!done){
     var ar=el("div","f3"); ar.style.marginTop="var(--space-4)";
     var afi=el("input"); afi.type="file"; afi.multiple=true; afi.accept=MEDIA_ACCEPT;
@@ -13474,7 +13536,7 @@ function openTask(no){
       amsg.textContent=failMsg;
       amsg.style.color=failMsg?"var(--danger)":"";
       acap.value=""; afi.value="";
-      if(!cby.value.trim()) cby.value=aby.value;
+      if(!cby.value.trim()) cby.pick(aby.value);
       paintAtt(); syncClose();
     });
     arow.appendChild(apb); arow.appendChild(amsg);
@@ -13501,7 +13563,7 @@ function openTask(no){
       await addLink(owner,{url:lu.value.trim(),linkKind:lk.value,
         caption:lc.value.trim(),by:aby.value.trim()});
       lb.disabled=false; lmsg.textContent=""; lu.value=""; lc.value="";
-      if(!cby.value.trim()) cby.value=aby.value;
+      if(!cby.value.trim()) cby.pick(aby.value);
       paintAtt(); syncClose();
     });
     lrow.appendChild(lb); lrow.appendChild(lmsg);
@@ -13854,7 +13916,7 @@ function openReceiveItems(){
   var sup=el("select");
   bindSupplierSelect(sup, "bulk", "", null);
   var ref=el("input"); ref.placeholder="PO, VRF, DR, or invoice no.";
-  var who=el("input"); who.placeholder="name";
+  var who=staffBox();
   var notes=el("textarea"); notes.rows=2; notes.placeholder="optional";
   var link=el("input"); link.placeholder="https://…";
   var newBox=el("div","f2"); newBox.style.marginTop="var(--space-3)";
@@ -16561,7 +16623,7 @@ function askMarkDuplicate(entry, after){
   var row=el("div","f3"); row.style.marginTop="var(--space-4)";
   function fld(l,n){ var x=el("div","field"); x.appendChild(el("label",null,l)); x.appendChild(n); return x; }
   var kept=el("input"); kept.placeholder="5855"; kept.value=earliest?String(earliest.vrf):"";
-  var who=el("input"); who.placeholder="your name"; who.value=signedInName();
+  var who=meBox();
   var why=el("input"); why.placeholder="Duplicate of VRF 5855";
   function syncNote(){
     var n=String(kept.value||"").replace(/\D/g,"");
@@ -17148,7 +17210,7 @@ function openSupplierEdit(no, opts, after){
   }
   var byF=el("div","field"); byF.style.cssText="margin-top:var(--space-3);max-width:280px";
   byF.appendChild(el("label",null,"Your name"));
-  var byIn=el("input"); byIn.value=signedInName(); byIn.placeholder="your name";
+  var byIn=meBox();
   byF.appendChild(byIn); b.appendChild(byF);
   var prior=(r.audit||[]).filter(function(n){ return n&&n.field==="supplier"; });
   if(prior.length){
@@ -17726,7 +17788,7 @@ function openAmountEdit(no, opts, after){
   b.appendChild(grand);
   var byF=el("div","field"); byF.style.cssText="margin-top:var(--space-3);max-width:280px";
   byF.appendChild(el("label",null,"Your name"));
-  var byIn=el("input"); byIn.value=signedInName(); byIn.placeholder="your name";
+  var byIn=meBox();
   byF.appendChild(byIn); b.appendChild(byF);
   var prior=(r.audit||[]).filter(function(n){ return n&&amountAuditField(n.field); });
   if(prior.length){
@@ -18194,7 +18256,7 @@ function openLineItemEdit(no, opts, after){
   b.appendChild(totalEl);
   var byF=el("div","field"); byF.style.cssText="margin-top:var(--space-3);max-width:280px";
   byF.appendChild(el("label",null,"Your name"));
-  var byIn=el("input"); byIn.value=signedInName(); byIn.placeholder="your name";
+  var byIn=meBox();
   byF.appendChild(byIn); b.appendChild(byF);
   var prior=(r.audit||[]).filter(function(n){ return n&&(itemAuditField(n.field)||amountAuditField(n.field)||n.field==="supplier"); });
   if(prior.length){
@@ -18474,7 +18536,7 @@ function openVrfEdit(entry, after){
   b.appendChild(srcRow);
   var byF=el("div","field"); byF.style.cssText="margin-top:var(--space-3);max-width:280px";
   byF.appendChild(el("label",null,"Your name"));
-  var byIn=el("input"); byIn.value=signedInName(); byIn.placeholder="signed-in name";
+  var byIn=meBox();
   byF.appendChild(byIn); b.appendChild(byF);
   var prior=vrfAuditList(entry);
   if(prior.length){
@@ -19130,9 +19192,7 @@ function openVrf(entry,tab){
         var roRow=el("div","row"); roRow.style.cssText="margin-top:var(--space-2);align-items:flex-end";
         var roNameWrap=el("div","field"); roNameWrap.style.maxWidth="240px";
         roNameWrap.appendChild(el("label",null,"Your name"));
-        var roName=el("input");
-        roName.placeholder="your name";
-        roName.value=signedInName();
+        var roName=meBox();
         roName.setAttribute("aria-label","Your name");
         roNameWrap.appendChild(roName);
         var roWhyWrap=el("div","field"); roWhyWrap.style.flex="1";
@@ -19560,7 +19620,7 @@ function openVrf(entry,tab){
       [cHow].concat(wSel?[wSel]:[]).forEach(function(x){ x.addEventListener("change",function(){ syncLiq(); }); });
       var lrow=el("div","f3"); lrow.style.marginTop="var(--space-4)";
       function lf3(l,n){ var x=el("div","field"); x.appendChild(el("label",null,l)); x.appendChild(n); return x; }
-      var lby=el("input"); lby.placeholder="your name"; lby.value=signedInName();
+      var lby=meBox();
       var lnt=el("input"); lnt.placeholder="anything that changed against the estimate";
       var lvc=el("input");
       lvc.placeholder="Petty cash, GCash, or check voucher no.";
@@ -19706,7 +19766,7 @@ function openVrf(entry,tab){
     function f2(l,n){ var x=el("div","field"); x.appendChild(el("label",null,l)); x.appendChild(n); return x; }
     var fi=el("input"); fi.type="file"; fi.accept="image/*"; fi.multiple=true;
     var cap=el("input"); cap.placeholder="what these show, e.g. Petron receipt";
-    var by=el("input"); by.placeholder="your name"; by.value=signedInName();
+    var by=meBox();
     upRow.appendChild(f2("Add photos",fi)); upRow.appendChild(f2("Caption",cap)); upRow.appendChild(f2("Added by",by));
     body.appendChild(upRow);
     var status=el("div","hint"); status.style.marginTop="var(--space-2)"; body.appendChild(status);
@@ -20031,17 +20091,11 @@ function vrfView(){
   if(rIn.value) syncRequester();
   var rField=fld("Requested by",rIn);
   attachAddName(rField, rIn);
-  rField.appendChild(el("div","hint", isRosterAdmin()?"One person. Add name… puts them on the roster.":"One person from the roster."));
+  rField.appendChild(el("div","hint", "One person from HR's list."));
   hb2.appendChild(rField);
-  var drvIn=el("input"); drvIn.value=d.driver||""; drvIn.placeholder="driver on this fuel VRF";
-  drvIn.setAttribute("list","drv-list");
-  var drvList=document.createElement("datalist"); drvList.id="drv-list";
-  (S.drivers||[]).forEach(function(x){
-    if(x&&x.name) drvList.appendChild(new Option(x.name,x.name));
-  });
-  drvIn.addEventListener("input",function(){ d.driver=drvIn.value; refreshGate(); });
+  var drvIn=staffBox(d.driver,{ph:"— driver on this fuel VRF —",outsider:"hired driver"});
+  drvIn.addEventListener("change",function(){ d.driver=drvIn.value; refreshGate(); });
   var drvWrap=fld("Driver",drvIn);
-  drvWrap.appendChild(drvList);
   drvWrap.appendChild(el("div","hint","Required when this VRF has a fuel line. Older fuel VRFs with no driver on file show n/a."));
   hb2.appendChild(drvWrap);
   var plate=el("input"); plate.readOnly=true; plate.className="mono";
@@ -20974,7 +21028,7 @@ function fuelView(){
   }
   cn.addEventListener("input",paintDispensePrice);
   paintDispensePrice();
-  var op=el("input"); op.placeholder="operator / driver";
+  var op=staffBox("",{outsider:"hired driver"});
   form2.appendChild(fld("Containers",cn)); form2.appendChild(fld("Litres",lt)); form2.appendChild(fld("Released to",op));
   fb.appendChild(form2);
   var formPrice=el("div","f3"); formPrice.style.marginTop="10px";
@@ -21122,7 +21176,7 @@ function fuelView(){
   b2.appendChild(bfld("Litres",blt)); b2.appendChild(bfld("Price / litre",bpl));
   b2.appendChild(bfld("Total",btot));
   bbd.appendChild(b2);
-  var brc=el("input"); brc.placeholder="received by";
+  var brc=staffBox();
   var brcw=bfld("Received by",brc); brcw.style.cssText="max-width:300px;margin-top:var(--space-3)";
   bbd.appendChild(brcw);
   var bphotos=[];
@@ -21304,7 +21358,7 @@ function downView(){
   m1.appendChild(fld("Raised",mdt)); m1.appendChild(fld("Unit",mvs)); m1.appendChild(fld("Type of work",mat));
   mb.appendChild(m1);
   var m2=el("div","f3"); m2.style.marginTop="var(--space-3)";
-  var mme=el("input"); mme.placeholder="mechanic on the job";
+  var mme=staffBox("",{outsider:"outside mechanic"});
   var mpr=el("select"); ["Normal","High","Urgent"].forEach(function(x){ mpr.appendChild(new Option(x,x)); });
   var mrsv=el("select"); mrsv.appendChild(new Option("— no reserve —",""));
   approvedReserves().forEach(function(rr){
@@ -21336,13 +21390,12 @@ function downView(){
     msev.appendChild(new Option(x,x)); });
   msev.value="Major";
   var mloc=el("input"); mloc.placeholder="where it stopped";
-  var mrep=el("input"); mrep.placeholder="who reported it";
+  var mrep=staffBox();
   dwn.appendChild(fld("Severity",msev)); dwn.appendChild(fld("Location",mloc));
   dwn.appendChild(fld("Reported by",mrep));
   mb.appendChild(dwn);
   var dwn2=el("div","f3"); dwn2.style.marginTop="var(--space-3)";
-  var mdrv=el("select"); mdrv.appendChild(new Option("— driver / operator —",""));
-  S.drivers.forEach(function(x){ mdrv.appendChild(new Option(x.name,x.name)); });
+  var mdrv=staffBox("",{ph:"— driver / operator —",outsider:"hired driver"});
   var mfrom=el("input"); mfrom.type="date"; mfrom.value=iso();
   dwn2.appendChild(fld("Driver / operator",mdrv));
   dwn2.appendChild(fld("Off the road since",mfrom));
@@ -21612,8 +21665,7 @@ function openJO(no){
   ckh.appendChild(el("span","note",done+" of "+cl.length+" ticked"));
   ck.appendChild(ckh);
   var ckb=el("div","bd");
-  var who=el("input"); who.placeholder="your name"; who.style.cssText="margin-bottom:var(--space-3)";
-  who.value=j.mechanic||"";
+  var who=staffBox(j.mechanic,{outsider:"outside mechanic"}); who.style.cssText="margin-bottom:var(--space-3)";
   if(!closed){
     var wf=el("div","field"); wf.appendChild(el("label",null,"Ticking as"));
     wf.appendChild(who); wf.style.maxWidth="260px"; wf.style.marginBottom="var(--space-3)";
@@ -21784,7 +21836,7 @@ function openJO(no){
       nw.appendChild(el("div","hint","Or close it because no work turned out to be needed — inspected and fine, or the job was dropped."));
       var nwr=el("div","f3"); nwr.style.marginTop="var(--space-2)";
       var nwn=el("input"); nwn.placeholder="why no work was needed";
-      var nww=el("input"); nww.placeholder="your name";
+      var nww=meBox();
       function f7(l,n2){ var x=el("div","field"); x.appendChild(el("label",null,l)); x.appendChild(n2); return x; }
       nwr.appendChild(f7("Reason",nwn)); nwr.appendChild(f7("Closed by",nww));
       var nwbw=el("div"); nwbw.style.cssText="display:flex;align-items:flex-end";
@@ -21813,7 +21865,7 @@ function openJO(no){
         "A second person checks the unit and the proof, then signs it off.";
       gate.appendChild(ok);
       var vf=el("div","f3"); vf.style.marginTop="var(--space-3)";
-      var vn=el("input"); vn.placeholder="checker's name";
+      var vn=staffBox();
       var vnote=el("input"); vnote.placeholder="anything noted on the check";
       vf.appendChild((function(){var x=el("div","field");x.appendChild(el("label",null,"Checked by"));x.appendChild(vn);return x;})());
       vf.appendChild((function(){var x=el("div","field");x.appendChild(el("label",null,"Check notes"));x.appendChild(vnote);return x;})());
@@ -22178,7 +22230,7 @@ function unitView(code){
   function uf(l,n2){ var x=el("div","field"); x.appendChild(el("label",null,l)); x.appendChild(n2); return x; }
   var ufi=el("input"); ufi.type="file"; ufi.accept="image/*"; ufi.multiple=true;
   var ucap=el("input"); ucap.placeholder="what it shows";
-  var uby=el("input"); uby.placeholder="your name";
+  var uby=meBox();
   pr3.appendChild(uf("Add photos",ufi)); pr3.appendChild(uf("Caption",ucap)); pr3.appendChild(uf("Added by",uby));
   pb2.appendChild(pr3);
   var ust=el("div","hint"); pb2.appendChild(ust);

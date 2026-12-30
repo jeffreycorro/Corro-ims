@@ -28,6 +28,11 @@
   var CLEAR = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
   function str(v) { return v == null ? "" : String(v); }
+  /* the 201 name box of index.html; a plain box only where the page around it is missing (tests) */
+  function namePick(id, value, opt) {
+    if (typeof window !== "undefined" && typeof window.namePick === "function") return window.namePick(id, value, opt);
+    return '<input' + (id ? ' id="' + esc(id) + '"' : "") + ((opt && opt.attrs) || "") + ' value="' + esc(value || "") + '"' + (opt && opt.lock ? " readonly" : "") + ">";
+  }
   function esc(s) {
     return str(s).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
@@ -113,7 +118,7 @@
       h += '<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><a class="btn" href="/contract#f=' + esc(signing.id) + '" target="_blank" rel="noopener">Contract and attachment</a>'
         + '<button class="btn" id="cs-refresh">Refresh</button>' + (signing.status !== "Signed" ? '<button class="btn" id="cs-stop">Stop this signing</button>' : "") + "</div>";
     } else {
-      h += '<div class="f" style="margin-top:8px"><label for="cs-wit">Witness (full name)</label><input id="cs-wit" value="' + esc(witness) + '"></div>'
+      h += '<div class="f" style="margin-top:8px"><label for="cs-wit">Witness (full name)</label>' + namePick("cs-wit", witness, { out: true }) + '</div>'
         + '<div class="row" style="margin-top:8px"><button class="btn pri" id="cs-start">Start signing</button></div>';
     }
     if (error) h += '<div class="hint" style="margin-top:6px;color:#9c3131">' + esc(error) + "</div>";

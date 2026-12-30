@@ -350,6 +350,6 @@ function makeHandler(deps) {
   };
 }
 
-exports.handler = makeHandler();
+exports.handler = require("../lib/claude-view").guard(makeHandler(), { reads: ["roster", "list", "backup-status"] });
 exports.makeHandler = makeHandler;
 exports.defaultStore = defaultStore; /* tests: the fallback for a table without the 08j columns */

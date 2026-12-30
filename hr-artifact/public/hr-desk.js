@@ -1,6 +1,6 @@
 /**
  * Message desk, the reading side (2026-12-30): what staff sent from /desk.
- * Jeffrey only: for anybody else the server says no and the menu never shows.
+ * Jeffrey, and Claude to look: for anybody else the server says no and the menu never shows.
  * Rules and who reads what: netlify/lib/desk.js. Loaded by claude-shim.js.
  * Needs public.hr_desk (supabase/migrations/20261230000040_hr_desk.sql).
  */
@@ -56,7 +56,7 @@
     var rows = list.filter(function (m) { return m.closed === shut; }).sort(function (a, b) { return (b.waiting - a.waiting) || str(b.lastAt).localeCompare(a.lastAt); });
     var link = "https://corcondev-applicants.netlify.app/desk";
     var h = '<div class="card"><div class="card-h"><div class="seg"><button data-dk="open"' + (shut ? "" : ' class="on"') + '>Open</button><button data-dk="shut"' + (shut ? ' class="on"' : "") + '>Closed</button></div><button class="btn sm" data-dk="reload">Refresh</button>'
-      + '<span class="hint">Only you can read these. HR cannot.</span></div>';
+      + '<span class="hint">Only Jeffrey Corro and Claude can read these. HR cannot.</span></div>';
     if (error) h += '<div class="note" style="margin:12px">' + esc(error) + "</div>";
     if (!loaded) h += '<div class="empty">Loading…</div>';
     else if (!rows.length) h += '<div class="empty">' + (shut ? "No closed messages." : "No open messages. Staff write at " + esc(link) + ".") + "</div>";
