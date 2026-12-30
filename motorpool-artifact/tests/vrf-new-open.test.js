@@ -345,6 +345,19 @@ describe("New VRF opens", () => {
     bar()[1].click();
     assert.match(viewText(window), /Vehicle Request Form/);
     assert.ok(document.querySelector("table.lines.cards td[data-label=Qty]"), "the VRF lines have no headings for a phone");
+    /* the Back button and the phone's own back take the same steps */
+    const title = () => document.getElementById("phoneTitle").textContent;
+    const back = document.getElementById("backBtn");
+    assert.match(back.textContent, /‹ Back/);
+    window.history.back();
+    await waitFor(() => title() === "Fleet", "the phone's back does not go back a page", errors, window);
+    bar()[4].click();
+    window.history.back();
+    await waitFor(() => !root.classList.contains("menu-open"), "the phone's back does not close the menu", errors, window);
+    assert.equal(title(), "Fleet", "closing the menu also left the page");
+    back.click();
+    assert.equal(title(), "Today");
+    assert.equal(back.hidden, true);
     /* paper is narrower than 900px: a phone rule without "screen" would change the printed forms */
     const css = fs.readFileSync(PAGE, "utf8");
     assert.doesNotMatch(css, /@media\s*\(max-width:900px\)/);

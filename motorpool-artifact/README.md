@@ -43,6 +43,7 @@ One line per job, its pages as tabs above the page. `YARD` and `OFFICE` in `publ
 Up to 900 px wide the page works like an app: `#phoneTabs` at the bottom (`PHONE_TABS`), and `.rail` becomes the sheet behind Menu, where Refresh and Sign out are too.
 
 - The phone rules are `@media screen`, never plain `max-width`: paper is narrower than 900 px, so plain rules change the printed forms.
+- Back: `navTrack` notes every step, in `S.hist` and in the browser's history, so "‹ Back" and the phone's own back swipe do the same. A swipe first closes an open pop-up or the menu.
 - `cardTable(t)` turns a table's rows into cards on a phone. Call it on a new table, and again after redrawing its rows.
 - "✕ Close" on a pop-up is `.modal::before`. A tap on it lands on `.modal`, so a new pop-up must close when `e.target===m`.
 - An iPhone cannot use an SVG as the home screen icon, so `icon-180.png` is separate.
