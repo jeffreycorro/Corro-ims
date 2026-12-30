@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Requests and messages: QR poster</title>
+<link rel="icon" href="/favicon.svg">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#dfe3ea;color:#111;font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;text-align:center}
+  .bar{padding:12px}
+  button{font:600 16px/1 inherit;padding:14px 22px;border:0;border-radius:8px;background:#1f2a3c;color:#fff;cursor:pointer}
+  .a4{width:210mm;height:296mm;margin:0 auto 20px;background:#fff;padding:14mm 16mm;display:flex;flex-direction:column;align-items:center}
+  .co{font-size:13pt;font-weight:700}
+  h1{font-size:40pt;line-height:1.05;margin:10mm 0 2mm;letter-spacing:-.01em}
+  .sub{font-size:16pt;margin:0;line-height:1.35}
+  i{color:#444}
+  .qr{width:92mm;margin:8mm 0 3mm}.qr svg{display:block;width:100%;height:auto}
+  .link{font-size:13pt;font-weight:600;margin:0 0 8mm}
+  .facts{list-style:none;margin:0;padding:0;text-align:left;width:160mm}
+  .facts li{border-top:1px solid #999;padding:3mm 0;font-size:14pt;line-height:1.35}
+  .facts b,.facts i{display:block}.facts i{font-size:12.5pt}
+  .end{margin-top:auto;font-size:11pt;color:#333}
+  @page{size:A4;margin:0}
+  @media print{body{background:#fff}.bar{display:none}.a4{margin:0}}
+</style>
+</head>
+<body>
+<div class="bar"><button type="button" onclick="window.print()">Print this poster</button></div>
+<div class="a4">
+  <div class="co">Corro Const. Development and Trade Corporation</div>
+  <h1>Ask or tell us</h1>
+  <p class="sub">One code for requests and messages<br><i>Usa ka code para sa hangyo ug mensahe</i></p>
+  <div class="qr" id="qr"></div>
+  <p class="link">corcondev-applicants.netlify.app/ask</p>
+  <ul class="facts">
+    <li><b>Point your phone camera at the code.</b><i>Itutok ang camera sa imong phone sa code.</i></li>
+    <li><b>File a request: leave, cash advance or certificate. HR gets it. Sign in first.</b><i>Pag-file og hangyo: leave, cash advance o certificate. Ang HR ang makadawat. Mag-sign in una.</i></li>
+    <li><b>Message the owner: a concern, an idea or a complaint. You can stay anonymous. Only Jeffrey Corro can read it, not HR.</b><i>Mensahe sa tag-iya: kabalaka, ideya o reklamo. Pwede nga dili ibutang ang imong ngalan. Si Jeffrey Corro ra ang makabasa, dili ang HR.</i></li>
+  </ul>
+  <div class="end">Someone hurt or in danger? Call your engineer or HR now. <i>Naay nasamdan? Tawag dayon.</i></div>
+</div>
+<script src="/hr-qr.js"></script>
+<script>document.getElementById("qr").innerHTML = window.hrQr.svg("https://corcondev-applicants.netlify.app/ask", { px: 480, title: "QR code: corcondev-applicants.netlify.app/ask" });</script>
+</body>
+</html>
