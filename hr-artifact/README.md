@@ -366,11 +366,13 @@ One QR for all staff opens `/ask` on the applicants' site (`public/ask.html`): *
 
 ## Presentations (2026-12-30)
 
-HR prepares slides under Presentations, and shows them on `/present#t=<token>`: a page with only the slides, no portal and no sign-in.
+HR makes slides at `/presentations` on the staff site (corcondev-applicants), not in the main HR portal, and shows them on `/present#t=<token>`: a page with only the slides and no sign-in.
 
-- Rules: `netlify/lib/slides.js`. Endpoint: `netlify/functions/slides.js`. Ready-made onboarding and safety slides: `netlify/lib/slides-onboarding.js`. HR side: `public/hr-slides.js`. The page: `public/present.html`. Both draw a slide with `public/slides-draw.js`.
+- Rules: `netlify/lib/slides.js`. Endpoint: `netlify/functions/slides.js`. Ready-made onboarding and safety slides: `netlify/lib/slides-onboarding.js`. The editor: `public/presentations.html` with `public/slides-room.js`. The slides page: `public/present.html`. Both draw a slide with `public/slides-draw.js`.
+- Two ways in: HR staff (`isHrStaff`) signed in at `/staff` get a 10-minute pass from the staff function, renewed by itself; the Presentations button in Staff Training opens a 2-minute `door`, for someone in the HR portal with no staff sign-in. Passes are signed with their own key and open only the slides function.
+- The editor's files are copied by `applicant-site/build.js`. Publish the HR site and the applicants' site together, the HR site first: the page needs the function.
 - Needs `supabase/migrations/20261230000020_hr_slides.sql`. A deploy does not run it.
-- Anyone with the link sees the slides. The server leaves out HR's notes, hidden slides and any line holding `[[...]]`, which marks something HR still has to fill in. `&n=1` shows the notes and needs the HR sign-in.
+- Anyone with the link sees the slides. The server leaves out HR's notes, hidden slides and any line holding `[[...]]`, which marks something HR still has to fill in. `&n=1` shows the notes and needs an HR staff sign-in at `/staff`; it does not work on the HR site.
 - Only pictures under `slides/` in the private bucket are ever signed for the page.
 - The onboarding text comes from the orientation of 1 Sep 2026 and the 2025 handbook. Three points were left out on purpose until the lawyer confirms them: 3 days to answer a notice, declining SSS, PhilHealth and Pag-IBIG, and starting deductions at 3 months. Do not add them back from the old slides.
 

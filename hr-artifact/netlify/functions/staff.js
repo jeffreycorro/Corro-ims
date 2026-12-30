@@ -6,6 +6,7 @@
  *
  * POST, no sign-in:     code {token}   claim {token, pin}   login {empNo, pin}   logout
  * POST, staff cookie:   home   module {id}   read {id, …}   pass
+ *                       slides-pass (HR staff only)
  *                       asks   ask {ref, kind, form, signature, agree}   unask {id}
  *                       exam {id}   start {id, privacy}   save {id, draft}   submit {id, draft}
  * POST, HR signed in:   board   record-list {empId}   codes {ids}   qr {id, on}
@@ -29,6 +30,7 @@ const clock = require("../lib/time-clock");
 const { formatManilaDate } = require("../lib/manila");
 const hire = require("../lib/hire");
 const lib = require("../lib/staff");
+const slides = require("../lib/slides");
 const asks = require("../lib/asks");
 const { recordHtml } = require("../lib/hire-record");
 
@@ -380,6 +382,10 @@ function makeHandler(deps) {
       if (!who) return wall();
       if (action === "home") return json(200, { ok: true, home: await home(who) });
       if (action === "pass") return json(200, { ok: true, name: lib.line(who.e.name), pass: lib.newPass(who.e, now(), secret) });
+      if (action === "slides-pass") {
+        if (!lib.isHrStaff(who.e)) return json(403, { code: "not_granted", error: "Presentations are for HR staff only." });
+        return json(200, { ok: true, pass: slides.newPass("staff", who.e.name, now(), secret) });
+      }
       if (action === "module") return await module_(who, body);
       if (action === "read") return await read(who, body, event);
       if (action === "asks") return await myAsks(who);

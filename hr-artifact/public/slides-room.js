@@ -1,29 +1,24 @@
 /**
- * Presentations, HR's side (2026-12-30).
+ * Presentations: where HR makes them (2026-12-30).
  *
- * HR makes and edits slides here. Staff see them at /present#t=<token>, a page
- * with nothing of the portal on it. Changes save by themselves; the open page
- * shows them after a refresh.
+ * On the second HR site, /presentations (public/presentations.html), so it is
+ * not in the main HR portal. Staff see the slides at /present#t=<token>, a page
+ * with nothing around them. Changes save by themselves; the open page shows
+ * them after a refresh.
  *
  * Needs public.hr_slides (supabase/migrations/20261230000020_hr_slides.sql).
- * Loaded by claude-shim.js, after slides-draw.js.
  */
-/* global S, openModal, closeModal, askConfirm, slidesDraw */
+/* global openModal, closeModal, askConfirm, slidesDraw */
 (function (root, factory) {
   var api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;
-  if (typeof window !== "undefined" && window && window.document) {
-    window.hrSlides = api;
-    var go = function () { try { api.attach(window); } catch (e) { /* the portal keeps working without it */ } };
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", go);
-    else go();
-  }
+  if (typeof window !== "undefined" && window && window.document) window.slidesRoom = api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
-  var VIEW = "slides";
-  var API = "/.netlify/functions/slides";
-  var FILES = "/.netlify/functions/files";
+  var API = "/api/slides";
+  /* who we are to the server, and how to get a new pass when it runs out */
+  var pass = "", renew = null;
   var KIND = { list: "List", steps: "Numbered steps", table: "Table", quiz: "Question", section: "Chapter title", cover: "First or last slide" };
   var HELP = {
     list: "One point per line. For a bold start, type Name: the rest.",
@@ -42,14 +37,19 @@
     return isNaN(d.getTime()) ? "" : d.toLocaleString("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   }
   function post(url, body) {
-    return fetch(url, { method: "POST", credentials: "include", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(body) }).then(function (res) {
+    return fetch(url, { method: "POST", credentials: "omit", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(body) }).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (j) {
-        if (!res.ok) { var e = new Error(str(j.error) || "The HR server said no (" + res.status + ")."); e.code = j.code; throw e; }
+        if (!res.ok) { var e = new Error(str(j.error) || "The server said no (" + res.status + ")."); e.code = j.code; throw e; }
         return j;
       });
     });
   }
-  function call(body) { return post(API, body); }
+  function call(body, again) {
+    return post(API, Object.assign({ pass: pass }, body)).catch(function (err) {
+      if (err.code !== "needs_reauth" || again || !renew) throw err;
+      return renew().then(function (p) { pass = p; return call(body, true); });
+    });
+  }
 
   function blank(kind) { return { kind: kind || "list", title: "", text: "", lines: [], answer: 0, img: "", alt: "", notes: "", hidden: false }; }
   function hasGap(v) { return /\[\[[\s\S]*?\]\]/.test(str(v)); }
@@ -85,7 +85,7 @@
   function listHtml() {
     var h = st.error ? '<div class="note" style="border-left-color:var(--crit)">' + esc(st.error) + "</div>" : "";
     h += '<div class="row" style="margin-bottom:14px"><button type="button" class="btn pri" data-sl="new">New presentation</button></div>'
-      + '<div class="note" style="margin-bottom:14px">Prepare the slides here. When you present, press Present: it opens a page with only the slides, so nobody sees the portal. On the TV or projector computer, open the presentation’s link instead of signing in.</div>';
+      + '<div class="note" style="margin-bottom:14px">Prepare the slides here. When you present, press Present: it opens a page with only the slides. On the TV or projector computer, open the presentation’s link instead of signing in.</div>';
     if (!st.loaded) return h + '<div class="card"><div class="empty">Loading…</div></div>';
     if (!st.decks.length) return h + '<div class="card"><div class="empty">No presentations yet. Press New presentation and start from Onboarding for new hires.</div></div>';
     return h + '<div class="card"><div class="tw"><table><thead><tr><th>Presentation</th><th>Slides</th><th>Link</th><th>Last change</th><th></th></tr></thead><tbody>' + st.decks.map(function (d) {
@@ -129,7 +129,7 @@
 
   /* ---- the editor ---- */
 
-  function picUrl(p) { return p ? st.pics[p] || FILES + "?path=" + encodeURIComponent(p) : ""; }
+  function picUrl(p) { return st.pics[p] || ""; }
   function railHtml() {
     return st.deck.slides.map(function (s, i) {
       return '<button type="button" class="sl-i' + (i === st.at ? " on" : "") + (s.hidden ? " off" : "") + (s.kind === "section" || s.kind === "cover" ? " ch" : "") + '" data-sl="pick" data-i="' + i + '"' + (i === st.at ? ' aria-current="true"' : "") + "><i>" + (i + 1) + "</i><span>" + esc(s.title || "No title yet") + "</span>"
@@ -204,7 +204,7 @@
   }
 
   function open(id) {
-    return call({ action: "get", id: id }).then(function (out) { edit(out.deck); }).catch(function (err) { toast(err.message, "err"); });
+    return call({ action: "get", id: id }).then(function (out) { Object.assign(st.pics, out.pics); edit(out.deck); }).catch(function (err) { toast(err.message, "err"); });
   }
   function edit(deck) {
     st.deck = deck;
@@ -264,7 +264,7 @@
       openModal({
         title: "Link: " + d.title,
         body: '<div style="display:flex;gap:26px;flex-wrap:wrap"><div style="flex:1;min-width:230px"><b>The slides</b><div class="hint">For the TV or projector computer. No sign-in, slides only.</div>' + box(qr) + '<a class="btn sm" href="' + esc(d.url) + '" target="_blank" rel="noopener">Open the slides</a></div>'
-          + '<div style="flex:1;min-width:230px"><b>Your notes, on your phone</b><div class="hint">Only opens where you are signed in to this portal.</div>' + box(notesQr) + '<a class="btn sm" href="' + esc(mine) + '" target="_blank" rel="noopener">Open my notes</a></div></div>'
+          + '<div style="flex:1;min-width:230px"><b>Your notes, on your phone</b><div class="hint">Sign in to the staff site on your phone first.</div>' + box(notesQr) + '<a class="btn sm" href="' + esc(mine) + '" target="_blank" rel="noopener">Open my notes</a></div></div>'
           + '<div class="f" style="margin-top:14px"><label for="sl-url">Link of the slides</label><input id="sl-url" readonly value="' + esc(d.url) + '" style="font-family:var(--f-mono);font-size:12px"></div>'
           + '<div class="hint" style="margin-top:6px">Anyone with this link can see the slides, so keep names, pay and private matters out of them. If the link reached the wrong person, make a new one: the old one stops working.</div>',
         foot: '<button type="button" class="btn" id="sl-off">Turn off the link</button><button type="button" class="btn" id="sl-new">Make a new link</button><button type="button" class="btn pri" id="sl-cp">Copy the link</button>',
@@ -302,7 +302,7 @@
       if (!f) return;
       toast("Uploading the picture…");
       shrink(f).then(function (b) {
-        return post(FILES, { op: "upload_url", title: "slide.jpg", contentMimeType: "image/jpeg", size: b.size, parentId: "slides" }).then(function (u) {
+        return call({ action: "upload", size: b.size }).then(function (u) {
           return fetch(u.uploadUrl, { method: "PUT", credentials: "omit", headers: { "content-type": "image/jpeg", "x-upsert": "true" }, body: b }).then(function (res) {
             if (!res.ok) throw new Error("The picture did not upload (" + res.status + "). Try again.");
             st.pics[u.path] = URL.createObjectURL(b);
@@ -356,49 +356,18 @@
     return null;
   }
 
-  /* ---- putting it in the portal ---- */
+  /* ---- the page ---- */
 
   function redraw(force) {
-    if (S.ui.view !== VIEW) return;
-    if (force) el("view").innerHTML = "";
-    window.render();
+    /* never over a slide being typed */
+    if (!force && st.deck && el("sl-root")) return;
+    el("view").innerHTML = st.deck ? editorHtml() : listHtml();
+    if (st.deck) preview();
   }
-  function ensureNav() {
-    var nav = el("nav");
-    if (!nav || typeof S === "undefined") return;
-    var btn = nav.querySelector('[data-nav="' + VIEW + '"]');
-    if (!btn) {
-      btn = document.createElement("button");
-      btn.type = "button";
-      btn.setAttribute("data-nav", VIEW);
-      var after = nav.querySelector('[data-nav="onboarding"]');
-      if (after) after.parentNode.insertBefore(btn, after.nextSibling);
-      else nav.appendChild(btn);
-      btn.onclick = function () { window.go(VIEW); };
-    }
-    btn.className = "nav-i" + (S.ui.view === VIEW ? " on" : "");
-    btn.innerHTML = '<svg><use href="#i-doc"/></svg><span>Presentations</span>';
-  }
-  function attach(host) {
-    if (host.__hrSlidesAttached) return;
-    host.__hrSlidesAttached = true;
+  function start(how) {
+    renew = how.renew; pass = how.pass || "";
     css();
-    var nav = host.renderNav;
-    if (typeof nav === "function") host.renderNav = function () { var out = nav.apply(this, arguments); ensureNav(); return out; };
-    var draw = host.render;
-    if (typeof draw === "function") host.render = function () {
-      if (typeof S !== "undefined" && S.ready && S.ui.view === VIEW) {
-        host.renderNav();
-        if (typeof host.setCrumb === "function") host.setCrumb("Presentations", "Slides for onboarding, safety and new rules");
-        /* the portal draws again whenever data arrives: never over a slide being typed */
-        if (st.deck && el("sl-root")) return;
-        el("view").innerHTML = st.deck ? editorHtml() : listHtml();
-        if (st.deck) preview();
-        else if (!st.loaded && !st.asked) { st.asked = true; load(); }
-        return;
-      }
-      return draw.apply(this, arguments);
-    };
+    redraw(true);
     document.addEventListener("click", function (ev) {
       var t = ev.target.closest && ev.target.closest("[data-sl]");
       if (t) { ev.preventDefault(); onClick(t); }
@@ -406,8 +375,8 @@
     document.addEventListener("input", function (ev) { if (st.deck && ev.target.closest && ev.target.closest("#sl-root")) typed(ev.target); });
     window.addEventListener("resize", function () { if (st.deck && el("sl-prev")) preview(); });
     window.addEventListener("beforeunload", function (ev) { if (st.dirty || st.saving) { flush().catch(function () {}); ev.preventDefault(); ev.returnValue = ""; } });
-    if (typeof S !== "undefined" && S.ready) ensureNav();
+    return load();
   }
 
-  return { VIEW: VIEW, attach: attach, fromText: fromText, gaps: gaps, state: st };
+  return { start: start, flush: flush, fromText: fromText, gaps: gaps, state: st };
 });

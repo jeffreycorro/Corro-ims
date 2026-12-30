@@ -201,7 +201,7 @@ function homeOf(e, access, items, records, now) {
   const none = { result: {} };
   return {
     name: line(e.name, 160), empNo: line(e.empNo, 20), position: line(e.position, 120), today: formatManilaDate(now),
-    qr: !!(access.can_qr || isHrStaff(e)),
+    qr: !!(access.can_qr || isHrStaff(e)), slides: isHrStaff(e),
     items: mine.map(function (i) {
       const r = recordFor(i, e.id, records);
       const x = r || none;
