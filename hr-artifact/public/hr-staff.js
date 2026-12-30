@@ -162,9 +162,10 @@
     var people = shown(b, st.all);
     return '<div class="note">Each person gets a card with their own QR code. They scan it once and choose a PIN. A card works for 30 days and one time only, so hand it to the person. A new card also replaces a forgotten PIN. Staff site: <a href="' + SITE + '" target="_blank" rel="noopener">' + SITE.replace("https://", "") + "</a></div>"
       + sect("Sign-in cards", btn("all", st.all ? "Show office staff only" : "Show site workers too") + btn("none", "Tick those without a code") + btn("print", "Print cards for those ticked", { pri: 1 }))
-      + table(["", "Name", "Position", "Sign-in", "Can open the QR codes"], people.map(function (p) {
+      + table(["", "Name", "Position", "Sign-in", "Can open the QR codes", "Can recommend a raise"], people.map(function (p) {
         return '<tr><td><input type="checkbox" class="stf-p" value="' + esc(p.id) + '" aria-label="' + esc(p.name) + '" data-none="' + (p.access === "No code" ? 1 : "") + '"></td><td class="nm">' + esc(p.name) + "</td><td>" + esc(p.position) + "</td><td>" + pill(p.access === "Ready" ? "ok" : p.access === "No code" ? "mut" : "acc", p.access) + "</td><td>"
-          + (p.hr ? "Yes, HR staff" : '<label style="display:inline-flex;gap:8px;align-items:center"><input type="checkbox" class="stf-qr" value="' + esc(p.id) + '"' + (p.qr ? " checked" : "") + ">Allow</label>") + "</td></tr>";
+          + (p.hr ? "Yes, HR staff" : '<label style="display:inline-flex;gap:8px;align-items:center"><input type="checkbox" class="stf-qr" value="' + esc(p.id) + '"' + (p.qr ? " checked" : "") + ">Allow</label>") + "</td><td>"
+          + (p.hr ? "Yes, HR staff" : '<label style="display:inline-flex;gap:8px;align-items:center"><input type="checkbox" class="stf-head" value="' + esc(p.id) + '"' + (p.head ? " checked" : "") + ">Head or engineer</label>") + "</td></tr>";
       }), "Nobody yet.");
   }
 
@@ -378,8 +379,8 @@
     });
     document.addEventListener("change", function (ev) {
       var t = ev.target;
-      if (!t.classList || !t.classList.contains("stf-qr")) return;
-      call({ action: "qr", id: t.value, on: t.checked }).then(refresh, function (err) { t.checked = !t.checked; toast(err.message, "err"); });
+      if (!t.classList || !(t.classList.contains("stf-qr") || t.classList.contains("stf-head"))) return;
+      call({ action: t.classList.contains("stf-qr") ? "qr" : "head", id: t.value, on: t.checked }).then(refresh, function (err) { t.checked = !t.checked; toast(err.message, "err"); });
     });
     var tries = 0;
     var boot = setInterval(function () {

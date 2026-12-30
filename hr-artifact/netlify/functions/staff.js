@@ -8,18 +8,25 @@
  * POST, staff cookie:   home   module {id}   read {id, …}   pass
  *                       slides-pass (HR staff only)
  *                       asks   ask {ref, kind, form, signature, agree}   unask {id}
+ *                       heads   raise {ref, form}   eval {id}   eval-save {id, answers}
+ *                       eval-send {id, answers, signature, agree}
  *                       exam {id}   start {id, privacy}   save {id, draft}   submit {id, draft}
  * POST, HR signed in:   board   record-list {empId}   codes {ids}   qr {id, on}
  *                       retake {id}   answers {id}   mark {id, marks}   filed {id}
  *                       ask-list   ask-get {id}   ask-take {id}   ask-filed {id, no}
  *                       ask-answer {id, how, note}
+ *                       head {id, on}   head-list   head-get {id}   head-back {id, note}
+ *                       raise-filed {id, recId, no}   eval-ask {supervisor, ids, from, to, due, note}
+ *                       eval-drop {id}   eval-take {id}   eval-filed {id, no}
  * GET ?record=<id>, HR signed in: the finished paper.
  *
  * It reads employees, resources, exams, leaves and advances and never writes them. Rows live in
  * public.hr_staff_access and public.hr_staff_records
  * (supabase/migrations/20261230000030_hr_staff_site.sql). Requests
  * (netlify/lib/asks.js) live in public.hr_staff_requests
- * (supabase/migrations/20261230000050_hr_staff_requests.sql).
+ * (supabase/migrations/20261230000050_hr_staff_requests.sql), and so do salary
+ * increase recommendations and evaluations (netlify/lib/heads.js,
+ * supabase/migrations/20261230000060_hr_heads.sql).
  */
 
 const { json, readSession } = require("../lib/session");
@@ -32,6 +39,7 @@ const hire = require("../lib/hire");
 const lib = require("../lib/staff");
 const slides = require("../lib/slides");
 const asks = require("../lib/asks");
+const heads = require("../lib/heads");
 const { recordHtml } = require("../lib/hire-record");
 
 const ACCESS = "/rest/v1/hr_staff_access";
@@ -58,7 +66,7 @@ function defaultStore() {
     exams() { return docs("exams"); },
     async access(empId) { return first(await get(ACCESS, "emp_id=eq." + enc(empId) + "&select=*")); },
     async accessBySetup(hash) { return first(await get(ACCESS, "setup_hash=eq." + enc(hash) + "&select=*")); },
-    async accessAll() { return (await get(ACCESS, "select=emp_id,setup_hash,setup_expires_at,pin_hash,can_qr,last_in_at")) || []; },
+    async accessAll() { return (await get(ACCESS, "select=emp_id,setup_hash,setup_expires_at,pin_hash,can_qr,can_head,last_in_at")) || []; },
     async putAccess(empId, patch) {
       return first(await supabase.rest({ method: "POST", path: ACCESS, query: "on_conflict=emp_id", prefer: "resolution=merge-duplicates,return=representation", body: Object.assign({ emp_id: empId }, patch) }));
     },
@@ -74,7 +82,7 @@ function defaultStore() {
     async patch(row, patch) {
       return first(await supabase.rest({ method: "PATCH", path: RECORDS, query: "id=eq." + enc(row.id) + "&rev=eq." + enc(row.rev), prefer: "return=representation", body: Object.assign({}, patch, { rev: row.rev + 1 }) }));
     },
-    async asks(empId) { return (await get(ASKS, (empId ? "emp_id=eq." + enc(empId) + "&" : "") + "select=" + ASK_LIST + "&order=created_at.desc&limit=" + (empId ? 60 : 1000))) || []; },
+    async asks(empId) { return (await get(ASKS, (empId ? "emp_id=eq." + enc(empId) + "&" : "") + "select=" + ASK_LIST + "&order=created_at.desc&limit=" + (empId ? 200 : 2000))) || []; },
     async ask(id) { return first(await get(ASKS, "id=eq." + enc(id) + "&select=*")); },
     async addAsk(row) { return first(await supabase.rest({ method: "POST", path: ASKS, prefer: "return=representation", body: row })); },
     async patchAsk(row, patch) {
@@ -82,6 +90,8 @@ function defaultStore() {
     },
     async leaves(empId) { return (await get("/rest/v1/docs", "collection=eq.leaves&data->>empId=eq." + enc(empId) + "&select=id,no:data->>no,status:data->>status,from:data->>from,to:data->>to")) || []; },
     async advances(empId) { return (await get("/rest/v1/docs", "collection=eq.advances&data->>empId=eq." + enc(empId) + "&select=id,no:data->>no,status:data->>status")) || []; },
+    /* The salary increase forms, without a rate. */
+    async raiseForms(ids) { return ids.length ? (await get("/rest/v1/docs", "collection=eq.docreg&id=in.(" + ids.map(enc).join(",") + ")&select=id,no:data->>no,status:data->>status,approver:data->>approverStatus")) || [] : []; },
     async fileUrl(path) { return (await storage.signDownload(path, FILE_SECONDS)).signedUrl; },
   };
 }
@@ -131,8 +141,9 @@ function makeHandler(deps) {
     return e && got[1] && got[1].pin_hash && got[1].pin_version === c.pv ? { e: e, access: got[1] } : null;
   }
   async function home(who) {
-    const got = await Promise.all([items(), store.records(who.e.id)]);
-    return lib.homeOf(who.e, who.access, got[0].list, got[1], now());
+    const got = await Promise.all([items(), store.records(who.e.id), store.asks(who.e.id)]);
+    const evals = got[2].filter(heads.toAnswer);
+    return Object.assign(lib.homeOf(who.e, who.access, got[0].list, got[1], now()), { head: heads.mayHead(who.e, who.access), evals: evals.length });
   }
 
   /* ---- signing in ---- */
@@ -276,15 +287,16 @@ function makeHandler(deps) {
 
   /* ---- requests ---- */
 
+  const isAsk = function (r) { return r.kind !== "raise" && r.kind !== "eval"; };
   async function myAsks(who) {
     const got = await Promise.all([store.asks(who.e.id), store.leaves(who.e.id), store.advances(who.e.id)]);
-    return json(200, { ok: true, asks: asks.mineOf(got[0], got[1].concat(got[2])), choices: { leaves: asks.LEAVES, purposes: asks.PURPOSES, others: asks.OTHERS }, project: lib.line(who.e.project, 160) });
+    return json(200, { ok: true, asks: asks.mineOf(got[0].filter(isAsk), got[1].concat(got[2])), choices: { leaves: asks.LEAVES, purposes: asks.PURPOSES, others: asks.OTHERS }, project: lib.line(who.e.project, 160) });
   }
   async function ask(who, body, event) {
     const got = await Promise.all([store.asks(who.e.id), store.leaves(who.e.id)]);
     /* the same form sent twice, on a weak signal */
     if (got[0].some(function (r) { return r.id === "q_" + body.ref; })) return json(200, { ok: true });
-    const out = asks.newRow(who.e, body, metaOf(event), now(), got[1], got[0]);
+    const out = asks.newRow(who.e, body, metaOf(event), now(), got[1], got[0].filter(isAsk));
     if (out.status !== 200) return no(out);
     try { await store.addAsk(out.row); } catch (err) { if (!duplicate(err)) throw err; }
     return json(200, { ok: true });
@@ -297,20 +309,64 @@ function makeHandler(deps) {
   }
   async function unask(who, body) {
     const row = await askId(body);
-    if (!row || row.emp_id !== who.e.id) return gone();
+    if (!row || row.emp_id !== who.e.id || row.kind === "eval") return gone();
     const out = asks.cancelPatch(row, now());
     if (out.status !== 200) return no(out);
     return (await store.patchAsk(row, out.patch)) ? json(200, { ok: true }) : busy();
   }
   async function hrAsk(action, body, by) {
-    if (action === "ask-list") return json(200, { ok: true, asks: await store.asks("") });
+    if (action === "ask-list") return json(200, { ok: true, asks: (await store.asks("")).filter(isAsk) });
     const row = await askId(body);
-    if (!row) return json(404, { code: "not_found", error: "That request is not on file." });
+    if (!row || !isAsk(row)) return json(404, { code: "not_found", error: "That request is not on file." });
     if (action === "ask-get") return json(200, { ok: true, ask: row });
     if (action === "ask-take") return changeAsk(row, asks.takePatch(row, by, now()));
     if (action === "ask-filed") return changeAsk(row, asks.filedPatch(row, body.no, by, now()));
     const recs = row.status === "Taken" ? await (row.kind === "leave" ? store.leaves : store.advances)(row.emp_id) : [];
     return changeAsk(row, asks.answerPatch(row, body.how === "Done" ? "Done" : "Returned", body.note, by, now(), recs.some(function (r) { return r.id === row.record_id; })));
+  }
+
+  /* ---- heads and engineers ---- */
+
+  async function headPage(who) {
+    const may = heads.mayHead(who.e, who.access);
+    const got = await Promise.all([store.asks(who.e.id), may ? staffNow() : []]);
+    const ids = got[0].filter(function (r) { return r.kind === "raise" && r.record_id; }).map(function (r) { return r.record_id; });
+    return json(200, Object.assign({ ok: true }, heads.pageOf(got[0], await store.raiseForms(ids), got[1], who.e, may)));
+  }
+  async function raise(who, body, event) {
+    if (!heads.mayHead(who.e, who.access)) return json(403, { code: "not_granted", error: "Only heads and engineers can recommend. Ask HR to add you." });
+    const got = await Promise.all([store.asks(who.e.id), staffNow()]);
+    if (got[0].some(function (r) { return r.id === "q_" + body.ref; })) return json(200, { ok: true });
+    const out = heads.raiseRow(who.e, body, metaOf(event), now(), got[1], got[0]);
+    if (out.status !== 200) return no(out);
+    try { await store.addAsk(out.row); } catch (err) { if (!duplicate(err)) throw err; }
+    return json(200, { ok: true });
+  }
+  async function evaluate(who, action, body, event) {
+    const row = await askId(body);
+    if (!row || row.kind !== "eval" || row.emp_id !== who.e.id || row.status === "Cancelled") return gone();
+    if (action === "eval") return json(200, Object.assign({ ok: true }, heads.evalView(row)));
+    /* the reply to the first try was lost */
+    if (action === "eval-send" && row.status === "Sent" && row.signature === body.signature) return json(200, { ok: true });
+    const out = action === "eval-save" ? heads.savePatch(row, body.answers) : heads.sendPatch(row, body, metaOf(event), now());
+    if (out.status !== 200) return no(out);
+    return (await store.patchAsk(row, out.patch)) ? json(200, { ok: true }) : busy();
+  }
+  async function hrHead(action, body, by) {
+    if (action === "head") { await store.putAccess(String(body.id || ""), { can_head: body.on === true, updated_at: now().toISOString(), updated_by: by }); return json(200, { ok: true }); }
+    if (action === "head-list") return json(200, { ok: true, rows: (await store.asks("")).filter(function (r) { return !isAsk(r); }) });
+    if (action === "eval-ask") {
+      const got = await Promise.all([staffNow(), store.asks(""), store.access(String(body.supervisor || ""))]);
+      const out = heads.evalRows(body, got[0], got[1], by, now());
+      if (out.status !== 200) return no(out);
+      for (const row of out.rows) await store.addAsk(row);
+      return json(200, { ok: true, made: out.rows.length, canSignIn: !!(got[2] && got[2].pin_hash) });
+    }
+    const row = await askId(body);
+    if (!row || isAsk(row)) return json(404, { code: "not_found", error: "That is not on file." });
+    if (action === "head-get") return json(200, { ok: true, ask: row, form: heads.FORM });
+    const patch = { "head-back": function () { return heads.backPatch(row, body.note, by, now()); }, "raise-filed": function () { return heads.raiseFiled(row, body.recId, body.no, by, now()); }, "eval-drop": function () { return heads.dropPatch(row, by, now()); }, "eval-take": function () { return heads.takePatch(row, by, now()); }, "eval-filed": function () { return heads.filedPatch(row, body.no, by, now()); } }[action];
+    return changeAsk(row, patch());
   }
 
   /* ---- HR ---- */
@@ -339,6 +395,7 @@ function makeHandler(deps) {
   async function hr(action, body, who) {
     const by = String(who.email || who.name || "HR").slice(0, 160);
     if (action.indexOf("ask-") === 0) return hrAsk(action, body, by);
+    if (HEAD.indexOf(action) >= 0) return hrHead(action, body, by);
     if (action === "board") return board();
     if (action === "codes") return codes(body, by);
     if (action === "qr") { await store.putAccess(String(body.id || ""), { can_qr: body.on === true, updated_at: now().toISOString(), updated_by: by }); return json(200, { ok: true }); }
@@ -353,7 +410,8 @@ function makeHandler(deps) {
     return (await store.patch(row, patch)) ? json(200, { ok: true }) : busy();
   }
 
-  const HR = ["board", "codes", "qr", "retake", "answers", "mark", "filed", "ask-list", "ask-get", "ask-take", "ask-filed", "ask-answer"];
+  const HEAD = ["head", "head-list", "head-get", "head-back", "raise-filed", "eval-ask", "eval-drop", "eval-take", "eval-filed"];
+  const HR = HEAD.concat(["board", "codes", "qr", "retake", "answers", "mark", "filed", "ask-list", "ask-get", "ask-take", "ask-filed", "ask-answer"]);
   return async function handler(event) {
     try {
       if (event.httpMethod === "OPTIONS") return { statusCode: 204, body: "" };
@@ -391,6 +449,9 @@ function makeHandler(deps) {
       if (action === "asks") return await myAsks(who);
       if (action === "ask") return await ask(who, body, event);
       if (action === "unask") return await unask(who, body);
+      if (action === "heads") return await headPage(who);
+      if (action === "raise") return await raise(who, body, event);
+      if (action === "eval" || action === "eval-save" || action === "eval-send") return await evaluate(who, action, body, event);
       if (action === "exam") return await exam(who, body);
       if (action === "start") return await start(who, body);
       if (action === "save") return await change(who, body, function (row) { return hire.savePatch(row, body, now()); });

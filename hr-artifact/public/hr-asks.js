@@ -254,5 +254,5 @@
     setInterval(function () { if (document.visibilityState === "visible" && typeof S !== "undefined" && S.ready && !st.busy) refresh().then(function () { if (S.ui.view === VIEW) redraw(); }); }, 2 * 60000);
   }
 
-  return { VIEW: VIEW, advanceOf: advanceOf, attach: attach, leaveOf: leaveOf, state: st, viewHtml: viewHtml, waiting: waiting, warnings: warnings };
+  return { VIEW: VIEW, advanceOf: advanceOf, attach: attach, leaveOf: leaveOf, onChecklist: onChecklist, state: st, viewHtml: viewHtml, waiting: waiting, warnings: warnings };
 });

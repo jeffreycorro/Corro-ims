@@ -36,6 +36,7 @@
     CON: "Contract",
     CLR: "Clearance",
     PE: "Evaluation",
+    SIR: "Salary increase",
     DM: "Disciplinary memo",
     NCR: "Non-conformance",
     PAF: "Personnel action",
