@@ -262,7 +262,63 @@ describe("New VRF opens", () => {
     );
     await waitFor(() => /PSRF 9001 approved/.test(document.body.textContent || ""), "settle did not report the site update", errors, window);
     assert.deepEqual(errors, [], "page errors from held/settle:\n" + errors.join("\n"));
-    assert.equal(window.BUILD, "2026-12-14 b");
+    assert.equal(window.BUILD, "2026-12-30 a");
+  });
+
+  it("keeps every page on the short menu, each one tap or one tab away", async (t) => {
+    const opened = openPage();
+    t.after(() => opened.window.close());
+    const { window, errors } = opened;
+    const document = window.document;
+    await waitFor(() => {
+      const note = document.getElementById("syncNote");
+      return note && /shared storage unavailable|Shared workbook/.test(note.textContent || "");
+    }, "the workbook never finished opening", errors, window);
+
+    const lines = (id) => Array.from(document.querySelectorAll("#" + id + " button"));
+    const tabs = () => Array.from(document.querySelectorAll("#viewTabs button"));
+    const label = (b) => b.querySelector("span:not(.ic):not(.cnt)").textContent;
+    const tabLabel = (b) => b.firstChild.textContent;
+    const walk = (id) =>
+      lines(id).map((_, i) => {
+        lines(id)[i].click();
+        assert.equal(lines(id)[i].getAttribute("aria-current"), "true");
+        const names = tabs().map(tabLabel);
+        const seen = names.map((name, k) => {
+          tabs()[k].click();
+          assert.equal(lines(id)[i].getAttribute("aria-current"), "true", name + " left its menu line");
+          assert.equal(tabs()[k].getAttribute("aria-current"), "page");
+          return viewText(window);
+        });
+        assert.equal(new Set(seen).size, names.length, "two tabs open the same page");
+        assert.ok(viewText(window).length > 0);
+        return [label(lines(id)[i]), names];
+      });
+
+    assert.deepEqual(walk("navYard"), [
+      ["Today", ["Yard board", "Reminders", "Tasks"]],
+      ["New VRF", []],
+      ["VRFs", ["Reserves", "Unliquidated", "VRF log"]],
+      ["Fuel", []],
+      ["Workshop", ["Workshop", "Store"]],
+      ["Fleet", ["Fleet", "History"]],
+      ["Ask the log", []],
+    ]);
+
+    /* Locked: the passcode screen, and no tabs. */
+    lines("navOffice")[0].click();
+    assert.match(viewText(window), /Office figures/);
+    assert.equal(document.getElementById("viewTabs").hidden, true);
+    document.querySelector("#view input[type=password]").value = "practice";
+    buttonByText(window, document.getElementById("view"), "Set passcode").click();
+    await waitFor(() => tabs().length === 2, "Approvals did not open", errors, window);
+    assert.deepEqual(walk("navOffice"), [
+      ["Approvals", ["Approvals", "Cancellations Log"]],
+      ["Spend & reports", ["Spend", "Monthly VRF report", "Data health"]],
+      ["Fuel figures", ["Fuel economics", "Fuel audit", "Consumption"]],
+      ["Stock & maintenance", ["Inventory", "Maintenance plan"]],
+    ]);
+    assert.deepEqual(errors, [], errors.join("\n"));
   });
 
   it("still shows the VRF form when the site card throws", async (t) => {
