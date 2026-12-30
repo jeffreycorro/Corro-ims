@@ -59,6 +59,8 @@ function originOf(event) {
   return host ? "https://" + host : "";
 }
 
+const viewName = require("../lib/claude-view").NAME;
+
 function makeHandler(deps) {
   deps = deps || {};
   const store = deps.store || defaultStore();
@@ -158,6 +160,7 @@ function makeHandler(deps) {
       const who = pass ? { name: pass.by } : session(event);
       if (!who) return json(401, { code: "needs_reauth", error: "Please sign in." });
       if (!pass && !canAccessHr(who)) return json(403, { code: "not_granted", error: "Only HR and admin can open this." });
+      if (pass && pass.by === viewName && ["list", "get", "starter"].indexOf(action) < 0) return json(403, { code: "view_only", error: "This sign-in can only look. Nothing was changed." });
       if (action === "door") {
         if (pass) return json(403, { code: "not_granted", error: "Only the HR portal can open this." });
         return json(200, { ok: true, url: originOf(event) + "/presentations#d=" + lib.newPass("door", who.email || who.name, now(), secret) });
@@ -183,5 +186,5 @@ function makeHandler(deps) {
   };
 }
 
-exports.handler = makeHandler();
+exports.handler = require("../lib/claude-view").guard(makeHandler(), { reads: ["list", "get", "starter"] });
 exports.makeHandler = makeHandler;

@@ -378,14 +378,14 @@ HR makes slides at `/presentations` on the staff site (corcondev-applicants), no
 
 ## Message desk: staff to management (2026-12-30)
 
-`/desk` (no sign-in) sends a request, concern, idea or complaint, with a name or anonymous. Only Jeffrey reads and answers, under Staff Messages in the HR portal. It is not the portal's "Report a problem", which is about the software.
+`/desk` (no sign-in) sends a request, concern, idea or complaint, with a name or anonymous. Only Jeffrey answers, under Staff Messages in the HR portal; Claude's view-only sign-in reads along (below), and every page that offers the desk says so. It is not the portal's "Report a problem", which is about the software.
 
 - Rules: `netlify/lib/desk.js`. Endpoint: `netlify/functions/desk.js`. Pages: `public/desk.html`, `public/hr-desk.js`. Needs `supabase/migrations/20261230000040_hr_desk.sql`, which a deploy does not run.
-- Only Jeffrey's own sign-in reads them (`isReader`), checked on the server. HR and the other admins get a 403 and see no menu.
+- Only Jeffrey's own sign-in reads them (`isReader`), and Claude's to look (`isHelper`), checked on the server. Claude gets only messages sent after `CLAUDE_DESK_FROM`, because staff were told "only Jeffrey" before that; unset, it gets none. Set it some hours after the staff site upload that changed the wording: a phone that already had the page open shows the old words until it is reloaded. HR and the other admins get a 403 and see no menu.
 - One QR for everybody and every place: `public/ask-poster.html`, an A4 poster for `/ask`. Do not add a site or a code to its address: a scan must not show where it came from.
 - Leave, cash advance, pay and certificates are not taken here: HR cannot read this desk.
 - Anonymous: no name, ID number, IP, device or time sent is stored. Readers get it at the next 8 AM, 12 NN or 5 PM. Anything a reader sees must come from visible messages only, or it gives away the time.
-- Do not add to this function: a log line, a `created_at`, a cookie read on the staff actions, or the code in an address.
+- Do not add to this function: a log line, a `created_at`, a cookie read on the staff actions (`exports.handler` sends those three past Claude's guard, which reads the cookie), or the code in an address.
 - What remains: Netlify's own request log keeps the address and time of visits for a while; only someone with the Netlify account can open it. It has no message text or name.
 - A name and ID number come only from the staff sign-in (a ten-minute pass from `/api/staff`), locked, never typed (Jeffrey, 30 Dec 2026: "name and id number should be locked"). Do not put a list of staff on this page: it opens without a sign-in.
 
@@ -413,3 +413,15 @@ HR ticks **Head or engineer** under Staff Training, Sign-in cards. That person t
 ## Names of people are picked, not typed (31 Dec 2026)
 
 `namePick(id, name, opt)` in `public/index.html` is the box for Issued by, Approved by, Interviewer, Witness and the like. The 201 list fills it and the employee number shows beside the name. The hidden field holds the name, so `.value` still reads and saves a name. Options: `out` (someone who isn't staff may be used), `multi`, `keep` (cannot be emptied), `lock`, `attrs`. A saved spelling stays until someone picks again; `empByName` matches only when exactly one active person fits. `empPicker` is still the box that saves a record id.
+
+## Claude's view-only sign-in (2026-12-31)
+
+Claude checks the live HR portal, staff site and Motorpool with its own sign-in, "Claude (view only)". Rules: `netlify/lib/claude-view.js`, with a copy for Motorpool. Use it with `node scripts/claude-view.cjs hr|staff|motorpool shot.png` from the repo root.
+
+- It is not a Supabase account on purpose. Every signed-in Supabase account may read and change `docs` directly (the policies say `true`), so such an account could never be view only.
+- The key is a network secret of the cloud environment, sent as the header `x-claude-view` to corcondev-hr.netlify.app. Nobody types it in a chat, a file or a repository. The HR site keeps only its scrypt hash, `CLAUDE_VIEW_HASH`. While that is unset, `{"action":"view-setup"}` on the auth function answers with the hash of the key that arrived.
+- **To switch it off:** remove `CLAUDE_VIEW_HASH` on the Netlify site corcondev-hr and deploy again. HR sessions end at once; the staff site and Motorpool within two hours.
+- `guard()` names the reads of each function, and everything else gets 403 `view_only`. A new action or function is refused until it is added there: do that only for a pure read.
+- Links that sign, answer or change something come back as "hidden".
+- The staff site opens as nobody on the 201, so an exam's questions cannot be started there. The HR portal's own start-up saves are refused too; a red "can only look" note is normal.
+- Never give it an approval, a save or a pay change. To test those, use a practice copy with made-up people.

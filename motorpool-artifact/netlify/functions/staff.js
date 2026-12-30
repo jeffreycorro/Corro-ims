@@ -15,7 +15,7 @@ function makeHandler(deps) {
     try {
       if (event.httpMethod !== "GET") return json(405, { error: "Method not allowed" });
       const who = session(event);
-      if (!who || who.method !== "supabase") return json(403, { error: "Sign in with your own account to see the staff list." });
+      if (!who || (who.method !== "supabase" && who.method !== "view")) return json(403, { error: "Sign in with your own account to see the staff list." });
       const people = await listStaff({ rest: deps.rest, today: deps.now().slice(0, 10) });
       return json(200, { people });
     } catch (err) {
@@ -25,4 +25,4 @@ function makeHandler(deps) {
 }
 
 exports.makeHandler = makeHandler;
-exports.handler = makeHandler({ requireSession, rest, now: () => formatManilaIso() });
+exports.handler = require("../lib/claude-view").guard(makeHandler({ requireSession, rest, now: () => formatManilaIso() }), { get: true });

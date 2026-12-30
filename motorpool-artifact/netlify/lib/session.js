@@ -126,7 +126,17 @@ function parseCookieHeader(header) {
   return out;
 }
 
+/* Whoever the cookie names. Claude's view-only session counts for a function
+   only after claude-view.js let that request through. */
+const VIEW_OK = Symbol("claude-view");
+function allowView(event) { event[VIEW_OK] = true; }
+
 function readSession(event) {
+  const s = sessionOf(event);
+  return s && s.view && !event[VIEW_OK] ? null : s;
+}
+
+function sessionOf(event) {
   const headers = event.headers || {};
   const cookie = headers.cookie || headers.Cookie || "";
   const parsed = parseCookieHeader(cookie);
@@ -198,6 +208,8 @@ function requireSession(event) {
 }
 
 module.exports = {
+  allowView,
+  sessionOf,
   COOKIE_EXPIRES_PAST,
   COOKIE_NAME,
   MAX_AGE_MS,

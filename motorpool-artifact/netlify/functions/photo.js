@@ -157,8 +157,8 @@ async function handle(event, deps) {
 exports.handle = handle;
 exports.bytesForPhoto = bytesForPhoto;
 exports.bytesForFinance = bytesForFinance;
-exports.handler = (event) =>
+exports.handler = require("../lib/claude-view").guard((event) =>
   handle(event).catch((err) => {
     const status = err && err.statusCode >= 400 && err.statusCode < 600 ? err.statusCode : 500;
     return json(status, { error: (err && err.message) || "Could not load that attachment." });
-  });
+  }), { get: true });

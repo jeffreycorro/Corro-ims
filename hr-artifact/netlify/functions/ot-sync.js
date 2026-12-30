@@ -152,5 +152,5 @@ function createHandler(deps) {
   };
 }
 
-exports.handler = createHandler();
+exports.handler = require("../lib/claude-view").guard(createHandler(), { keys: ["op"], reads: [] });
 exports.createHandler = createHandler;
