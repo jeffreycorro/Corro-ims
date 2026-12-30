@@ -3,7 +3,7 @@
 /**
  * /.netlify/functions/desk — staff messages to management (netlify/lib/desk.js).
  *
- * POST, anyone:        send {kind, named, pass | name, empNo, text}
+ * POST, anyone:        send {kind, named, pass, text}
  *                      check {code}   answer {code, text}
  * POST, Jeffrey only:  list   open {id}   reply {id, text, close}   reopen {id}
  *
@@ -43,10 +43,6 @@ function defaultStore() {
       const row = await supabase.getDoc("employees", id);
       return row && row.data ? row.data.empNo || "" : "";
     },
-    async employeeName(no) {
-      const row = first(await supabase.rest({ method: "GET", path: "/rest/v1/docs", query: "collection=eq.employees&data->>empNo=eq." + enc(no) + "&select=name:data->>name&limit=1" }));
-      return row ? row.name || "" : "";
-    },
   };
 }
 
@@ -82,7 +78,6 @@ function makeHandler(deps) {
     if (body.named === true && body.pass && !p) return json(401, { code: "pass_over", error: "Your sign-in took too long. Press Send again." });
     const made = lib.createRow(body, now(), p && { name: p.name, empNo: String(await store.employeeNo(p.empId)) });
     if (made.status !== 200) return no(made);
-    if (made.row.named && !p) made.row.emp_match = lib.nameMatches(made.row.emp_name, await store.employeeName(made.row.emp_no));
     await store.insert(made.row);
     return json(200, { ok: true, code: made.code, shows: made.row.named ? "" : made.row.show_at });
   }

@@ -439,7 +439,7 @@ function makeHandler(deps) {
       const who = await me(event);
       if (!who) return wall();
       if (action === "home") return json(200, { ok: true, home: await home(who) });
-      if (action === "pass") return json(200, { ok: true, name: lib.line(who.e.name), pass: lib.newPass(who.e, now(), secret) });
+      if (action === "pass") return json(200, { ok: true, name: lib.line(who.e.name), empNo: lib.line(who.e.empNo, 20), pass: lib.newPass(who.e, now(), secret) });
       if (action === "slides-pass") {
         if (!lib.isHrStaff(who.e)) return json(403, { code: "not_granted", error: "Presentations are for HR staff only." });
         return json(200, { ok: true, pass: slides.newPass("staff", who.e.name, now(), secret) });

@@ -34,6 +34,8 @@
   .opts button[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:#fff}
   .opts button[aria-pressed=true] .ceb{color:#d5dce6}
   .note{background:#fff;border-left:4px solid var(--brand);padding:12px 14px;margin:0 0 20px}
+  .who{background:#e3e9f2;border:1px solid #b9c1cc;border-radius:8px;padding:12px 14px;margin:0 0 10px}
+  .who b,.who span,.who small{display:block}
   .err{color:var(--err);font-weight:600;margin:0 0 12px}
   .code{font:700 clamp(24px,8vw,34px)/1.2 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.04em;text-align:center;background:#fff;border:2px solid var(--brand);border-radius:10px;padding:18px 8px;margin:14px 0}
   .m{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 10px;margin-right:32px;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -63,14 +65,34 @@
       return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || "That did not go through. Try again."); return j; });
     }, function () { throw new Error("No internet. Your message was not sent. Try again."); });
   }
-  /* Only after somebody chooses to give their name. */
+  /* Only after somebody chooses to give their name. The name and ID number come
+     from the 201 through the staff sign-in, and cannot be typed here. */
+  function staff(body) {
+    return fetch("/api/staff", { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || "That did not go through. Try again."); return j; });
+    }, function () { throw new Error("No internet. Try again."); });
+  }
   function askPass() {
     if (pass) return;
     pass = { wait: true };
-    fetch("/api/staff", { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "pass" }) }).then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; }).then(function (j) {
-      pass = j.pass ? { pass: j.pass, name: j.name } : { none: true };
+    staff({ action: "pass" }).catch(function () { return {}; }).then(function (j) {
+      pass = j.pass ? { pass: j.pass, name: j.name, empNo: j.empNo } : { none: true };
       if (el("fm") && el("nm")) paint();
     });
+  }
+  function signIn() {
+    var b = el("in");
+    if (!pass || !pass.none || b.disabled) return;
+    if (!el("no").value.trim() || el("pin").value.length !== 6) { el("ie").textContent = "Type your employee number and your 6-number PIN."; return; }
+    b.disabled = true; el("ie").textContent = "";
+    staff({ action: "login", empNo: el("no").value, pin: el("pin").value }).then(function () { pass = null; }, function (e) { if (el("ie")) el("ie").textContent = e.message; }).then(function () {
+      if (!el("in")) return;
+      el("in").disabled = false; el("pin").value = "";
+      paint();
+    });
+  }
+  function signOut() {
+    staff({ action: "logout" }).then(function () { pass = { none: true }; if (el("nm")) paint(); }, function (e) { if (el("er")) el("er").textContent = e.message; });
   }
   function show(html) { main.innerHTML = html; window.scrollTo(0, 0); main.focus({ preventScroll: true }); }
   function fresh() { f = { kind: "", named: null }; }
@@ -94,10 +116,11 @@
       + '<div class="f"><label for="text">Your message<span class="ceb">Imong mensahe</span></label><textarea id="text" maxlength="4000"></textarea></div>'
       + '<fieldset id="nm"><legend>Give your name?<span class="ceb">Ibutang ang imong ngalan?</span></legend><div class="opts">' + opt("named", "0", "Stay anonymous", "Dili ko magpaila") + opt("named", "1", "Give my name", "Ibutang ang ngalan") + "</div></fieldset>"
       + '<div id="anon" class="note" hidden>We do not save your name, ID number, phone or the time you sent this. Jeffrey Corro gets it at 8 AM, 12 noon or 5 PM. Leave out details that only you would know. The company that runs our website keeps a short log of visits, without names or messages.<span class="ceb">Dili namo i-save ang imong ngalan, ID number, cellphone o oras. Ayaw isulat ang mga detalye nga ikaw ra ang nakahibalo.</span></div>'
-      + '<div id="id" hidden><p id="as" hidden></p><div id="typed" hidden><p class="muted"><a href="/staff">Sign in</a> first, or type your name and ID number here.</p><div class="f"><label for="name">Full name<span class="ceb">Tibuok ngalan</span></label><input id="name" maxlength="120"></div><div class="f"><label for="no">ID number</label><input id="no" inputmode="numeric" maxlength="20"></div></div>'
+      + '<div id="id" hidden><div id="as" hidden></div><div id="typed" hidden><p>Sign in, so your name and ID number come from your HR record.<span class="ceb">Pag-sign in, aron ang imong ngalan ug ID number gikan sa HR.</span></p><div class="f"><label for="no">Employee number</label><input id="no" inputmode="numeric" maxlength="20" placeholder="for example 1320"></div><div class="f"><label for="pin">PIN (6 numbers)</label><input id="pin" type="password" inputmode="numeric" maxlength="6"></div><p class="err" id="ie" role="alert"></p><button type="button" class="wide" id="in" style="margin:0 0 12px">Sign in</button><p class="muted">No PIN yet? Ask HR for your sign-in card. You can also send this now without your name.<span class="ceb">Wala pay PIN? Pangayo sa HR sa imong sign-in card. Pwede sad nimo ipadala karon nga walay ngalan.</span></p></div>'
       + '<p class="muted">Only Jeffrey Corro sees your name and ID number. HR may be asked to act on a request (Republic Act 10173, Data Privacy Act of 2012).</p></div>'
       + '<p class="err" id="er" role="alert"></p><button class="pri" id="send">Send<span class="ceb" style="color:#d5dce6">Ipadala</span></button><button type="button" class="wide" id="back">Back</button></form>');
     el("back").onclick = home;
+    el("in").onclick = signIn;
     el("fm").onclick = function (ev) {
       var b = ev.target.closest("[data-k]");
       if (!b) return;
@@ -117,15 +140,16 @@
     el("id").hidden = !named;
     if (named) askPass();
     el("as").hidden = !(pass && pass.pass);
-    el("as").innerHTML = pass && pass.pass ? "Sending as <b>" + esc(pass.name) + "</b>." : "";
+    el("as").innerHTML = pass && pass.pass ? '<div class="who"><b>' + esc(pass.name) + "</b><span>" + (pass.empNo ? "ID number " + esc(pass.empNo) : "No ID number") + '</span><small>From your HR record. It cannot be changed here.</small></div><button type="button" class="wide" id="so" style="margin:0 0 12px">Not you? Sign out</button>' : "";
+    if (el("so")) el("so").onclick = signOut;
     el("typed").hidden = !(pass && pass.none);
   }
   function send(ev) {
     ev.preventDefault();
     var named = f.named, b = el("send");
+    if (named && !(pass && pass.pass)) { signIn(); return; }
     var body = { action: "send", kind: f.kind, named: named, text: el("text").value };
-    if (named && pass && pass.pass) body.pass = pass.pass;
-    else if (named) { body.name = el("name").value; body.empNo = el("no").value; }
+    if (named) body.pass = pass.pass;
     b.disabled = true; el("er").textContent = "";
     call(body).then(function (out) { sent(out, named); }, function (e) { b.disabled = false; el("er").textContent = e.message; if (body.pass) { pass = null; paint(); } });
   }

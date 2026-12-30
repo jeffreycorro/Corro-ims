@@ -64,17 +64,17 @@ function textOf(body) {
   return { text: text };
 }
 
-/* staff: who they are when they signed in on the staff site, else null */
+/* staff: who they are on the 201, from their sign-in on the staff site, else
+   null. A name is never typed: nobody can write under another person's name. */
 function createRow(body, now, staff) {
   const kind = str(body.kind);
   if (!Object.prototype.hasOwnProperty.call(KINDS, kind)) return fail(400, "bad_request", "Choose what kind of message this is.");
   if (typeof body.named !== "boolean") return fail(400, "bad_request", "Choose to give your name or stay anonymous.");
   const t = textOf(body);
   if (t.no) return t.no;
-  const sure = body.named && staff ? staff : null;
-  const name = sure ? sure.name : body.named ? line(body.name, 120) : "";
-  const no = sure ? sure.empNo : body.named ? line(body.empNo, 20) : "";
-  if (body.named && (!name || !no)) return fail(400, "bad_request", "Type your name and ID number.");
+  const name = body.named && staff ? line(staff.name, 120) : "";
+  const no = body.named && staff ? line(staff.empNo, 20) : ""; /* Jeffrey and Marian have none */
+  if (body.named && !name) return fail(401, "sign_in", "Sign in to give your name, or stay anonymous.");
   const at = (body.named ? now : nextSlot(now)).toISOString();
   const code = makeCode();
   return {
@@ -82,16 +82,9 @@ function createRow(body, now, staff) {
     code: showCode(code),
     row: {
       id: "m_" + crypto.randomBytes(12).toString("hex"), code_hash: codeHash(code), kind: kind, about_hr: false, /* column of the first design; Jeffrey reads all */
-      named: body.named, emp_no: no, emp_name: name, emp_match: sure ? true : null, signed_in: !!sure, messages: [{ from: "staff", at: at, text: t.text }], show_at: at, seen_at: null, closed_at: null, rev: 1,
+      named: body.named, emp_no: no, emp_name: name, emp_match: body.named ? true : null, signed_in: body.named, messages: [{ from: "staff", at: at, text: t.text }], show_at: at, seen_at: null, closed_at: null, rev: 1,
     },
   };
-}
-
-/* Does the typed name go with the typed ID number on the 201? */
-function nameMatches(typed, onFile) {
-  const words = function (v) { return str(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z]+/).filter(function (w) { return w.length > 2; }); };
-  const file = words(onFile);
-  return words(typed).filter(function (w) { return file.indexOf(w) >= 0; }).length >= 2;
 }
 
 function isClosed(row, seen) {
@@ -144,4 +137,4 @@ function replyPatch(row, body, now) {
   return out;
 }
 
-module.exports = { ID_RE, KINDS, answerPatch, codeHash, createRow, deskView, fail, isReader, isShown, nameMatches, nextSlot, replyPatch, staffView };
+module.exports = { ID_RE, KINDS, answerPatch, codeHash, createRow, deskView, fail, isReader, isShown, nextSlot, replyPatch, staffView };
