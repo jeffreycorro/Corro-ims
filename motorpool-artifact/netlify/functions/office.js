@@ -13,7 +13,7 @@ function isSha256Hex(value) {
   return /^[a-f0-9]{64}$/i.test(String(value || "").trim());
 }
 
-exports.handler = async (event) => {
+const handler = async (event) => {
   try {
     if (event.httpMethod === "OPTIONS") {
       return { statusCode: 204, body: "" };
@@ -56,3 +56,5 @@ exports.handler = async (event) => {
     return json(status, { error: err.message || "Office gate error" });
   }
 };
+
+exports.handler = require("../lib/claude-view").guard(handler, { get: true, reads: ["", "status"] });

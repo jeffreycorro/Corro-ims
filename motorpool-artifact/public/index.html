@@ -11145,7 +11145,8 @@ function render(){
   $("#crumb").textContent = S.db ? "" : "offline copy";
   var v=$("#view"); v.innerHTML="";
   if(!S.ready){ v.appendChild(el("div","empty","Opening the workbook…")); return; }
-  if(isOffice && !S.office){ v.appendChild(gateView()); return; }
+  /* Claude's view-only sign-in reads the office pages; the server refuses its changes. */
+  if(isOffice && !S.office && !(window.__mpAuth&&window.__mpAuth.viewOnly)){ v.appendChild(gateView()); return; }
   var fn={yard:yardView,ask:askView,remind:remindView,rsv:rsvView,approve:approveView,vrf:vrfView,fuel:fuelView,down:downView,
     tasks:tasksView,store:storeView,inv:invView,vrflog:vrfLogView,parts:partsView,fleet:fleetView,
     spend:spendView,vrfrpt:vrfReportView,cxllog:vrfCancelLogView,unliq:unliqView,fuelecon:fuelEconView,fuelaudit:fuelAuditView,consume:consumeView,plan:planView,health:healthView}[S.view]||yardView;

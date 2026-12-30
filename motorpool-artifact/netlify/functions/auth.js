@@ -6,7 +6,7 @@ const {
   gatePassword,
   clearSessionCookies,
   json,
-  readSession,
+  sessionOf,
   safeEqual,
   sessionCookie,
   signSession,
@@ -16,6 +16,7 @@ const { getProfile, verifySupabaseJwt, verifySupabasePassword } = require("../li
 const { canAccessMotorpool, deniedMessage } = require("../lib/mp-access");
 const { formatManilaIso } = require("../lib/manila");
 const { capabilities } = require("../lib/capabilities");
+const view = require("../lib/claude-view");
 
 const loginAttempts = new Map();
 
@@ -79,7 +80,7 @@ function statusBody(event) {
       ...methodsPayload(),
     };
   }
-  const session = readSession(event);
+  const session = sessionOf(event);
   return {
     authenticated: Boolean(session),
     ...sessionPublicFields(session),
@@ -132,6 +133,12 @@ exports.handler = async (event) => {
         { authenticated: gateOptional(), ...methodsPayload() },
         { "set-cookie": clearSessionCookies() }
       );
+    }
+
+    if (action === "view-enter") {
+      if (!view.readPass(body.pass)) return json(401, { error: "Invalid credentials" });
+      const s = view.payload(new Date());
+      return json(200, { authenticated: true, ...sessionPublicFields(s) }, { "set-cookie": sessionCookie(signSession(s), event) });
     }
 
     if (action !== "login") {

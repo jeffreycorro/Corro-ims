@@ -139,5 +139,5 @@ function makeHandler(deps) {
   };
 }
 
-exports.handler = makeHandler();
+exports.handler = require("../lib/claude-view").guard(makeHandler(), { reads: ["status"] });
 exports.makeHandler = makeHandler;

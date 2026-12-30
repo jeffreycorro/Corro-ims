@@ -95,6 +95,7 @@
         authenticated: Boolean(status && status.authenticated),
         name: status && status.name ? String(status.name) : "",
         email: status && status.email ? String(status.email) : "",
+        viewOnly: Boolean(status && status.method === "view"),
         role: status && status.role ? String(status.role) : "",
         department: status && status.department ? String(status.department) : "",
       };

@@ -66,7 +66,7 @@ function snapshotFromRow(id, row) {
   };
 }
 
-exports.handler = async (event) => {
+const handler = async (event) => {
   try {
     if (event.httpMethod === "OPTIONS") {
       return { statusCode: 204, body: "" };
@@ -335,3 +335,5 @@ exports.handler = async (event) => {
     return json(status, payload);
   }
 };
+
+exports.handler = require("../lib/claude-view").guard(handler, { key: "op", reads: ["get", "list", "listIds", "photoMeta", "photoData", "financeLiq"] });
