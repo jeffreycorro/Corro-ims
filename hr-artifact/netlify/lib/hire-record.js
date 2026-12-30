@@ -40,7 +40,7 @@ function grid(head, list) {
 function signed(row, what) {
   const r = row.result || {};
   return '<div class="sig"><img alt="Signature" src="' + esc(r.signature) + '"><b>' + esc(r.signedName) + "</b><span>" + esc(what) + "</span><span>Signed "
-    + esc(stamp(row.done_at)) + (r.via === "interview view" ? ", signed in to the HR portal as " + esc(r.signedInAs) : r.via === "in person" ? ", in person" : ", on their own link") + "</span></div>";
+    + esc(stamp(row.done_at)) + (r.via === "interview view" ? ", signed in to the HR portal as " + esc(r.signedInAs) : r.via === "in person" ? ", in person" : r.via === "staff site" ? ", signed in on the staff site" : ", on their own link") + "</span></div>";
 }
 
 const LABEL = {
@@ -65,15 +65,23 @@ function body(row) {
   if (row.kind === "exam") {
     const right = r.answers || {};
     return "<h1>Written examination</h1>" + rows([["Candidate", row.person_name], ["Examination", p.examTitle + (p.form ? " (Form " + p.form + ")" : "")], ["Started", stamp(row.started_at)],
-      ["Time taken", r.minutes + " of " + p.minutes + " minutes" + (r.timedOut ? " (time ran out)" : "")], ["Taken", r.via === "in person" ? "At the office" : "On their own link"],
+      ["Time taken", r.minutes + " of " + p.minutes + " minutes" + (r.timedOut ? " (time ran out)" : "")], ["Taken", r.via === "in person" ? "At the office" : r.via === "staff site" ? "Signed in on the staff site" : "On their own link"],
       ["Score", r.score == null ? "Waiting for HR to mark the typed answers" : r.score + " out of " + r.max + (r.score >= r.passing ? " (passed)" : " (below the passing mark)")], ["Passing mark", String(r.passing)], ["Typed answers marked by", r.markedBy || ""]])
       + (p.items.length ? "<h2>Multiple choice</h2>" + grid(["No.", "Question", "Answer given", "Correct answer"], p.items.map(function (it, i) {
-        return [String(i + 1), it.q, right[i] == null ? "No answer" : (right[i] === it.a ? "✓ " : "✗ ") + it.opts[right[i]], it.opts[it.a]];
+        const why = (p.why || [])[i] ? "\n" + p.why[i] : "";
+        return [String(i + 1), it.q, right[i] == null ? "No answer" : (right[i] === it.a ? "✓ " : "✗ ") + it.opts[right[i]], it.opts[it.a] + why];
       })) : "")
       + (r.written.length ? "<h2>Typed answers</h2>" + grid(["No.", "Question", "Answer given", "Mark"], r.written.map(function (w, i) {
         return [String(i + 1), w.q, w.a || "No answer", (w.mark == null ? "Not marked" : w.mark) + " / " + w.pts];
       })) : "")
       + (r.privacy ? "<h2>Data privacy consent</h2><p>" + esc(r.privacy.text) + "</p><p>Accepted by the candidate before starting.</p>" : "");
+  }
+  if (row.kind === "read") {
+    const z = r.quiz;
+    return "<h1>" + (p.sign ? "Read and signed" : "Training finished") + "</h1>" + rows([["Employee", row.person_name], ["Employee no.", p.empNo], ["Position", p.position], ["Document", row.title], ["Version", p.version], ["Batch", row.round], ["Finished", stamp(row.done_at)], ["Quiz", z ? z.right + " of " + z.max + " right (needed " + z.passing + ")" : ""]])
+      + (p.path ? '<p><a href="' + esc(fileHref(p.path)) + '" target="_blank" rel="noopener noreferrer">Open the document as it was read</a><br><small>File fingerprint (SHA-256): ' + esc(p.sha256) + "</small></p>" : p.link ? "<p>Link: " + esc(p.link) + "</p>" : "")
+      + (z ? "<h2>Quiz</h2>" + grid(["No.", "Question", "Answer given"], z.items.map(function (it, i) { return [String(i + 1), it.q, (it.ok ? "✓ " : "✗ ") + it.given]; })) : "")
+      + (p.sign ? "<p>I have read this document, I understand it, and I will follow it.</p>" + signed(row, "Employee") : "<p>The employee confirmed that they read or watched it.</p>");
   }
   if (row.kind === "interview") {
     return "<h1>Interview evaluation</h1>" + rows([["Applicant", row.person_name], ["Position", p.position], ["Interview", r.type || p.type], ["Script", p.guideTitle], ["Date", stamp(row.done_at)]])

@@ -1,0 +1,348 @@
+"use strict";
+
+/**
+ * /.netlify/functions/staff — handbook, training and exams for staff
+ * (see netlify/lib/staff.js). The staff site passes /api/staff here.
+ *
+ * POST, no sign-in:     code {token}   claim {token, pin}   login {empNo, pin}   logout
+ * POST, staff cookie:   home   module {id}   read {id, …}   pass
+ *                       exam {id}   start {id, privacy}   save {id, draft}   submit {id, draft}
+ * POST, HR signed in:   board   record-list {empId}   codes {ids}   qr {id, on}
+ *                       retake {id}   answers {id}   mark {id, marks}   filed {id}
+ * GET ?record=<id>, HR signed in: the finished paper.
+ *
+ * It reads employees, resources and exams and never writes them. Rows live in
+ * public.hr_staff_access and public.hr_staff_records
+ * (supabase/migrations/20261230000030_hr_staff_site.sql).
+ */
+
+const { json, readSession } = require("../lib/session");
+const { canAccessHr } = require("../lib/hr-access");
+const supabase = require("../lib/supabase");
+const storage = require("../lib/supabase-storage");
+const clock = require("../lib/time-clock");
+const { formatManilaDate } = require("../lib/manila");
+const hire = require("../lib/hire");
+const lib = require("../lib/staff");
+const { recordHtml } = require("../lib/hire-record");
+
+const ACCESS = "/rest/v1/hr_staff_access";
+const RECORDS = "/rest/v1/hr_staff_records";
+const FILE_SECONDS = 3600;
+const EMP_FIELDS = ["name", "empNo", "status", "separatedOn", "rehireDate", "dateHired", "project", "deleted", "dept", "position"];
+const EMP_SELECT = ["id"].concat(EMP_FIELDS.map(function (f) { return f + ":data->>" + f; })).join(",");
+const LIST = "id,emp_id,kind,ref_id,round,title,status,retake,done_at,filed_at,sha256:payload->>sha256,row:payload->>row,on:result->>on,score:result->score,max:result->max,passing:result->passing";
+
+function enc(v) { return encodeURIComponent(String(v == null ? "" : v)); }
+function first(rows) { return Array.isArray(rows) && rows[0] ? rows[0] : null; }
+/* A listed row in the shape the rules read. */
+function light(r) { return Object.assign({}, r, { result: { on: r.on, score: r.score, max: r.max, passing: r.passing } }); }
+
+function defaultStore() {
+  const get = function (path, query) { return supabase.rest({ method: "GET", path: path, query: query }); };
+  const docs = async function (c) { return ((await get("/rest/v1/docs", "collection=eq." + c + "&select=id,data")) || []).map(function (r) { return Object.assign({}, r.data, { id: r.id }); }); };
+  return {
+    async employees() { return (await get("/rest/v1/docs", "collection=eq.employees&select=" + EMP_SELECT)) || []; },
+    async tombstones() { const row = await supabase.getDoc("meta", "employeeTombstones"); return (row && row.data && row.data.byId) || {}; },
+    resources() { return docs("resources"); },
+    exams() { return docs("exams"); },
+    async access(empId) { return first(await get(ACCESS, "emp_id=eq." + enc(empId) + "&select=*")); },
+    async accessBySetup(hash) { return first(await get(ACCESS, "setup_hash=eq." + enc(hash) + "&select=*")); },
+    async accessAll() { return (await get(ACCESS, "select=emp_id,setup_hash,setup_expires_at,pin_hash,can_qr,last_in_at")) || []; },
+    async putAccess(empId, patch) {
+      return first(await supabase.rest({ method: "POST", path: ACCESS, query: "on_conflict=emp_id", prefer: "resolution=merge-duplicates,return=representation", body: Object.assign({ emp_id: empId }, patch) }));
+    },
+    /* Changes the row only if nobody changed it since it was read. */
+    async patchAccess(row, patch) {
+      return first(await supabase.rest({ method: "PATCH", path: ACCESS, query: "emp_id=eq." + enc(row.emp_id) + "&rev=eq." + enc(row.rev), prefer: "return=representation", body: Object.assign({}, patch, { rev: row.rev + 1 }) }));
+    },
+    async records(empId) { return ((await get(RECORDS, (empId ? "emp_id=eq." + enc(empId) + "&" : "") + "select=" + LIST + "&order=created_at.desc&limit=5000")) || []).map(light); },
+    async record(id) { return first(await get(RECORDS, "id=eq." + enc(id) + "&select=*")); },
+    async insert(row) {
+      return first(await supabase.rest({ method: "POST", path: RECORDS, query: "on_conflict=id", prefer: "return=representation", body: row }));
+    },
+    async patch(row, patch) {
+      return first(await supabase.rest({ method: "PATCH", path: RECORDS, query: "id=eq." + enc(row.id) + "&rev=eq." + enc(row.rev), prefer: "return=representation", body: Object.assign({}, patch, { rev: row.rev + 1 }) }));
+    },
+    async fileUrl(path) { return (await storage.signDownload(path, FILE_SECONDS)).signedUrl; },
+  };
+}
+
+let SEP = null;
+function sepRoster() {
+  if (!SEP) { try { SEP = clock.sepRosterMap(require("../../public/separated-roster.json")); } catch (e) { SEP = {}; } }
+  return SEP;
+}
+function duplicate(err) { return err && (err.statusCode === 409 || /duplicate key|23505/i.test(JSON.stringify(err.details || "") + err.message)); }
+
+function makeHandler(deps) {
+  deps = deps || {};
+  const store = deps.store || defaultStore();
+  const now = deps.now || function () { return new Date(); };
+  const session = deps.session || readSession;
+  const secret = deps.secret;
+  /* a slow guess across many numbers from one phone; the PIN lock is on the row */
+  const tries = new Map();
+
+  function no(out) { return json(out.status, Object.assign({}, out.error, out.extra)); }
+  function busy() { return json(409, { code: "conflict", error: "Something else saved at the same time. Try again." }); }
+  function tooMany(event) {
+    const ip = clock.clientIp(event.headers) || "unknown", t = now().getTime();
+    const rec = tries.get(ip);
+    if (!rec || t - rec.at > 15 * 60000) { tries.set(ip, { at: t, n: 1 }); if (tries.size > 5000) tries.clear(); return false; }
+    rec.n += 1;
+    return rec.n > 60;
+  }
+
+  async function staffNow() {
+    const got = await Promise.all([store.employees(), store.tombstones()]);
+    return lib.activeStaff(got[0], { tombstones: got[1], sepRoster: sepRoster(), today: formatManilaDate(now()) });
+  }
+  async function items() {
+    const got = await Promise.all([store.resources(), store.exams()]);
+    return { resources: got[0], exams: got[1], list: lib.itemsOf(got[0], got[1]) };
+  }
+  const wall = function () { return json(401, { code: "signed_out", error: "Please sign in." }); };
+
+  /* The person behind the cookie: still at work, and the PIN not replaced since. */
+  async function me(event) {
+    const c = lib.readCookie(event, secret);
+    if (!c) return null;
+    const got = await Promise.all([staffNow(), store.access(c.empId)]);
+    const e = got[0].filter(function (x) { return x.id === c.empId; })[0];
+    return e && got[1] && got[1].pin_hash && got[1].pin_version === c.pv ? { e: e, access: got[1] } : null;
+  }
+  async function home(who) {
+    const got = await Promise.all([items(), store.records(who.e.id)]);
+    return lib.homeOf(who.e, who.access, got[0].list, got[1], now());
+  }
+
+  /* ---- signing in ---- */
+
+  async function byCode(body) {
+    const hash = lib.setupHash(body.token);
+    const access = hash ? await store.accessBySetup(hash) : null;
+    if (!access || Date.parse(access.setup_expires_at) < now().getTime()) return null;
+    const e = (await staffNow()).filter(function (x) { return x.id === access.emp_id; })[0];
+    return e ? { access: access, e: e } : null;
+  }
+  const spent = function () { return json(410, { code: "code_used", error: "This code was already used or has expired. Ask HR for a new one." }); };
+  async function code(body) {
+    const hit = await byCode(body);
+    return hit ? json(200, { ok: true, name: lib.line(hit.e.name), empNo: lib.line(hit.e.empNo, 20) }) : spent();
+  }
+  async function claim(body, event) {
+    const hit = await byCode(body);
+    if (!hit) return spent();
+    const out = lib.claimPatch(hit.access, body.pin, now());
+    if (out.status !== 200) return no(out);
+    const saved = await store.patchAccess(hit.access, out.patch);
+    if (!saved) return busy();
+    return json(200, { ok: true, home: await home({ e: hit.e, access: saved }) }, { "set-cookie": lib.cookieFor(saved, now(), event, secret) });
+  }
+  async function login(body, event) {
+    if (tooMany(event)) return json(429, { code: "locked", error: "Too many tries. Wait 15 minutes, or ask HR." });
+    const n = lib.number(body.empNo);
+    const same = n ? (await staffNow()).filter(function (e) { return lib.number(e.empNo) === n; }) : [];
+    if (same.length > 1) return json(409, { code: "two_files", error: "Two 201 files have this employee number. Tell HR." });
+    const e = same[0];
+    for (let i = 0; i < 4; i += 1) {
+      const access = e ? await store.access(e.id) : null;
+      const out = lib.loginPatch(access, body.pin, now());
+      const saved = out.patch ? await store.patchAccess(access, out.patch) : null;
+      /* tries sent at the same moment are each counted */
+      if (out.patch && !saved) continue;
+      if (out.status !== 200) return no(out);
+      return json(200, { ok: true, home: await home({ e: e, access: saved }) }, { "set-cookie": lib.cookieFor(saved, now(), event, secret) });
+    }
+    return busy();
+  }
+
+  /* ---- modules ---- */
+
+  async function mine(who, kind, id) {
+    const all = await items();
+    const item = all.list.filter(function (i) { return i.kind === kind && i.id === String(id || "") && lib.fits(i.staff, who.e); })[0];
+    return item ? { item: item, exams: all.exams } : null;
+  }
+  const gone = function () { return json(404, { code: "not_found", error: "This is no longer on your list. Go back to your page." }); };
+
+  async function pictures(list) {
+    await Promise.all((list || []).map(async function (it) {
+      const img = it.img;
+      delete it.img;
+      if (/^exam-art\//.test(img || "")) it.picture = "/" + img;
+      else if (img) { try { it.picture = await store.fileUrl(img); } catch (e) { it.picture = ""; } }
+    }));
+  }
+  async function module_(who, body) {
+    const hit = await mine(who, "read", body.id);
+    if (!hit) return gone();
+    const v = lib.moduleView(hit.item, hit.exams);
+    if (v.path) {
+      v.url = await store.fileUrl(v.path);
+      v.stamp = v.version + "|" + hit.item.doc.file.sha256.slice(0, 12);
+    }
+    delete v.path;
+    if (v.quiz) await pictures(v.quiz.items);
+    const rec = lib.recordFor(hit.item, who.e.id, await store.records(who.e.id));
+    v.done = rec ? rec.on || rec.result.on : "";
+    return json(200, v);
+  }
+  function metaOf(event) { const h = event.headers || {}; return { ip: clock.clientIp(h), userAgent: h["user-agent"] || h["User-Agent"] || "" }; }
+  async function read(who, body, event) {
+    const hit = await mine(who, "read", body.id);
+    if (!hit) return gone();
+    const old = lib.recordFor(hit.item, who.e.id, await store.records(who.e.id));
+    if (old) return json(200, { ok: true });
+    const out = lib.readRow(hit.item, hit.exams, who.e, { ...body, version: body.stamp }, metaOf(event), now());
+    if (out.status !== 200) return no(out);
+    /* signed before for an older file: that paper stays, set aside */
+    const was = (await store.records(who.e.id)).filter(function (r) { return r.kind === "read" && r.ref_id === hit.item.id && r.round === hit.item.staff.round && !r.retake; })[0];
+    if (was) { const full = await store.record(was.id); if (full) await store.patch(full, { retake: true }); }
+    try { await store.insert(out.row); } catch (err) { if (!duplicate(err)) throw err; }
+    return json(200, { ok: true });
+  }
+
+  /* ---- exams ---- */
+
+  async function examRec(who, item) {
+    const hit = lib.recordFor(item, who.e.id, await store.records(who.e.id));
+    if (!hit) return null;
+    const row = await store.record(hit.id);
+    const patch = hire.expirePatch(row, now());
+    if (!patch) return row;
+    patch.result.via = "staff site";
+    return (await store.patch(row, patch)) || store.record(row.id);
+  }
+  async function examView(row) {
+    if (row.status === "Done") return json(200, lib.examDone(row));
+    const out = hire.viewOf(row, now(), []);
+    if (out.status !== 200) return no(out);
+    await pictures(out.body.items);
+    await pictures(out.body.written);
+    return json(200, out.body);
+  }
+  async function exam(who, body) {
+    const hit = await mine(who, "exam", body.id);
+    if (!hit) return gone();
+    const row = await examRec(who, hit.item);
+    if (row) return examView(row);
+    const x = hit.item.doc;
+    return json(200, { kind: "exam", status: "Open", title: lib.line(x.title), name: lib.line(who.e.name), minutes: Math.min(240, Math.max(1, Number(x.timeMin) || 45)), count: (x.items || []).length, writtenCount: (x.written || []).length, notice: lib.NOTICE });
+  }
+  async function start(who, body) {
+    const hit = await mine(who, "exam", body.id);
+    if (!hit) return gone();
+    if (!(await examRec(who, hit.item))) {
+      const out = lib.examRow(hit.item, who.e, body, now());
+      if (out.status !== 200) return no(out);
+      /* two taps on Start: the first one counts */
+      try { await store.insert(out.row); } catch (err) { if (!duplicate(err)) throw err; }
+    }
+    return exam(who, body);
+  }
+  async function change(who, body, make) {
+    const hit = await mine(who, "exam", body.id);
+    if (!hit) return gone();
+    for (let i = 0; i < 2; i += 1) {
+      const row = await examRec(who, hit.item);
+      if (!row) return json(409, { code: "not_started", error: "Press Start first." });
+      const out = make(row);
+      if (out.status !== 200) return no(out);
+      const saved = await store.patch(row, out.patch);
+      if (saved) return json(200, saved.status === "Done" ? lib.examDone(saved) : { ok: true });
+    }
+    return busy();
+  }
+
+  /* ---- HR ---- */
+
+  async function board() {
+    const got = await Promise.all([staffNow(), items(), store.accessAll(), store.records("")]);
+    const all = got[1];
+    const off = all.resources.map(function (r) { return ["read", r]; }).concat(all.exams.filter(function (x) { return x.kind === "exam"; }).map(function (x) { return ["exam", x]; }))
+      .filter(function (p) { return lib.cleanStaff(p[1].staff).on; }).map(function (p) { return { key: p[0] + ":" + p[1].id, problem: lib.problem(p[0], p[1], all.exams) }; }).filter(function (p) { return p.problem; });
+    return json(200, { ok: true, items: all.list.map(function (i) { return { key: i.kind + ":" + i.id, kind: i.kind, id: i.id, title: lib.line(i.doc.title), round: i.staff.round, due: i.staff.due, sign: i.staff.sign }; }), problems: off,
+      people: lib.boardOf(got[0], got[2], all.list, got[3], now()),
+      records: got[3].map(function (r) { return { id: r.id, empId: r.emp_id, kind: r.kind, refId: r.ref_id, title: r.title, round: r.round, status: r.status, retake: r.retake, doneAt: r.done_at, filedAt: r.filed_at, row: r.row || (r.payload || {}).row || "", on: r.result.on, score: r.result.score, max: r.result.max, passing: r.result.passing }; }) });
+  }
+  async function codes(body, by) {
+    const ids = (Array.isArray(body.ids) ? body.ids : []).map(String).slice(0, 300);
+    const people = (await staffNow()).filter(function (e) { return ids.indexOf(e.id) >= 0; });
+    const out = [];
+    for (const e of people) {
+      const made = lib.newSetup(now());
+      /* a PIN already chosen keeps working until the new code is used */
+      const row = await store.putAccess(e.id, Object.assign(made.patch, { updated_at: now().toISOString(), updated_by: by }));
+      if (row) out.push({ id: e.id, name: lib.line(e.name), empNo: lib.line(e.empNo, 20), position: lib.line(e.position), url: hire.APPLICANT_SITE + "/staff#k=" + made.token });
+    }
+    return json(200, { ok: true, codes: out });
+  }
+  async function hr(action, body, who) {
+    const by = String(who.email || who.name || "HR").slice(0, 160);
+    if (action === "board") return board();
+    if (action === "codes") return codes(body, by);
+    if (action === "qr") { await store.putAccess(String(body.id || ""), { can_qr: body.on === true, updated_at: now().toISOString(), updated_by: by }); return json(200, { ok: true }); }
+    const row = /^t_[a-f0-9]{24}$/.test(String(body.id || "")) ? await store.record(String(body.id)) : null;
+    if (!row) return json(404, { code: "not_found", error: "That record is not on file." });
+    if (action === "answers") return json(200, { ok: true, written: (row.result.written || []).map(function (w, i) { return Object.assign({}, w, { model: (((row.payload || {}).written || [])[i] || {}).model || "" }); }) });
+    let patch = null;
+    if (action === "retake") patch = { retake: true };
+    if (action === "filed") patch = { filed_at: now().toISOString() };
+    if (action === "mark") { const out = hire.markPatch(row, body, who); if (out.status !== 200) return no(out); patch = { result: out.patch.result }; }
+    if (!patch) return json(400, { code: "bad_request", error: "Unknown action." });
+    return (await store.patch(row, patch)) ? json(200, { ok: true }) : busy();
+  }
+
+  const HR = ["board", "codes", "qr", "retake", "answers", "mark", "filed"];
+  return async function handler(event) {
+    try {
+      if (event.httpMethod === "OPTIONS") return { statusCode: 204, body: "" };
+      const q = event.queryStringParameters || {};
+      if (event.httpMethod === "GET" && q.record) {
+        const who = session(event);
+        if (!who || !canAccessHr(who)) return json(401, { error: "Sign in to the HR portal first." });
+        const row = /^t_[a-f0-9]{24}$/.test(q.record) ? await store.record(q.record) : null;
+        if (!row || row.status !== "Done") return json(404, { error: "That record is not on file." });
+        return { statusCode: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex, nofollow", "content-security-policy": "default-src 'none'; img-src data:; style-src 'unsafe-inline'" }, body: recordHtml(row) };
+      }
+      if (event.httpMethod !== "POST") return json(405, { error: "Method not allowed" });
+      const body = JSON.parse(event.body || "{}");
+      const action = String(body.action || "");
+      if (HR.indexOf(action) >= 0) {
+        const who = session(event);
+        if (!who) return json(401, { code: "needs_reauth", error: "Sign in to the HR portal first." });
+        if (!canAccessHr(who)) return json(403, { code: "not_granted", error: "Only HR and admin can open this." });
+        return await hr(action, body, who);
+      }
+      if (action === "code") return await code(body);
+      if (action === "claim") return await claim(body, event);
+      if (action === "login") return await login(body, event);
+      if (action === "logout") return json(200, { ok: true }, { "set-cookie": lib.clearCookie(event) });
+      const who = await me(event);
+      if (!who) return wall();
+      if (action === "home") return json(200, { ok: true, home: await home(who) });
+      if (action === "pass") return json(200, { ok: true, name: lib.line(who.e.name), pass: lib.newPass(who.e, now(), secret) });
+      if (action === "module") return await module_(who, body);
+      if (action === "read") return await read(who, body, event);
+      if (action === "exam") return await exam(who, body);
+      if (action === "start") return await start(who, body);
+      if (action === "save") return await change(who, body, function (row) { return hire.savePatch(row, body, now()); });
+      if (action === "submit") return await change(who, body, function (row) {
+        const out = hire.submitPatch(row, { draft: body.draft, timedOut: body.timedOut }, metaOf(event), now());
+        if (out.patch) out.patch.result.via = "staff site";
+        return out;
+      });
+      return json(400, { code: "bad_request", error: "Unknown action." });
+    } catch (err) {
+      const status = err && err.statusCode ? err.statusCode : err instanceof SyntaxError ? 400 : 500;
+      let msg = (err && err.message) || "Something went wrong.";
+      if (/hr_staff_|schema cache/i.test(msg)) msg = "The staff site is not switched on yet: its two tables have to be added in Supabase first.";
+      return json(status, { code: "server_error", error: msg });
+    }
+  };
+}
+
+exports.handler = makeHandler();
+exports.makeHandler = makeHandler;
