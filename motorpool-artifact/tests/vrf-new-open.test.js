@@ -262,7 +262,7 @@ describe("New VRF opens", () => {
     );
     await waitFor(() => /PSRF 9001 approved/.test(document.body.textContent || ""), "settle did not report the site update", errors, window);
     assert.deepEqual(errors, [], "page errors from held/settle:\n" + errors.join("\n"));
-    assert.equal(window.BUILD, "2026-12-31 a");
+    assert.equal(window.BUILD, "2026-12-31 b");
   });
 
   it("keeps every page on the short menu, each one tap or one tab away", async (t) => {

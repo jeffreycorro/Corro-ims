@@ -595,7 +595,7 @@ var CONTAINER_L = 20, REORDER_L = 200, CRITICAL_L = 80;
    This label is inside the page function. The shim reads window.BUILD when it
    sends a save. Without that copy every save goes out with an empty build and
    the server answers "Reload the page". */
-var BUILD = "2026-12-31 a";
+var BUILD = "2026-12-31 b";
 try { window.BUILD = BUILD; } catch (e) {}
 var DAY = 86400000, MO = 30.44;
 
@@ -3585,13 +3585,14 @@ async function boot(){
   try{ S.sample = await claude.use("sample"); }catch(e){ S.sample=null; }
   $("#dbBadge").textContent = S.db ? "shared" : "local";
   $("#dbBadge").className = (S.db ? "chip ok" : "chip mute");
-  await loadAll();
+  var pack = await loadAll({healLater:true});
   S.ready=true;
   $("#syncNote").textContent = S.db
     ? "Shared workbook · live"
     : "This device only — shared storage unavailable";
-  if(S.db) watch();
+  if(S.db&&!pack) watch();   /* the one answer is seconds old: nothing to read again */
   render();
+  setTimeout(healAfterOpen, 50);
   /* Banner compare is not needed for the first paint. Running it in the
      same turn as yardView() (full VRF index) made the tab look frozen, and
      writing #buildBanner from here used to trip the host MutationObserver. */
@@ -3649,7 +3650,8 @@ function checkBuild(){
    ledger line being liquidated) has to be our own copy, or the assignment
    throws inside an async handler and the button silently does nothing. */
 function thaw(v){ return v==null ? v : JSON.parse(JSON.stringify(v)); }
-async function readDoc(path){
+async function readDoc(path){ return readDocOne(path); }
+async function readDocOne(path){
   if(!S.db) return lsGet(path,null);
   try{ var s = await S.db.doc(path).get(); return s.exists ? thaw(s.data()) : null; }
   catch(e){ return lsGet(path,null); }
@@ -3683,13 +3685,27 @@ async function writeDoc(path,body,opts){
   }
 }
 
-async function loadAll(){
+/* Everything loadAll reads, in one trip. Null (an older server, no signal):
+   loadAll reads list by list as before. */
+async function bootPack(){
+  if(!S.db||typeof S.db.boot!=="function") return null;
+  try{ var p=await S.db.boot(); return p&&p.docs&&p.ids?p:null; }catch(e){ return null; }
+}
+async function loadAll(opts){
+  var pack=await bootPack();
+  var readDoc=pack?function(path){
+    if(Object.prototype.hasOwnProperty.call(pack.docs,path)) return Promise.resolve(pack.docs[path]);
+    return /^(ledger|reserves)\//.test(path)?Promise.resolve(null):readDocOne(path);
+  }:readDocOne;
+  var listCollectionIds=pack?function(name,ok){
+    return Promise.resolve((pack.ids[name]||[]).filter(function(id){ return ok.test(id); }));
+  }:listIdsOne;
   var keys=["vehicles","parts","suppliers","projects","drivers","worktypes","items","purchases","withdrawals","receipts","breakdowns","mechanic","tasks","papers"];
   /* Asked together, not one after another: on a phone each trip to the server
      is felt, and "Opening the workbook" was a chain of about ten of them. */
   var ask={}, first=["reserves/index",PATHS.photoIdx,"config/issued",PATHS.requesters,PATHS.cfg,"config/esigs","ledger/index"];
   first.forEach(function(p){ ask[p]=readDoc(p); });
-  var staffAsked=loadStaff();
+  var staffAsked=pack&&pack.staff?Promise.resolve(pack.staff):loadStaff();
   var askReserveIds=listCollectionIds("reserves",/^\d{4}$/), askLedgerIds=listCollectionIds("ledger",/^\d{4}-\d{2}$/);
   var got = await Promise.all(keys.map(function(k){ return readDoc(PATHS[k]); }));
   keys.forEach(function(k,i){
@@ -3706,7 +3722,7 @@ async function loadAll(){
   S.reserves=[];
   rdocs.forEach(function(dd){ if(dd&&dd.rows) S.reserves=S.reserves.concat(dd.rows); });
   if(yrs.join(",")!==((rix&&rix.years)||[]).join(",")){
-    try{ await writeDoc("reserves/index",{years:yrs}); }catch(e){}
+    writeDoc("reserves/index",{years:yrs},{quiet:true}).catch(function(){});   /* nothing waits for it */
   }
   var pix = await ask[PATHS.photoIdx];
   S.photoCounts=(pix&&pix.counts)||{};
@@ -3744,7 +3760,7 @@ async function loadAll(){
   S.ledger={};
   mks.forEach(function(m,i){ S.ledger[m]=(docs[i]&&docs[i].rows)||[]; });
   if(mks.join(",")!==((idx&&idx.months)||[]).join(",")){
-    try{ await writeDoc("ledger/index",{months:mks}); }catch(e){}
+    writeDoc("ledger/index",{months:mks},{quiet:true}).catch(function(){});
   }
   /* The projects master is the list staff pick from. Do not copy site strings
      off old rows back onto it — that is how typed variants became a second project. */
@@ -3752,6 +3768,23 @@ async function loadAll(){
   /* null means the collection list failed. An empty list is a real answer.
      Do not pull a high counter back when the workbook may be incomplete. */
   S._vrfCatalogComplete=!S.db || (Array.isArray(reserveIds)&&Array.isArray(ledgerIds));
+  if(pack&&pack.docs["config/vrf-audit"]) S.vrfAudit=pack.docs["config/vrf-audit"].entries||[];
+  if(!(opts&&opts.healLater)) await healLoaded();
+  return pack;
+}
+/* The repairs do not change what most openings show, so on opening they run
+   behind the first screen. The page is drawn again only if one changed something. */
+function healStamp(){
+  var rows=0, k;
+  for(k in S.ledger) rows+=S.ledger[k].length;
+  return [S.cfg&&S.cfg.nextVrf,S.cfg&&S.cfg.nextReserve,(S.reserves||[]).length,rows,(S._lastHealChanges||[]).length].join("|");
+}
+async function healAfterOpen(){
+  var before=healStamp();
+  await healLoaded();
+  if(healStamp()!==before) liveRender();
+}
+async function healLoaded(){
   /* Put a printed approved number back before the counter or remint runs,
      so 6033 cannot be given to a new form and an approved hold is not renamed. */
   try{ await ensureApprovedEsig(); }catch(e){}
@@ -3804,7 +3837,7 @@ async function reconcileVrfCounter(){
   S.cfg.nextVrf=next;
   if(!S.db) await persistCfg();
 }
-async function listCollectionIds(name,ok){
+async function listIdsOne(name,ok){
   if(!S.db) return null;
   try{
     var ids;
@@ -4849,12 +4882,15 @@ async function restoreMissingPaperVrfs(opts){
 async function rehydrateSealedVrfs(){
   if(!S._vrfCatalogComplete) return;
   var nums=(S.issued&&S.issued.numbers)||{};
-  var keys=Object.keys(nums);
+  var keys=Object.keys(nums), onFile=null;   /* read again only after something was put back */
   for(var i=0;i<keys.length;i++){
     var entry=nums[keys[i]];
     if(!issuedShouldRehydrate(entry)) continue;
     var no=String(entry.no||keys[i]).trim();
-    if(!no||vrfRecorded(no)) continue;
+    if(!no) continue;
+    if(!onFile) onFile=realVrfNumbers();
+    if(onFile[no]) continue;
+    onFile=null;
     var snap=entry.snapshot;
     try{
       if(snap.reserve && !reserveBy(snap.reserve.no)) S.reserves.push(snap.reserve);

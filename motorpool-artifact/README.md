@@ -49,6 +49,16 @@ Up to 900 px wide the page works like an app: `#phoneTabs` at the bottom (`PHONE
 - An iPhone cannot use an SVG as the home screen icon, so `icon-180.png` is separate.
 - `sw.js` serves `pwa.css` and `manifest.json` from its cache: raise `CACHE` when either changes.
 
+### Opening the workbook
+
+The first load is one call, `{"op":"boot"}` (`netlify/lib/boot-pack.js`), which `claude-shim.js` sends before the page has finished arriving. It was about 65 calls, one for each list and month, and took some 20 seconds from Cebu: the functions run in Ohio and the database is in Mumbai.
+
+- A list that `loadAll` needs goes in `WANTED` there, or it costs a trip of its own again. `tests/boot-pack.test.js` checks that the pack equals the single reads.
+- Without a pack (`null`) the page reads list by list as before. That happens when the records table is empty or its pages do not fit together.
+- The answer is zipped by the function, because a function may send 6 MB at most.
+- `healLoaded` (numbering and repairs) runs after the first screen, and draws the page again only if it changed something. Do not put it back in front.
+- Static files are `no-cache`, not `no-store`: the phone keeps them and asks each time if they changed.
+
 ### 2. Keep the shim tags (one-step wrap)
 
 Inside `<head>` of that real `index.html`, **before any other scripts**, keep:

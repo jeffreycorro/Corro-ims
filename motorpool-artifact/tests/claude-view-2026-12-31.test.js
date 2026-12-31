@@ -23,7 +23,7 @@ test("only a fresh pass for this site signs in", async () => {
   assert.equal((await auth(ev({ action: "view-enter", pass: pass("motorpool") }))).statusCode, 200);
 });
 
-const READS = { db: ["get", "list", "listIds", "photoMeta", "photoData", "financeLiq"], photo: [], "vrf-orf": [], "site-vrf": [], "fuel-slip": [], office: ["", "status"], "voucher-match": [""], "hr-leave": [""] };
+const READS = { db: ["boot", "get", "list", "listIds", "photoMeta", "photoData", "financeLiq"], photo: [], "vrf-orf": [], "site-vrf": [], "fuel-slip": [], office: ["", "status"], "voucher-match": [""], "hr-leave": [""] };
 test("it can look, and every change is refused", async () => {
   const cookie = (await auth(ev({ action: "view-enter", pass: pass("motorpool") }))).headers["set-cookie"].split(";")[0];
   assert.equal(JSON.parse((await auth(ev(null, cookie, "GET"))).body).method, "view");
