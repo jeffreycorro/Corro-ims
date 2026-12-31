@@ -293,7 +293,7 @@ const handler = async (event) => {
 
     if (op === "boot") {
       /* The first load in one trip. HR's names go only to a person signed in by name, as in staff.js. */
-      const named = session && (session.method === "supabase" || session.method === "view");
+      const named = session && ["supabase", "portal", "view"].indexOf(session.method) >= 0;
       const pack = await readBootPack(named ? () => listStaff({ rest, today: tz.serverTime.slice(0, 10) }) : null);
       if (!pack) return json(200, { pack: null, ...tz });
       return json(200, { pack, ...tz });

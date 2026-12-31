@@ -12,13 +12,14 @@ const {
   signSession,
   supabaseAuthEnabled,
 } = require("../lib/session");
-const { getProfile, verifySupabaseJwt, verifySupabasePassword } = require("../lib/supabase");
+const { getProfile, rest, verifySupabaseJwt, verifySupabasePassword } = require("../lib/supabase");
 const { canAccessHr, deniedMessage } = require("../lib/hr-access");
 const hrOperator = require("../lib/hr-operator");
 const { formatManilaIso } = require("../lib/manila");
 const { capabilities } = require("../lib/capabilities");
 const { attachFunctionEvent } = require("../lib/google-sa");
 const view = require("../lib/claude-view");
+const ticket = require("../lib/site-ticket");
 
 const loginAttempts = new Map();
 
@@ -137,6 +138,15 @@ async function sessionFromSupabaseUser(user, accessToken) {
   };
 }
 
+/* HR holds pay and 201 files: only an email or Face ID sign-in carries over,
+   and only to that same account here, with HR's own check. */
+async function sessionFromTicket(code) {
+  const who = await ticket.redeem(code);
+  if (!who || who.by !== "email") return null;
+  const user = await ticket.accountByEmail(who.email, rest);
+  return user ? sessionFromSupabaseUser(user) : null;
+}
+
 exports.handler = async (event) => {
   try {
     attachFunctionEvent(event);
@@ -181,11 +191,12 @@ exports.handler = async (event) => {
       });
     }
 
-    rateLimitLogin(event);
+    /* a ticket cannot be guessed, and one office shares one address */
+    if (!body.ticket) rateLimitLogin(event);
 
-    let sessionPayload = null;
+    let sessionPayload = body.ticket ? await sessionFromTicket(body.ticket) : null;
 
-    if (supabaseAuthEnabled()) {
+    if (!sessionPayload && !body.ticket && supabaseAuthEnabled()) {
       if (body.email && body.password) {
         const token = await verifySupabasePassword(body.email, body.password);
         sessionPayload = await sessionFromSupabaseUser(token.user, token.access_token);

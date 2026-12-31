@@ -12,11 +12,12 @@ const {
   signSession,
   supabaseAuthEnabled,
 } = require("../lib/session");
-const { getProfile, verifySupabaseJwt, verifySupabasePassword } = require("../lib/supabase");
+const { getProfile, rest, verifySupabaseJwt, verifySupabasePassword } = require("../lib/supabase");
 const { canAccessMotorpool, deniedMessage } = require("../lib/mp-access");
 const { formatManilaIso } = require("../lib/manila");
 const { capabilities } = require("../lib/capabilities");
 const view = require("../lib/claude-view");
+const ticket = require("../lib/site-ticket");
 
 const loginAttempts = new Map();
 
@@ -106,6 +107,22 @@ async function sessionFromSupabaseUser(user, accessToken) {
   };
 }
 
+/* Their own account here when they have one that may enter, else the main
+   portal's word that they work in Motorpool. */
+async function sessionFromTicket(code) {
+  const who = await ticket.redeem(code);
+  if (!who) return null;
+  const user = who.by === "email" ? await ticket.accountByEmail(who.email, rest).catch(() => null) : null;
+  if (user) {
+    try {
+      return await sessionFromSupabaseUser(user);
+    } catch (err) {
+      if (err.statusCode !== 403) throw err;
+    }
+  }
+  return ticket.portalSession(who);
+}
+
 exports.handler = async (event) => {
   try {
     if (event.httpMethod === "OPTIONS") {
@@ -161,11 +178,12 @@ exports.handler = async (event) => {
       });
     }
 
-    rateLimitLogin(event);
+    /* a ticket cannot be guessed, and one office shares one address */
+    if (!body.ticket) rateLimitLogin(event);
 
-    let sessionPayload = null;
+    let sessionPayload = body.ticket ? await sessionFromTicket(body.ticket) : null;
 
-    if (supabaseAuthEnabled()) {
+    if (!sessionPayload && !body.ticket && supabaseAuthEnabled()) {
       if (body.email && body.password) {
         const token = await verifySupabasePassword(body.email, body.password);
         sessionPayload = await sessionFromSupabaseUser(token.user, token.access_token);
