@@ -269,9 +269,32 @@
     });
   }
 
+  /* The main portal's one-minute ticket (netlify/lib/site-ticket.js), out of the
+     address at once. It goes before a sign-in already kept here: on a shared
+     computer the person who pressed the tile is the one who works. */
+  function takeTicket() {
+    try {
+      var loc = window.location;
+      var m = /^#ticket=([A-Za-z0-9_-]{43})$/.exec(String((loc && loc.hash) || ""));
+      if (!m) return "";
+      window.history.replaceState(null, "", (loc.pathname || "/") + (loc.search || ""));
+      return m[1];
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function firstStatus() {
+    var ticket = takeTicket();
+    if (!ticket) return authStatus();
+    return api("auth", { action: "login", ticket: ticket }).then(function (out) {
+      return out && out.authenticated ? out : authStatus();
+    }, authStatus);
+  }
+
   function waitForAuth() {
     if (authReady) return authReady;
-    authReady = authStatus()
+    authReady = firstStatus()
       .then(function (status) {
         if (status && status.authenticated) {
           publishSession(status);

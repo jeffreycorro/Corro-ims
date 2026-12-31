@@ -191,6 +191,8 @@ curl -sS -X POST 'https://corcondev-motorpool.netlify.app/.netlify/functions/app
 
 **Who can enter.** After Auth succeeds, the function reads `public.profiles` (same table as the portal). Only `role = admin` or `department = motorpool` receive a session. Other department logins get 403 — they can use the company portal, not this Motorpool site. Portal departments are `admin`, `technical`, `finance`, `procurement`, `motorpool`, `safety`, `site`, `hr`. Roles are `staff`, `dept_lead`, `hr`, `admin`. There is no operations department.
 
+**One sign-in with the main portal (corcondev-materials):** its Motorpool tile opens this site with `#ticket=…`, which works once, for one minute. `lib/site-ticket.js` asks the main portal whose it is. An account here that may enter is used; otherwise the main portal's `mp` role gives a session in the person's own name (`method: "portal"`). See corro-portal `docs/notes/corro-one-sign-in.md`.
+
 **Portal handoff (`/app/motorpool`):** The company portal is a different Netlify host, so the Supabase cookie is not shared. If the staff member is already signed in on the portal, the Motorpool CTA reads the browser session and navigates to `https://corcondev-motorpool.netlify.app/#access_token=…`. The hash is not sent to Netlify request logs. The shim posts that JWT to `auth`, then `history.replaceState` strips the hash. If handoff fails, the same email + password form works — there is no second gate password.
 
 **Open yard (local / demo only):** If `SUPABASE_URL` and `SUPABASE_ANON_KEY` are unset, or `MOTORPOOL_OPEN_YARD=true`, the yard stays open. Do not set `MOTORPOOL_OPEN_YARD` on production (`corcondev-motorpool`).

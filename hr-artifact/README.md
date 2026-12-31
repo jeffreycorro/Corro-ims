@@ -433,3 +433,7 @@ Claude checks the live HR portal, staff site and Motorpool with its own sign-in,
 - Links that sign, answer or change something come back as "hidden".
 - The staff site opens as nobody on the 201, so an exam's questions cannot be started there. The HR portal's own start-up saves are refused too; a red "can only look" note is normal.
 - Never give it an approval, a save or a pay change. To test those, use a practice copy with made-up people.
+
+### One sign-in with the main portal
+
+The HR tile on corcondev-materials opens this site with `#ticket=…`, which works once, for one minute. `netlify/lib/site-ticket.js` asks the main portal whose it is, and only an email or Face ID sign-in there opens the same account here, after the usual HR check. A staff PIN never opens HR. See corro-portal `docs/notes/corro-one-sign-in.md`.
