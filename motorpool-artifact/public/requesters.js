@@ -250,6 +250,30 @@ function withStaff(doc, staff) {
   return { names: names, aliases: aliases };
 }
 
+/* Which keys of the issued list are about one VRF number. The first screen asks
+   for some 3,000 VRFs, and walking the whole list for each took over a second. */
+var issuedFor = null, issuedSize = -1, issuedKeys = null;
+function issuedKeysOf(nums, no) {
+  var keys = Object.keys(nums);
+  if (issuedFor !== nums || issuedSize !== keys.length) {
+    issuedFor = nums;
+    issuedSize = keys.length;
+    issuedKeys = new Map();
+    keys.forEach(function (key) {
+      var row = nums[key];
+      if (!row || typeof row !== "object") return;
+      var named = cleanName(row.no != null ? row.no : "");
+      var keyNo = cleanName(String(key).split("@")[0]);
+      [named, keyNo === named ? "" : keyNo].forEach(function (n) {
+        if (!n) return;
+        if (issuedKeys.has(n)) issuedKeys.get(n).push(key);
+        else issuedKeys.set(n, [key]);
+      });
+    });
+  }
+  return issuedKeys.get(no) || [];
+}
+
 /**
  * Raw requester on a config/issued record or its sealed snapshot.
  * reserves/YYYY and these snapshots still store old spellings; display uses canon().
@@ -260,7 +284,7 @@ function nameFromIssued(issued, vrfNo, reserveNo) {
   var no = cleanName(vrfNo);
   if (!no) return "";
   var want = cleanName(reserveNo);
-  var keys = Object.keys(nums);
+  var keys = issuedKeysOf(nums, no);
   var loose = "";
   var i, j;
   for (i = 0; i < keys.length; i++) {

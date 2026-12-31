@@ -15,8 +15,10 @@ const {
   listPhotoMeta,
   listPhotoData,
   putReserveRecord,
+  readBootPack,
   readRecord,
   recordsAvailable,
+  rest,
   saveLedgerVrf,
   setDoc,
   setDocIfUpdatedAt,
@@ -24,6 +26,8 @@ const {
   allocSlipNo,
   slipPriors,
 } = require("../lib/supabase");
+const { listStaff } = require("../lib/staff-list");
+const { zipped } = require("../lib/boot-pack");
 const { applyClientMerge } = require("../lib/doc-merge");
 const { normalizeIssueSpec, normalizeProjectWrite } = require("../lib/project-name");
 const { gateWrite, mergeAppConfig, screenClientSet } = require("../lib/vrf-issue");
@@ -287,6 +291,14 @@ const handler = async (event) => {
       });
     }
 
+    if (op === "boot") {
+      /* The first load in one trip. HR's names go only to a person signed in by name, as in staff.js. */
+      const named = session && (session.method === "supabase" || session.method === "view");
+      const pack = await readBootPack(named ? () => listStaff({ rest, today: tz.serverTime.slice(0, 10) }) : null);
+      if (!pack) return json(200, { pack: null, ...tz });
+      return json(200, { pack, ...tz });
+    }
+
     if (op === "listIds") {
       const collection = assertCollection(body.collection || body.name);
       const ids = await listIds(collection);
@@ -336,4 +348,4 @@ const handler = async (event) => {
   }
 };
 
-exports.handler = require("../lib/claude-view").guard(handler, { key: "op", reads: ["get", "list", "listIds", "photoMeta", "photoData", "financeLiq"] });
+exports.handler = zipped(require("../lib/claude-view").guard(handler, { key: "op", reads: ["boot", "get", "list", "listIds", "photoMeta", "photoData", "financeLiq"] }));

@@ -8,6 +8,7 @@ const { guardRecordWrite: guardLiquidationWrite } = require("./liquidation-guard
 const { assertPhotoBatch, photoDataQuery } = require("../../public/photo-batch");
 const { fitPhotoPayload } = require("./photo-fit");
 const slipNo = require("../../public/ws-number");
+const { bootPack } = require("./boot-pack");
 
 function supabaseUrl() {
   return (
@@ -235,15 +236,49 @@ function issuedIdentity(entry) {
   return "";
 }
 
+function reserveYearDoc(id, recs) {
+  return {
+    collection: "reserves",
+    id,
+    data: { year: String(id), rows: recs.map((rec) => rec.data).filter(Boolean) },
+    updated_at: maxUpdated(recs),
+  };
+}
+
+function issuedDoc(blob, recs) {
+  const numbers = Object.assign({}, (blob && blob.data && blob.data.numbers) || {});
+  recs.forEach((rec) => {
+    const entry = (rec && rec.data) || {};
+    const no = String(entry.no || rec.vrf_no || "").trim();
+    const reserveNo = String(entry.reserveNo || rec.reserve_no || "").trim();
+    if (!no) return;
+    const compound = reserveNo ? no + "@" + reserveNo : no;
+    const current = numbers[no];
+    const currentReserve = issuedIdentity(current);
+    if (current && currentReserve && reserveNo && currentReserve !== reserveNo) {
+      if (!numbers[compound]) numbers[compound] = entry;
+      return;
+    }
+    if (!numbers[compound]) numbers[compound] = entry;
+    if (!numbers[no]) numbers[no] = entry;
+  });
+  return {
+    collection: "config",
+    id: "issued",
+    data: { numbers },
+    updated_at: maxUpdated(recs) || (blob && blob.updated_at) || null,
+  };
+}
+
+/* The page's whole first load in one answer. Null: use the single reads. */
+function readBootPack(staff) {
+  return bootPack({ rest, staff, build: { month: ledgerMonthFromParts, year: reserveYearDoc, issued: issuedDoc } });
+}
+
 async function docFromRecords(collection, id) {
   if (collection === "reserves" && /^\d{4}$/.test(String(id))) {
     const recs = await listRecordPage("kind=eq.reserve&year=eq." + encodeURIComponent(id));
-    return {
-      collection,
-      id,
-      data: { year: String(id), rows: recs.map((rec) => rec.data).filter(Boolean) },
-      updated_at: maxUpdated(recs),
-    };
+    return reserveYearDoc(id, recs);
   }
   if (collection === "ledger" && /^\d{4}-\d{2}$/.test(String(id))) {
     const recs = await listRecordPage("kind=eq.ledger&month=eq." + encodeURIComponent(id));
@@ -260,28 +295,7 @@ async function docFromRecords(collection, id) {
   if (collection === "config" && String(id) === "issued") {
     const blob = await fetchDoc("config", "issued");
     const recs = await listRecordPage("kind=eq.issued");
-    const numbers = Object.assign({}, (blob && blob.data && blob.data.numbers) || {});
-    recs.forEach((rec) => {
-      const entry = (rec && rec.data) || {};
-      const no = String(entry.no || rec.vrf_no || "").trim();
-      const reserveNo = String(entry.reserveNo || rec.reserve_no || "").trim();
-      if (!no) return;
-      const compound = reserveNo ? no + "@" + reserveNo : no;
-      const current = numbers[no];
-      const currentReserve = issuedIdentity(current);
-      if (current && currentReserve && reserveNo && currentReserve !== reserveNo) {
-        if (!numbers[compound]) numbers[compound] = entry;
-        return;
-      }
-      if (!numbers[compound]) numbers[compound] = entry;
-      if (!numbers[no]) numbers[no] = entry;
-    });
-    return {
-      collection: "config",
-      id: "issued",
-      data: { numbers },
-      updated_at: maxUpdated(recs) || (blob && blob.updated_at) || null,
-    };
+    return issuedDoc(blob, recs);
   }
   return null;
 }
@@ -1272,6 +1286,7 @@ async function getProfile(userId, accessToken) {
 
 module.exports = {
   acquireLock,
+  readBootPack,
   allocWsNo,
   allocSlipNo,
   bumpRev,

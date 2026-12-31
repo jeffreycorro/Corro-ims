@@ -38,6 +38,26 @@
     return holderId;
   }
 
+  /* The workbook is asked for while the page itself still arrives. Signed out,
+     the answer is a refusal, and the page asks again after the sign-in. */
+  var early = null;
+  try {
+    if (document.readyState === "loading" && window.fetch && /^https?:$/.test(window.location.protocol)) {
+      early = fetch("/.netlify/functions/db", {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: '{"op":"boot"}',
+      }).then(function (res) {
+        return res.ok ? res.json() : null;
+      }).catch(function () {
+        return null;
+      });
+    }
+  } catch (e) {
+    early = null;
+  }
+
   function api(fn, body, extra) {
     extra = extra || {};
     var opts = {
@@ -508,6 +528,19 @@
           };
         }
         return query([]);
+      },
+      /* The first load in one answer: {docs, ids, staff}, or null when the server has none. */
+      boot: function () {
+        return waitForAuth().then(function (status) {
+          var asked = early;
+          early = null;
+          if (!asked || !status || status.offline) return null;
+          return asked;
+        }).then(function (row) {
+          return row || dbCall("boot");
+        }).then(function (row) {
+          return (row && row.pack) || null;
+        });
       },
       photoMeta: function (owner, callOpts) {
         return dbCall("photoMeta", { owner: String(owner || "") }, callOpts || {});
