@@ -1,4 +1,4 @@
-<!doctype html><html><head><script src="/claude-shim.js"></script><link rel="manifest" href="/manifest.json"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/favicon.svg"><link rel="stylesheet" href="/pwa.css"><script src="/pwa.js"></script><script src="/ws-number.js"></script><script src="/vrf-report.js"></script><script src="/fuel-audit.js"></script><script src="/stock-fifo.js"></script><script src="/voucher-no.js"></script><script src="/vrf-save-guard.js"></script><script src="/vrf-request.js"></script><script src="/manila-stamp.js"></script><script src="/vrf-cancel.js"></script><script src="/vrf-liquidation.js"></script><script src="/requesters.js"></script><script src="/photo-batch.js"></script><script src="/approvers.js"></script><script src="/slip-number.js"></script><script src="/print-brand.js"></script><script src="/withdrawal-slip.js"></script><script src="/movement-slip.js"></script><script src="/site-vrf.js"></script><script src="/fuel-slip.js"></script><script src="/vrf-orf.js"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><title>Corcondev Motorpool</title>
+<!doctype html><html><head><script src="/claude-shim.js"></script><link rel="manifest" href="/manifest.json"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png"><link rel="stylesheet" href="/pwa.css"><script src="/pwa.js"></script><script src="/ws-number.js"></script><script src="/vrf-report.js"></script><script src="/fuel-audit.js"></script><script src="/stock-fifo.js"></script><script src="/voucher-no.js"></script><script src="/vrf-save-guard.js"></script><script src="/vrf-request.js"></script><script src="/manila-stamp.js"></script><script src="/vrf-cancel.js"></script><script src="/vrf-liquidation.js"></script><script src="/requesters.js"></script><script src="/photo-batch.js"></script><script src="/approvers.js"></script><script src="/slip-number.js"></script><script src="/print-brand.js"></script><script src="/withdrawal-slip.js"></script><script src="/movement-slip.js"></script><script src="/site-vrf.js"></script><script src="/fuel-slip.js"></script><script src="/vrf-orf.js"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><title>Corcondev Motorpool</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600&family=Archivo+Narrow:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
@@ -253,24 +253,115 @@ svg text{font-family:var(--font-body)}
    A hidden change-returned or over-reason row was still on screen. */
 [hidden]{display:none !important}
 
-@media(max-width:900px){
-  #app{grid-template-columns:1fr}
-  .rail{position:static;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;
-    border-right:0;border-bottom:1px solid var(--divider);padding:var(--space-2)}
-  .brand{border-bottom:0;padding:var(--space-1) var(--space-2)}
-  .brand .txt{display:none}
-  .navgrp{padding:var(--space-1)}
-  .navgrp .lbl{display:none}
-  .nav{flex-direction:row;flex-wrap:wrap}
-  /* side by side, not one whole row each: the page itself starts higher on a phone */
-  .nav button{width:auto;gap:var(--space-2);padding:10px}
-  .railfoot{margin-top:0;border-top:0;padding:var(--space-1) var(--space-2)}
-  .split,.f3,.f2{grid-template-columns:1fr}
+/* nothing inside a grid may widen the page: a wide table slides in its own card */
+@media screen{.grid>*,.split>*,.f2>*,.f3>*{min-width:0}}
+.phonetabs,.phone-only{display:none}
+/* paper is narrower than 900px too: it keeps its own few rules, and none of the phone's */
+@media print and (max-width:900px){
+  #app,.split,.f3,.f2{grid-template-columns:1fr}
   .content{padding:var(--space-4)}
-  .viewtabs{padding:var(--space-2) var(--space-4) 0}
   h2{font-size:24px} .stat .v{font-size:26px}
   .vrf-log-project{max-width:9.5rem}
 }
+
+/* ---------- phone: works like an app ----------
+   One slim bar on top, the main pages on a bar at the bottom, and the rest of
+   the menu on a sheet behind "Menu". --tabs-h is the room the bottom bar takes. */
+@media screen and (max-width:900px){
+  :root{--tabs-h:calc(58px + env(safe-area-inset-bottom,0px))}
+  #app{grid-template-columns:minmax(0,1fr)}
+  .main{padding-bottom:var(--tabs-h)}
+  h2{font-size:22px} h3{font-size:19px} .stat .v{font-size:24px}
+  .phone-only{display:block}
+
+  .rail{display:none}
+  .menu-open .rail{display:flex;position:fixed;inset:0 0 var(--tabs-h);height:auto;z-index:30;
+    border-right:0;overscroll-behavior:contain;padding-top:env(safe-area-inset-top,0px)}
+  .menu-open{overflow:hidden}
+  .rail .navgrp{padding:0 var(--space-2)}
+  .rail .nav button{min-height:46px;font-size:16px}
+  .rail .nav button .cnt{font-size:12px}
+  .railfoot{display:flex;flex-direction:column;gap:var(--space-3);margin-top:var(--space-4);padding:var(--space-4)}
+
+  .topbar{flex-wrap:nowrap;gap:var(--space-2);min-height:52px;
+    padding:calc(4px + env(safe-area-inset-top,0px)) var(--space-3) 4px var(--space-4)}
+  .topbar .zone,.topbar #crumb,.topbar #clock,.topbar .long{display:none}
+  .topbar .btn{min-height:44px;min-width:44px;justify-content:center;box-shadow:none}
+  .topbar #backBtn{border:0;background:none;padding:0 var(--space-2) 0 0;font-size:17px;color:var(--accent-ink)}
+  .topbar #phoneTitle{font-family:var(--font-heading);font-weight:600;font-size:19px;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  .phonetabs{position:fixed;left:0;right:0;bottom:0;z-index:31;display:flex;height:var(--tabs-h);
+    padding:0 env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);
+    background:var(--surface);border-top:1px solid var(--divider)}
+  .phonetabs button{position:relative;flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:4px;padding:0;border:0;background:none;color:var(--text-muted);cursor:pointer;
+    font-family:var(--font-heading);font-weight:600;font-size:12px;line-height:1;white-space:nowrap;
+    -webkit-tap-highlight-color:transparent}
+  .phonetabs svg{width:24px;height:24px}
+  .phonetabs button[aria-current="true"]{color:var(--accent-700);box-shadow:inset 0 2px 0 var(--accent)}
+  .phonetabs .cnt{position:absolute;top:5px;left:calc(50% + 7px);min-width:17px;padding:2px 4px;border-radius:9px;
+    background:var(--accent-700);color:#fff;font-family:var(--font-mono);font-size:10px;text-align:center}
+
+  .viewtabs{padding:0 var(--space-3);background:var(--chrome);border-bottom:1px solid var(--divider)}
+  .viewtabs button{min-height:46px}
+  .content{padding:var(--space-4)}
+  .page-head{margin-bottom:var(--space-4)}
+  .page-head .eyebrow,.page-head p{display:none}
+  .split,.f3,.f2{grid-template-columns:minmax(0,1fr)}
+  .f3.filters{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2) var(--space-3)}
+  .filters>.field:has(input:not([type=checkbox])),.filters>.field:has(button){grid-column:1/-1}
+  .filters .hint{display:none}
+  .stats{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+  .stat{padding:var(--space-3);min-width:0}
+  .stat .v{overflow-wrap:anywhere}
+  .stat .v.sm{font-size:19px}
+  .banner:not(#buildBanner){display:block}
+  .content [style*="display: flex"],.modal [style*="display: flex"]{flex-wrap:wrap}
+  .vrfreport .cards td{border:0}
+  .units{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
+  .vrf-log-project{max-width:none}
+  .toast{bottom:calc(var(--tabs-h) + 12px);width:max-content;max-width:calc(100vw - 32px)}
+  /* A sheet fills the screen, so there is no backdrop left to tap. This bar is the
+     backdrop: a tap on it lands on .modal itself, which every sheet closes on. */
+  .modal{display:block;padding:0;overscroll-behavior:contain}
+  .modal::before{content:"✕  Close";position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:flex-end;
+    min-height:48px;padding:env(safe-area-inset-top,0px) var(--space-4) 0;background:var(--chrome);
+    border-bottom:1px solid var(--divider);font-family:var(--font-heading);font-weight:600;font-size:16px;cursor:pointer}
+  #pvPreview::before,#pvSheet::before,#slipSheet::before,#moveSlipSheet::before{display:none}
+  /* a printed form is shown whole, like the paper; pinch to read it closer */
+  .modal .vrfdoc{width:760px;max-width:none;zoom:.42}
+  .modal .sheet{min-height:100%;border:0;border-radius:0}
+
+  /* 16px: with anything smaller an iPhone zooms the page when a box is tapped */
+  #app input:not([type=checkbox]):not([type=radio]),#app select,#app textarea,
+  .modal input:not([type=checkbox]):not([type=radio]),.modal select,.modal textarea{font-size:16px!important;min-height:44px;max-width:100%}
+  #app input[type=checkbox],#app input[type=radio],.modal input[type=checkbox],.modal input[type=radio]{width:22px;height:22px}
+  .content .btn,.modal .btn{min-height:44px}
+
+  /* a table's rows read as cards: every value under its own heading (cardTable) */
+  .cards,.cards>tbody{display:block}
+  .cards>thead,.cards tr:has(>th){display:none}
+  .cards tr{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px 14px;
+    padding:14px var(--space-4);border-bottom:1px solid var(--divider)}
+  .cards tr:last-child{border-bottom:0}
+  .cards td{display:block;min-width:0;width:auto!important;padding:0;border:0;text-align:left!important;
+    white-space:normal;overflow-wrap:anywhere}
+  .cards td[data-label]::before{content:attr(data-label);display:block;margin-bottom:1px;
+    font-family:var(--font-body);font-size:11px;font-weight:400;letter-spacing:0;color:var(--text-muted)}
+  .cards td:first-child,.cards td[colspan],
+  .cards td:has(input,select,textarea,button){grid-column:1/-1}
+  .cards td:first-child{font-weight:600}
+  .cards td.nil{display:none}
+  .lines.cards input,.lines.cards select{border-color:var(--divider);background:#fff}
+  .lines.cards .num input{text-align:left}
+  /* quantity, unit, price, total and litres sit two to a line */
+  .lines.cards td:nth-child(n+7):nth-child(-n+11){grid-column:auto}
+  .cards .chip{white-space:normal}
+  .content .hint{overflow-wrap:anywhere}
+}
+@media screen and (min-width:380px) and (max-width:900px){.modal .vrfdoc{zoom:.46}}
+@media screen and (min-width:600px) and (max-width:900px){.modal .vrfdoc{zoom:.72}}
 /* the printable VRF form */
 #printArea{display:none}
 .vrfdoc{background:#fff;color:#111;font-family:var(--font-body);padding:14mm 12mm;max-width:210mm;margin:0 auto;position:relative;overflow:hidden}
@@ -387,7 +478,7 @@ svg text{font-family:var(--font-body)}
 @page mp-vrf-report{size:A4;margin:12mm}
 
 @media print{
-  .rail,.topbar,.noprint,.btn{display:none!important}
+  .rail,.topbar,.viewtabs,.phonetabs,.noprint,.btn{display:none!important}
   body.printing>*{display:none!important}
   body.printing>#printArea{display:block!important}
   body.printing>#printArea .vmark{position:fixed;inset:12mm}
@@ -461,16 +552,20 @@ svg text{font-family:var(--font-body)}
     </div>
     <div class="railfoot">
       <div class="hint" id="syncNote">Loading…</div>
+      <button class="btn phone-only" id="menuRefresh">↻ Refresh data</button>
+      <button class="btn phone-only" id="menuSignOut" hidden>Sign out</button>
+      <div class="hint phone-only" id="installHint" hidden></div>
     </div>
   </aside>
   <div class="main">
     <div class="topbar">
-      <button class="btn sm" id="backBtn" hidden>← Back</button>
+      <button class="btn sm" id="backBtn" hidden><span class="phone-only">‹ Back</span></button>
+      <span class="phone-only" id="phoneTitle"></span>
       <span class="zone" id="zoneTag">Yard — staff</span>
       <span class="hint" id="crumb"></span>
-      <button class="btn sm" id="staleBtn" hidden>● New activity — show it</button>
+      <button class="btn sm" id="staleBtn" hidden>● New<span class="long"> activity — show it</span></button>
       <span class="spacer"></span>
-      <button class="btn sm" id="refreshBtn" title="Re-reads the shared records. It does not load a newer version of the portal.">↻ Refresh data</button>
+      <button class="btn sm" id="refreshBtn" title="Re-reads the shared records. It does not load a newer version of the portal." aria-label="Refresh data">↻<span class="long"> Refresh data</span></button>
       <span class="hint mono" id="clock"></span>
     </div>
     <div class="banner warn" id="buildBanner" hidden style="margin:var(--space-3) var(--space-6) 0;align-items:center;flex-wrap:wrap">
@@ -480,6 +575,7 @@ svg text{font-family:var(--font-body)}
     <nav class="viewtabs" id="viewTabs" aria-label="Pages of this menu item" hidden></nav>
     <div class="content" id="view"></div>
   </div>
+  <nav class="phonetabs" id="phoneTabs" aria-label="Main pages"></nav>
 </div>
 <div class="tip" id="tip"></div>
 
@@ -499,7 +595,7 @@ var CONTAINER_L = 20, REORDER_L = 200, CRITICAL_L = 80;
    This label is inside the page function. The shim reads window.BUILD when it
    sends a save. Without that copy every save goes out with an empty build and
    the server answers "Reload the page". */
-var BUILD = "2026-12-30 a";
+var BUILD = "2026-12-31 a";
 try { window.BUILD = BUILD; } catch (e) {}
 var DAY = 86400000, MO = 30.44;
 
@@ -3589,14 +3685,20 @@ async function writeDoc(path,body,opts){
 
 async function loadAll(){
   var keys=["vehicles","parts","suppliers","projects","drivers","worktypes","items","purchases","withdrawals","receipts","breakdowns","mechanic","tasks","papers"];
+  /* Asked together, not one after another: on a phone each trip to the server
+     is felt, and "Opening the workbook" was a chain of about ten of them. */
+  var ask={}, first=["reserves/index",PATHS.photoIdx,"config/issued",PATHS.requesters,PATHS.cfg,"config/esigs","ledger/index"];
+  first.forEach(function(p){ ask[p]=readDoc(p); });
+  var staffAsked=loadStaff();
+  var askReserveIds=listCollectionIds("reserves",/^\d{4}$/), askLedgerIds=listCollectionIds("ledger",/^\d{4}-\d{2}$/);
   var got = await Promise.all(keys.map(function(k){ return readDoc(PATHS[k]); }));
   keys.forEach(function(k,i){
     var rows=masterList(got[i], k);
     if(k==="projects") rows=rows.map(asProject).filter(Boolean);
     S[k]=rows;
   });
-  var rix = await readDoc("reserves/index");
-  var reserveIds = await listCollectionIds("reserves",/^\d{4}$/);
+  var rix = await ask["reserves/index"];
+  var reserveIds = await askReserveIds;
   var yrs = mergeIdList((rix&&rix.years)||[], reserveIds||[]);
   if(!yrs.length) yrs=[String(new Date().getFullYear())];
   var rdocs = await Promise.all(yrs.map(function(y){ return readDoc("reserves/"+y); }));
@@ -3606,9 +3708,9 @@ async function loadAll(){
   if(yrs.join(",")!==((rix&&rix.years)||[]).join(",")){
     try{ await writeDoc("reserves/index",{years:yrs}); }catch(e){}
   }
-  var pix = await readDoc(PATHS.photoIdx);
+  var pix = await ask[PATHS.photoIdx];
   S.photoCounts=(pix&&pix.counts)||{};
-  var wt = await readDoc(PATHS.worktypes);
+  var wt = got[keys.indexOf("worktypes")];
   S.ambig = (wt&&wt.ambiguous)||[];
   enrichLtoWorktype();
   if(renameLtoJobLabel(S.worktypes)){
@@ -3616,25 +3718,24 @@ async function loadAll(){
       await writeDoc(PATHS.worktypes,{rows:S.worktypes, worktypes:S.worktypes, ambiguous:S.ambig||[]});
     }catch(e){}
   }
-  var issuedDoc = await readDoc("config/issued");
+  var issuedDoc = await ask["config/issued"];
   S.issued=(issuedDoc&&issuedDoc.numbers)?issuedDoc:{numbers:{}};
-  var staffAsked = loadStaff();
-  var reqDoc = await readDoc(PATHS.requesters);
+  var reqDoc = await ask[PATHS.requesters];
   S.requesters=(requesterApi()&&requesterApi().normalize)?requesterApi().normalize(reqDoc):{names:[], aliases:{}};
   S.requesterDoc=S.requesters;
   S.staff=await staffAsked;
   applyRoster();
-  var cfg = await readDoc(PATHS.cfg);
+  var cfg = await ask[PATHS.cfg];
   if(cfg) S.cfg = {nextVrf: cfg.nextVrf||5793, pass: cfg.pass||null, fuel: cfg.fuel||null,
     varianceTol: (typeof cfg.varianceTol==="number")?cfg.varianceTol:VARIANCE_TOL_DEFAULT,
     nextReserve: cfg.nextReserve||1, driveFolder: cfg.driveFolder||""};
-  var esigDoc=await readDoc("config/esigs");
+  var esigDoc=await ask["config/esigs"];
   S.esigs=(esigDoc&&typeof esigDoc==="object")?esigDoc:{};
   /* ledger months live in their own documents so no single doc grows unbounded.
      Trust the index, but also list the collection and months named on reserves
      so an approved VRF cannot vanish because its month was never indexed. */
-  var idx = await readDoc("ledger/index");
-  var ledgerIds = await listCollectionIds("ledger",/^\d{4}-\d{2}$/);
+  var idx = await ask["ledger/index"];
+  var ledgerIds = await askLedgerIds;
   var mks = mergeIdList((idx&&idx.months)||[], ledgerIds||[]);
   (S.reserves||[]).forEach(function(r){ var mk=monthKey(r&&r.date); if(mk&&mks.indexOf(mk)<0) mks.push(mk); });
   if(!mks.length) mks=["2026-05","2026-06","2026-07","2026-08","2026-09"];
@@ -10209,6 +10310,23 @@ function archive(title,note,rows,hay,build,opts){
   draw();
   c.appendChild(b); return c;
 }
+/* On a phone a table's rows read as cards (.cards in the style sheet). Each cell
+   carries its column's heading, and an empty one takes no room. Call it again
+   after the rows are redrawn. */
+function cardTable(t){
+  t.classList.add("cards");
+  var heads=[].map.call(t.querySelectorAll("th"),function(h){ return h.textContent.trim(); });
+  [].forEach.call(t.querySelectorAll("tr"),function(tr){
+    var cells=[].filter.call(tr.children,function(c){ return c.tagName==="TD"; });
+    if(cells.length!==heads.length) return;
+    cells.forEach(function(d,i){
+      if(heads[i]) d.setAttribute("data-label",heads[i]);
+      var empty=!d.querySelector("input,select,textarea,button,img,a")&&/^[\s—]*$/.test(d.textContent);
+      d.classList.toggle("nil",empty);
+    });
+  });
+  return t;
+}
 function table(cols,rows,opts){
   opts=opts||{};
   var wrap=el("div","scroll"), t=el("table"), th=el("thead"), tr=el("tr");
@@ -10238,7 +10356,7 @@ function table(cols,rows,opts){
     if(opts.onRow) { x.style.cursor="pointer"; x.addEventListener("click",function(){opts.onRow(r);}); }
     tb.appendChild(x);
   });
-  t.appendChild(tb); wrap.appendChild(t); return wrap;
+  t.appendChild(tb); wrap.appendChild(cardTable(t)); return wrap;
 }
 function card(title,note,body){
   var c=el("div","card"), h=el("div","hd");
@@ -10337,7 +10455,56 @@ function menuLines(menu,pages){
   return lines;
 }
 function pageCount(p){ return (S.ready&&p.count&&p.count())||0; }
+/* The bar at the bottom of a phone: four main lines of the menu, and Menu for all of them. */
+var PHONE_TABS=[
+  ["Today","M3 10l9-7 9 7v11h-6v-6H9v6H3z"],
+  ["New VRF","M12 8v8M8 12h8M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0"],
+  ["VRFs","M6 3h9l4 4v14H6zM9 9h6M9 13h6M9 17h4"],
+  ["Fuel","M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h12M7 7h4v4H7zM14 12h2a2 2 0 0 1 2 2v3a1.5 1.5 0 0 0 3 0V9l-3-3"]
+];
+function phoneTab(label,path,count,here,fn){
+  var b=el("button"); b.type="button";
+  b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+path+'"/></svg>';
+  b.appendChild(el("span",null,label));
+  if(count) b.appendChild(el("span","cnt",count>99?"99+":String(count)));
+  b.setAttribute("aria-current",here?"true":"false");
+  b.addEventListener("click",fn);
+  return b;
+}
+function menuOpen(on){
+  document.documentElement.classList.toggle("menu-open",!!on);
+  if(on&&$("#menuSignOut")) $("#menuSignOut").hidden=!(window.MotorpoolSession&&window.MotorpoolSession.signOut);
+  if(on) installHint();
+  buildNav();
+}
+function menuIsOpen(){ return document.documentElement.classList.contains("menu-open"); }
+/* How to put Motorpool on the home screen. Not shown once it is opened from there. */
+function installHint(){
+  var h=$("#installHint"); if(!h) return;
+  var app=navigator.standalone===true;
+  try{ app=app||window.matchMedia("(display-mode: standalone)").matches; }catch(e){}
+  h.hidden=app;
+  h.textContent=/iphone|ipad/i.test(navigator.userAgent||"")
+    ? "Use it like an app: in Safari tap Share, then Add to Home Screen. Open it from there and sign in once more."
+    : "Use it like an app: in Chrome tap the ⋮ menu, then Add to Home screen.";
+}
+function buildPhoneTabs(lines){
+  var box=$("#phoneTabs"); if(!box) return;
+  box.innerHTML="";
+  var open=menuIsOpen(), onBar=false, title="", approvals=0;
+  lines.forEach(function(m){ if(m.here) title=m.label; if(m.label==="Approvals") approvals=m.count; });
+  PHONE_TABS.forEach(function(t){
+    var m=lines.filter(function(x){ return x.label===t[0]; })[0]; if(!m) return;
+    if(m.here) onBar=true;
+    box.appendChild(phoneTab(m.label,t[1],m.count,m.here&&!open,function(){ go(m.pages[0].id); }));
+  });
+  var menu=phoneTab("Menu","M4 6h16M4 12h16M4 18h16",approvals,open||!onBar,function(){ menuOpen(!menuIsOpen()); });
+  menu.setAttribute("aria-expanded",open?"true":"false");
+  box.appendChild(menu);
+  $("#phoneTitle").textContent=title||"Motorpool";
+}
 function buildNav(){
+  var phone=[];
   var tabs=$("#viewTabs"); tabs.innerHTML=""; tabs.hidden=true;
   [["#navYard",YARD,YARD_MENU,false],["#navOffice",OFFICE,OFFICE_MENU,true]].forEach(function(g){
     var n=$(g[0]), locked=g[3]&&!S.office; n.innerHTML="";
@@ -10353,9 +10520,11 @@ function buildNav(){
       if(c) b.appendChild(el("span","cnt",String(c)));
       b.addEventListener("click",function(){ go(m.pages[0].id); });
       n.appendChild(b);
+      phone.push({label:m.label,pages:m.pages,count:c,here:here});
       if(here&&m.pages.length>1&&!locked) buildTabs(tabs,m.pages);
     });
   });
+  buildPhoneTabs(phone);
 }
 function buildTabs(box,pages){
   box.hidden=false;
@@ -10369,6 +10538,7 @@ function buildTabs(box,pages){
 }
 function go(v){
   if(v==="vrf"&&S.view!=="vrf") S.draft=null;
+  document.documentElement.classList.remove("menu-open");
   S.view=v; S.sel=null; hideTip(); render(); window.scrollTo(0,0);
 }
 
@@ -10404,14 +10574,43 @@ function navTrack(){
     try{ _loc.y=window.scrollY||0; }catch(e){ _loc.y=0; }
     S.hist.push(_loc);
     if(S.hist.length>40) S.hist.shift();
+    stepOut();
   }
   _loc=now;
   var b=$("#backBtn");
   if(b){
     var prev=S.hist[S.hist.length-1];
     b.hidden=!prev;
-    if(prev) b.textContent="← Back to "+locName(prev);
+    if(prev){
+      b.innerHTML="";
+      b.appendChild(el("span","phone-only","‹ Back"));
+      b.appendChild(el("span","long","← Back to "+locName(prev)));
+      b.setAttribute("aria-label","Back to "+locName(prev));
+    }
   }
+}
+/* The phone's own back (the swipe, or the button on Android) takes the same
+   steps: every step here is also a step in the browser's history. */
+var _step=0, _stepQuiet=0;
+function stepOut(){
+  try{ window.history.pushState({mp:_step+1},""); _step++; }catch(e){}
+}
+function onPhoneBack(e){
+  if(_stepQuiet){ _stepQuiet--; return; }
+  var to=(e.state&&e.state.mp)||0, by=_step-to;
+  _step=to;
+  if(by<=0) return;
+  /* what lies on top closes first, and the page under it stays */
+  var tops=document.querySelectorAll(".modal"), top=tops[tops.length-1];
+  if(menuIsOpen()||top){
+    if(top) top.click(); else menuOpen(false);
+    stepOut(); return;
+  }
+  while(by-->0) goBack();
+}
+function backTapped(){
+  goBack();
+  if(_step>0){ _step--; _stepQuiet++; try{ window.history.back(); }catch(e){ _stepQuiet--; } }
 }
 function goBack(){
   var prev=S.hist.pop();
@@ -10449,7 +10648,7 @@ function rptTable(cols, rows, empty){
     tb.appendChild(x);
   });
   t.appendChild(tb);
-  return t;
+  return cardTable(t);
 }
 function rptMoney(n){
   var api=vrfReportApi();
@@ -10953,7 +11152,7 @@ function unliqView(){
       (function(){ var o={}; vrfIndex().forEach(function(e){ o[String(e.vrf)]=liqProofCount(e.vrf); }); return o; })(),
       {today:today, canon:function(raw){ return canon(raw); }});
     function opts(list){ var seen={}, out=[]; list.forEach(function(v){ if(v&&!seen[v]){ seen[v]=1; out.push(v);} }); return out.sort(); }
-    var f=el("div","f3"); f.style.marginBottom="var(--space-4)";
+    var f=el("div","f3 filters"); f.style.marginBottom="var(--space-4)";
     function sel(label,key,values,labels){
       var s=el("select"); s.appendChild(new Option("All",""));
       values.forEach(function(v,i){ s.appendChild(new Option(labels?labels[i]:v,v)); });
@@ -10991,7 +11190,7 @@ function unliqView(){
       tb.appendChild(tr);
     });
     if(!shown.length){ var er=el("tr"); var td=el("td",null,"Nothing unliquidated for these filters."); td.colSpan=11; er.appendChild(td); tb.appendChild(er); }
-    var scroll=el("div"); scroll.style.overflowX="auto"; scroll.appendChild(tb);
+    var scroll=el("div"); scroll.style.overflowX="auto"; scroll.appendChild(cardTable(tb));
     holder.appendChild(card("Unliquidated",shown.length+" shown",scroll));
   });
   return w;
@@ -12524,7 +12723,7 @@ function openReserve(no,asApprover){
     fv.setAttribute("data-estimated-total","1");
     ftr.appendChild(fv); dtb.appendChild(ftr);
     dt2.appendChild(dtb);
-    var dsc=el("div","scroll"); dsc.appendChild(dt2);
+    var dsc=el("div","scroll"); dsc.appendChild(cardTable(dt2));
     var dlb=el("div","bd flush"); dlb.appendChild(dsc);
     if(!canItem){
       var itemLock=el("div","hint","Item name and part category are locked.");
@@ -14504,7 +14703,7 @@ function vrfLogView(){
     "Latest VRF is at the top. The project each form is billed to is on the row. Type a VRF number to go straight to it. Preview shows the A4 form on screen and does not print or record a print. Print gives you the A4 form with its attachments; the Drive button opens the signed copy, or searches for it when no link has been saved yet."));
   var g=el("div","grid"); g.style.gap="var(--space-4)";
 
-  var bar=el("div","f3");
+  var bar=el("div","f3 filters");
   function f2(l,n,h){ var x=el("div","field"); x.appendChild(el("label",null,l)); x.appendChild(n);
     if(h) x.appendChild(el("div","hint",h)); return x; }
   var q=el("input"); q.placeholder="VRF number, unit, project, item, supplier, voucher no, LRF or PSRF no…"; q.value=S.logQ||"";
@@ -14521,7 +14720,7 @@ function vrfLogView(){
   fs2.value=S.regStatus||"";
   bar.appendChild(f2("Find",q)); bar.appendChild(f2("Type of job",fw)); bar.appendChild(f2("Status",fs2));
   g.appendChild(bar);
-  var barP=el("div","f3");
+  var barP=el("div","f3 filters");
   var fp=projectFilterSelect(S.logProject,function(code){ S.logProject=code; draw(); });
   var showArch=el("label","checkline");
   var showCb=el("input"); showCb.type="checkbox"; showCb.checked=Boolean(S.showArchivedProjects);
@@ -19065,7 +19264,7 @@ function openVrf(entry,tab){
       tr.appendChild(cCx);
       tb.appendChild(tr);
     });
-    t.appendChild(tb); wrap.appendChild(t); body.appendChild(wrap);
+    t.appendChild(tb); wrap.appendChild(cardTable(t)); body.appendChild(wrap);
 
     var acts=el("div"); acts.style.cssText="display:flex;gap:var(--space-2);justify-content:flex-end;margin-top:var(--space-5)";
     var cb=el("button","btn","Close"); cb.addEventListener("click",function(){ m.remove(); });
@@ -19422,6 +19621,7 @@ function openVrf(entry,tab){
           xtd2.appendChild(xb2); tr.appendChild(xtd2);
           tb2.appendChild(tr);
         });
+        cardTable(t2);
       }
 
       var wrap2=el("div","scroll"), t2=el("table"), th2=el("thead"), hr2=el("tr");
@@ -20487,6 +20687,7 @@ function vrfView(){
       xt.appendChild(xb); tr.appendChild(xt);
       tb.appendChild(tr);
     });
+    cardTable(lt);
   }
   wsel.addEventListener("change",function(){ d.work=wsel.value; drawLines(); recalc(); });
   drawLines(); recalc();
@@ -23272,8 +23473,12 @@ function tick(){
   $("#clock").textContent = new Date().toLocaleString("en-PH",
     {weekday:"short",day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"});
 }
-$("#backBtn").addEventListener("click",goBack);
+$("#backBtn").addEventListener("click",backTapped);
+try{ _step=(window.history.state&&window.history.state.mp)||0; }catch(e){}
+window.addEventListener("popstate",onPhoneBack);
 $("#refreshBtn").addEventListener("click",function(){ refreshAll(this); });
+$("#menuRefresh").addEventListener("click",function(){ menuOpen(false); refreshAll($("#refreshBtn")); });
+$("#menuSignOut").addEventListener("click",function(){ this.disabled=true; window.MotorpoolSession.signOut(); });
 $("#buildReload").addEventListener("click",function(){ try{ location.reload(); }catch(e){} });
 $("#staleBtn").addEventListener("click",function(){
   S.stale=false; this.hidden=true; render();

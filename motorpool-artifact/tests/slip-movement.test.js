@@ -331,8 +331,8 @@ describe("IWS backfill", () => {
 });
 
 describe("the page", () => {
-  it("is build 2026-12-30 a and offers Receive items (IN) plus the slip scripts", () => {
-    assert.match(html, /var BUILD = "2026-12-30 a"/);
+  it("is build 2026-12-31 a and offers Receive items (IN) plus the slip scripts", () => {
+    assert.match(html, /var BUILD = "2026-12-31 a"/);
     assert.match(html, /<script src="\/slip-number\.js"><\/script>/);
     assert.match(html, /<script src="\/movement-slip\.js"><\/script>/);
     assert.match(html, /data-receive-in/);

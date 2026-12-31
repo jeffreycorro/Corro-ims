@@ -139,7 +139,7 @@ describe("artifact HTML — VRF log shows the billed project", () => {
     assert.match(log, /printVrfNo\(v\)/);
     assert.match(log, /el\("button","btn sm","Print"\)/);
     assert.match(html, /\.vrf-log-project\{display:block;max-width:14rem/);
-    assert.match(html, /@media\(max-width:900px\)\{[\s\S]*\.vrf-log-project\{max-width:9\.5rem\}/);
+    assert.match(html, /@media screen and \(max-width:900px\)\{[\s\S]*\.vrf-log-project\{max-width:none\}/);
     assert.match(html, /\["Project",entry\.project\|\|"—"\]/);
   });
 

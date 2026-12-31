@@ -200,12 +200,14 @@
         "right:max(8px,env(safe-area-inset-right,0px));z-index:2147483646;font-family:Archivo,system-ui,sans-serif}" +
         "button{min-height:44px;min-width:44px;padding:8px 14px;border:1px solid #d3d5d5;border-radius:4px;" +
         "background:#fbfbfc;color:#2e2e2e;font-size:14px;font-weight:650;cursor:pointer}" +
-        "button:disabled{opacity:0.6}";
+        "button:disabled{opacity:0.6}" +
+        /* on a phone it is in the page's own Menu, not floating over every screen */
+        "@media(max-width:900px){:host{display:none}}";
       shadow.appendChild(style);
       var btn = document.createElement("button");
       btn.type = "button";
       btn.textContent = "Sign out";
-      btn.addEventListener("click", function () {
+      function signOut() {
         btn.disabled = true;
         var left = false;
         function leave() {
@@ -217,7 +219,9 @@
           .catch(function () {})
           .then(leave);
         setTimeout(leave, 2000);
-      });
+      }
+      btn.addEventListener("click", signOut);
+      window.MotorpoolSession = { signOut: signOut };
       shadow.appendChild(btn);
       (document.documentElement || document.body).appendChild(host);
     } catch (e) {}
