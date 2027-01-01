@@ -23,6 +23,7 @@ const { preserveDailyOt, preserveSignedReport } = require("../../public/hr-ot-sy
 const dmLock = require("../../public/hr-dm-lock");
 const dailyMerge = require("../../public/hr-daily-merge");
 const printLock = require("../../public/hr-print-lock");
+const signRequest = require("../lib/sign-request");
 const hrOperator = require("../lib/hr-operator");
 const dailyLog = require("../lib/daily-edit-log");
 
@@ -448,6 +449,13 @@ const handler = async (event) => {
         }
         dailyAudit = dailyLog.plan(stored, payload, actor);
         payload = dailyLog.stampDoc(payload, stored, actor);
+      }
+      if (collection === "docreg" && signRequest.applies(payload)) {
+        const existing = await getDoc(collection, id);
+        payload = signRequest.stamp(existing && existing.data, payload, {
+          at: formatManilaIso(),
+          by: sessionName(session),
+        });
       }
       if (collection === "otreps") {
         const existing = await getDoc(collection, id);

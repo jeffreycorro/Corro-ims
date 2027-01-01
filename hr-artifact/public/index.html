@@ -6421,7 +6421,9 @@ function printCOE(e, no, opt){
   if(blockCompanyPrint(["dept","signatory"])) return;
   const from=e.dateHired?longDate(e.dateHired):"____________";
   const to = e.status==="Separated" && e.separatedOn ? longDate(e.separatedOn) : "present";
-  const t=new Date(TODAY+"T00:00:00");
+  /* the date Jeffrey saw when he signed, not the day of the reprint */
+  const reg=docSigCtx() && window.__hrDocRec;
+  const t=new Date(((reg&&reg.date)||TODAY)+"T00:00:00");
   const ctr=(html,style)=>'<div style="text-align:center;'+(style||"")+'">'+html+'</div>';
   const body = pfHead()
    + '<div style="text-align:right;font-family:var(--f-mono);font-size:11px;padding:8px 2px 2px">'
@@ -6694,7 +6696,8 @@ function draftFoot(opt, htmlId, printId){
     return '<span class="lbl" style="margin-right:auto">Draft — the number is reserved, not yet taken</span>'
       + '<button class="btn" id="pv-discard">Discard</button>'
       + '<button class="btn" id="'+htmlId+'"><svg><use href="#i-dl"/></svg> Save as PDF</button>'
-      + '<button class="btn pri" id="pv-issue">Looks right — take the number</button>';
+      + '<button class="btn pri" id="pv-issue">'
+      + (opt.kind==="coe"||opt.kind==="discipline" ? "Send to Jeffrey to sign" : "Looks right — take the number")+'</button>';
   }
   return '<button class="btn" id="'+htmlId+'"><svg><use href="#i-dl"/></svg> Save as PDF</button>'
     + '<button class="btn pri" id="'+printId+'">Print</button>';
@@ -15258,6 +15261,30 @@ function pfISO(key, o){
 }
 
 /* ============ document composer (shared) ============ */
+/* Memos, notices and certificates: Jeffrey signs in the Approver tab before
+   anybody can print them (hr-approver.js SIGN_FIRST, hr-sign-first.js). */
+function signsFirst(series){
+  const a=window.hrApprover;
+  return !!(a && a.SIGN_FIRST && a.SIGN_FIRST[series]);
+}
+/* True while such a paper is being drawn for the e-signature flow. Papers
+   issued before it keep their old layout. */
+function signDraw(){
+  return !!docSigCtx() && signsFirst(window.__hrDocSeries);
+}
+/* The signature lines of a certificate or notice written from a prose
+   template, so that they can carry the e-signatures. */
+function signLines(entry){
+  const st=S.settings, e=S.employees[entry.empId]||{};
+  if(entry.seriesKey==="COE") return memoChain([
+    ["Prepared by:", st.hrHead||"", "HR"],
+    ["Approved by:", st.adminHead||"", "Admin Head / Corp. Secretary"],
+    ["Noted by:",    st.president||"", "CEO"]]);
+  return pfSign([["Issued by", st.hrHead||"", st.hrTitle||"HR Officer"],
+                 ["Noted by", st.adminHead||"", st.adminTitle||"Administrative Head"],
+                 ["Approved by", st.signatory||st.president||"", st.signatoryTitle||"CEO / President"]])
+   + pfSign([["Received by", flipName(e.name||""), "Employee — signature over printed name and date"]]);
+}
 let COMPOSE=null, CA_DRAFT=null;
 async function composeDoc(o){
   /* o: {seriesKey, kind, emp, extraCtx, title, tags, module, refId, body, onIssued} */
@@ -15325,11 +15352,24 @@ function plainDoc(tpl, body, ctx, entry, draft){
       title=t; rest=cleaned.slice(k+1); break;
     }
   }
-  const out=[]; let buf=[];
-  const flush=()=>{ if(buf.length){ out.push('<p>'+esc(buf.join(" "))+'</p>'); buf=[]; } };
+  const signed=signDraw();
+  if(signed){
+    /* the typed signature lines give way to signLines() */
+    const cut=rest.findIndex(l=>/^\s*_{6,}/.test(l));
+    if(cut>=0) rest=rest.slice(0,cut);
+  }
+  const out=[]; let buf=[], kv=[];
+  const flush=()=>{
+    if(kv.length){ out.push(pfRows(kv)); kv=[]; }
+    if(buf.length){ out.push('<p>'+esc(buf.join(" "))+'</p>'); buf=[]; }
+  };
   rest.forEach(l=>{
     const t=l.trim();
     if(!t){ flush(); return; }
+    /* "TO      : Ana Cruz" */
+    const pair=signed && t.match(/^([A-Z][A-Z ]{1,18}?)\s*:\s+(\S.*)$/);
+    if(pair){ if(buf.length) flush(); kv.push([pair[1].charAt(0)+pair[1].slice(1).toLowerCase(), esc(pair[2])]); return; }
+    if(kv.length) flush();
     if(/^_{6,}$/.test(t)){ flush(); out.push('<div style="margin-top:24px;border-top:1px solid #000;width:62mm"></div>'); return; }
     if(/^No\.\s/.test(t) && !out.length && !buf.length) return;   /* the number is in the control block */
     /* a name or a title directly under a signature rule stands on its own line */
@@ -15343,6 +15383,7 @@ function plainDoc(tpl, body, ctx, entry, draft){
   return pfHead()
    + (title?pfTitle(title,""):"")
    + '<div class="pf-doc" style="margin-top:12px">'+out.join("")+'</div>'
+   + (signed ? signLines(entry) : "")
    + pfControl(entry.no, "Document No.", draft)
    + pfISO(docFormKey(entry, tpl));
 }
@@ -15528,7 +15569,7 @@ function drawCompose(){
       + '<button class="btn" id="cd-html"><svg><use href="#i-dl"/></svg> Save as PDF</button>'
       + '<button class="btn" id="cd-print">Print</button>'
       + (c.draft?'<button class="btn" id="cd-discard">Discard</button>':"")
-      + '<button class="btn pri" id="cd-issue">'+(c.draft?"Accept and take the number":"Save &amp; mark issued")+'</button>'
+      + '<button class="btn pri" id="cd-issue">'+(signsFirst(c.entry.seriesKey)?"Send to Jeffrey to sign":c.draft?"Accept and take the number":"Save &amp; mark issued")+'</button>'
   });
 
   const t=$("#cd-tpl"); if(t) t.onchange=()=>{ c.tplId=t.value; drawCompose(); };
@@ -15605,7 +15646,8 @@ function drawCompose(){
   };
   $("#cd-issue").onclick=async()=>{
     const title=$("#cd-title").value.trim();
-    const status=$("#cd-status").value;
+    let status=$("#cd-status").value;
+    if(status==="Draft" && signsFirst(c.entry.seriesKey)) status="Issued";   /* Issued = with Jeffrey */
     const tags=$("#cd-tags").value.split(",").map(s=>s.trim()).filter(Boolean);
     if(c.draft){
       /* take the number now — it may differ if somebody else took one meanwhile */
@@ -15621,6 +15663,7 @@ function drawCompose(){
     c.extraRaw=Object.assign({}, c.extraRaw||{});
     readTokens(ctx2, c.extraRaw);
     c.extraCtx=ctx2;
+    c.entry=Object.assign({}, c.entry);   /* put() compares it with the stored row */
     c.entry.title=title;
     c.entry.status=status;
     c.entry.tags=tags;
@@ -15631,9 +15674,17 @@ function drawCompose(){
     c.entry.tplId   = c.tplId||"";
     c.entry.kind    = c.kind||"";
     c.entry.formKey = c.spec.formKey||"";
+    /* returned by Jeffrey, or reworded after he signed: to him again */
+    const stored=S.docreg[c.entry.id]||{};
+    if(signsFirst(c.entry.seriesKey) && (stored.approverStatus==="Rejected"
+        || (stored.approverStatus==="Approved" && stored.body!==c.entry.body))){
+      c.entry=window.hrApprover.sendAgain(c.entry);
+      c.entry._fromApprover=true;
+    }
     await put("docreg",c.entry.id,c.entry);
     if(c.onIssued) await c.onIssued(c.entry, composeText());
-    closeModal(); COMPOSE=null; toast("Recorded as "+c.entry.no,"ok"); render();
+    const sent=signsFirst(c.entry.seriesKey) && ((S.docreg[c.entry.id]||{}).approverStatus==="For approval");
+    closeModal(); COMPOSE=null; toast(sent ? c.entry.no+" is with Jeffrey to sign." : "Recorded as "+c.entry.no,"ok"); render();
   };
 }
 /* Reopen a document that was already issued, exactly as it was worded when the
@@ -15700,6 +15751,7 @@ function guessTemplate(d){
 function paperBody(text, d){
   const tpl = d.tplId && S.templates[d.tplId];
   if(tpl && /paper:1/.test(tpl.body||"")) return proseHTML(text,{}) ;
+  if(signDraw()) return plainDoc(tpl, text, {}, d, false);   /* as it was sent and signed */
   return pfHead()
    + pfTitle((d.title||"Document").toUpperCase(),"")
    + '<div class="pf-doc">'+String(text||"").split(/\n{2,}/).map(par=>
@@ -16469,7 +16521,8 @@ function viewMemos(){
            : '<span class="lbl">(untitled)</span>')+'</td>'
        + '<td>'+esc(audienceText(m))+'</td><td><span class="pill mut">'+esc(m.cat||"—")+'</span></td>'
        + '<td class="mono">'+esc(m.date||"—")+'</td><td class="mono">'+esc(m.effectivity||"—")+'</td>'
-       + '<td>'+sevPill(m.status==="Issued"?"ok":m.status==="Void"?"mut":"warn",m.status||"Draft")
+       + '<td>'+(window.hrSignFirst&&window.hrSignFirst.pill(regFor("memo",m.id))
+           || sevPill(m.status==="Issued"?"ok":m.status==="Void"?"mut":"warn",m.status||"Draft"))
        + (m.fromDrive?' <span class="pill mut">on paper</span>':"")
        + (m.signedLink?' <span class="pill ok" title="'+esc(m.signedTitle||"signed copy")+'">signed</span>':"")+'</td>'
        + '<td><div class="row">'
@@ -16548,8 +16601,11 @@ async function memoDraw(m){
             + 'copy can be uploaded against it.</div>')
         + '</div>',
       foot:(id?'<button class="btn danger" id="m-del">Delete</button>':"")
-        + '<button class="btn" id="m-preview">Preview &amp; print</button>'
-        + '<button class="btn pri" id="m-save">Save memo</button>'
+        + '<button class="btn" id="m-preview">Preview</button>'
+        + (m.status==="Draft" && !m.fromDrive
+            ? '<button class="btn" id="m-save">Save memo</button>'
+              + '<button class="btn pri" id="m-send">Send to Jeffrey to sign</button>'
+            : '<button class="btn pri" id="m-save">Save memo</button>')
     });
     const grab=()=>{
       const noEl=$("#m-no");
@@ -16640,6 +16696,15 @@ async function memoDraw(m){
     $("#m-draft").onclick=()=>run("draft");
     const tb=$("#m-tighten"); if(tb) tb.onclick=()=>run("tighten");
     $("#m-preview").onclick=()=>{ grab(); previewMemo(m); };
+    /* Issued is what puts a memo in the Approver queue (hr-approver.js) */
+    const sendB=$("#m-send");
+    if(sendB) sendB.onclick=()=>{
+      grab();
+      if(!m.subject){ toast("Give the memo a subject.","err"); return; }
+      if(!String(m.body||"").trim()){ toast("Write the memo first.","err"); return; }
+      $("#m-status").value="Issued";
+      $("#m-save").onclick();
+    };
     $("#m-save").onclick=async()=>{
       const saveBtn=$("#m-save");
       if(saveBtn && saveBtn.dataset && saveBtn.dataset.busy==="1") return;
@@ -16668,11 +16733,13 @@ async function memoDraw(m){
         if(!entry) return; m.no=entry.no;
       }else{
         const entry=regFor("memo",m.id);
-        if(entry){ entry.title=m.subject; entry.tags=m.tags; entry.status=m.status; entry.date=m.date; await put("docreg",entry.id,entry); }
+        /* a copy: put() compares it with the stored row to see a draft being issued */
+        if(entry) await put("docreg",entry.id,Object.assign({},entry,{ title:m.subject, tags:m.tags, status:m.status, date:m.date }));
       }
       const savedOk=await put("memos",m.id,m);
       if(savedOk===false) return;
-      closeModal(); toast("Saved as "+m.no,"ok"); render();
+      const regNow=regFor("memo",m.id);
+      closeModal(); toast(regNow&&regNow.approverStatus==="For approval" ? m.no+" is with Jeffrey to sign." : "Saved as "+m.no,"ok"); render();
       } finally {
         if(saveBtn && saveBtn.dataset) delete saveBtn.dataset.busy;
       }
@@ -17018,15 +17085,18 @@ function previewNTE(id, justIssued){
    + pfISO("nte");
   openModal({ title:(draft?"Preview — not yet numbered":"Notice to Explain "+no), wide:true,
     body:(justIssued?'<div class="note" style="border-left-color:var(--ok);margin-bottom:12px">'
-            + '<b>Issued as '+esc(no)+'.</b> Print it, have it served, and get the employee to sign the '
-            + 'receiving copy. The answer section is now open on the case.</div>'
+            + (docSigCtx() && !docSigCtx().approved
+              ? '<b>'+esc(no)+' is with Jeffrey to sign.</b> Once signed, print it, have it served, and get the '
+                + 'employee to sign the receiving copy. The issue date and the answer due date move to the day he signs.</div>'
+              : '<b>Issued as '+esc(no)+'.</b> Print it, have it served, and get the employee to sign the '
+                + 'receiving copy. The answer section is now open on the case.</div>')
           : draft?'<div class="note" style="margin-bottom:12px">This is the sheet as it will print. The '
             + 'number shown is the one it <b>will</b> take — nothing is drawn from the register until you '
-            + 'press <b>Take a number and issue</b>.</div>':"")
+            + 'press <b>Send to Jeffrey to sign</b>.</div>':"")
       + pfWrap(body),
     foot:'<button class="btn" id="np-back">Back to editing</button>'
       + '<button class="btn" id="np-html"><svg><use href="#i-dl"/></svg> Save as PDF</button>'
-      + (draft?'<button class="btn pri" id="np-issue">Take a number and issue</button>'
+      + (draft?'<button class="btn pri" id="np-issue">Send to Jeffrey to sign</button>'
               :'<button class="btn pri" id="np-print">Print</button>')});
   $("#np-back").onclick=()=>nteEditor(id);
   $("#np-html").onclick=()=>savePDF(no, body);
@@ -17207,8 +17277,8 @@ function nteEditor(id,presetEmp,preset){
       foot:(id?'<button class="btn danger" id="n-del">Delete</button>':"")
         + '<button class="btn" id="n-preview">Preview the notice</button>'
         + (st===0
-            ? '<button class="btn" id="n-issue">Take a number and issue</button>'
-            : '<button class="btn" id="n-print">Reprint</button>')
+            ? '<button class="btn" id="n-issue">Send to Jeffrey to sign</button>'
+            : '<button class="btn" id="n-print">Open the notice</button>')
         + (st>=2?'<button class="btn" id="n-nod">Issue decision</button>':"")
         + '<button class="btn pri" id="n-save">Save</button>'
     });
@@ -17285,10 +17355,12 @@ function nteEditor(id,presetEmp,preset){
     const nb=$("#n-nod");
     if(nb) nb.onclick=async()=>{
       if(!await save()) return;
+      const signed=regFor("nod",n.id);
+      if(signed && signed.approverStatus==="Approved"){ reopenDoc(signed.id); return; }
       const e2=S.employees[n.empId], o=OFFENSES.find(x=>x.k===n.cat);
       if(!n.nodNo){
         const entry=await allocate("NOD",{title:"Decision — "+(o?o.n:""), empId:n.empId, module:"nod", refId:n.id,
-          status:"Issued", date:TODAY, tags:["discipline"]});
+          status:"Draft", date:TODAY, tags:["discipline"]});
         if(entry){ n.nodNo=entry.no; n.nodOn=TODAY; n.status="decided"; await put("nte",n.id,n); }
       }
       const cnt=ladderStep(n.empId,n.cat,null)+1;
@@ -17389,7 +17461,7 @@ function wuEditor(id,presetEmp){
         + '<div class="note">A sanction heavier than a written warning needs the twin-notice procedure first. Issue an NTE, take the explanation, then record the outcome here.</div>'
         + '</div>',
       foot:(id?'<button class="btn danger" id="w-del">Delete</button>':"")
-        + '<button class="btn" id="w-print">Print warning</button>'
+        + '<button class="btn" id="w-print">Open the warning</button>'
         + '<button class="btn pri" id="w-save">Save</button>'
     });
     const grab=()=>{
@@ -17405,7 +17477,7 @@ function wuEditor(id,presetEmp){
       if(!w.cat){ toast("Choose the offence.","err"); return null; }
       if(!w.no){
         const entry=await allocate("WW",{title:(OFFENSES.find(x=>x.k===w.cat)||{}).n||"Write-up", empId:w.empId,
-          module:"wu", refId:w.id, status:"Issued", date:w.date, tags:["discipline"]});
+          module:"wu", refId:w.id, status:"Draft", date:w.date, tags:["discipline"]});
         if(!entry) return null; w.no=entry.no;
       }
       await put("writeups",w.id,w); return w;
@@ -17413,6 +17485,8 @@ function wuEditor(id,presetEmp){
     $("#w-save").onclick=async()=>{ if(await save()){ closeModal(); toast("Saved as "+w.no,"ok"); render(); } };
     $("#w-print").onclick=async()=>{
       if(!await save()) return;
+      const signed=regFor("wu",w.id);
+      if(signed && signed.approverStatus==="Approved"){ reopenDoc(signed.id); return; }
       const e2=S.employees[w.empId], oo=OFFENSES.find(x=>x.k===w.cat);
       const ord=["first","second","third","fourth","fifth"][Math.min((w.count||1)-1,4)]||((w.count||1)+"th");
       composeDoc({ seriesKey:"WW", kind:"nte", emp:e2, templateId:"t_wu", module:"wu", refId:w.id,
@@ -17659,7 +17733,10 @@ function daEditor(id, presetEmp){
         const who=S.employees[w.empId];
         const entry=await allocate("DM",{
           title:w.action+(who?" — "+flipName(who.name):""),
-          empId:w.empId, module:"discipline", refId:w.id, status:"Issued", date:w.date, tags:["discipline"]
+          empId:w.empId, module:"discipline", refId:w.id, date:w.date,
+          /* already signed on paper, or a draft until HR sends it to Jeffrey */
+          status:String(w.signedLink||"").trim()?"Issued":"Draft",
+          tags:String(w.signedLink||"").trim()?["discipline","filed"]:["discipline"]
         });
         if(!entry) return null;
         w.no=entry.no;
@@ -18694,7 +18771,7 @@ function viewCOE(){
       const emp=S.employees[d.empId];
       h+='<tr><td class="mono"><b>'+esc(d.no)+'</b></td><td class="nm">'+esc(emp?emp.name:"—")+'</td>'
        + '<td>'+esc(d.title||"—")+'</td><td class="mono">'+esc(d.date||"—")+'</td>'
-       + '<td>'+sevPill(d.status==="Void"?"mut":"ok",d.status)+'</td>'
+       + '<td>'+(window.hrSignFirst&&window.hrSignFirst.pill(d) || sevPill(d.status==="Void"?"mut":"ok",d.status))+'</td>'
        + '<td><div class="row"><button class="btn sm pri" data-reg-open="'+d.id+'">Open</button>'
        + '<button class="btn sm" data-reg-edit="'+d.id+'">Edit</button></div></td></tr>';
     });

@@ -56,9 +56,9 @@ describe("2026-12-08a which documents wait for Jeffrey", () => {
     assert.match(toml, /public\/hr-doc-approval\.js/);
   });
 
-  it("covers contracts, COE, NTE, disciplinary and company memos only", () => {
-    ["CON", "COE", "NTE", "DM", "CM"].forEach((k) => assert.equal(appr.isApprovalDoc({ seriesKey: k, kind: "contract", title: "x" }), true, k));
-    ["NOD", "WW", "RM", "MEMO", "CLR", "PE", "OFR", "ALR"].forEach((k) => assert.equal(appr.isApprovalDoc({ seriesKey: k, title: "x" }), false, k));
+  it("covers contracts, COE, company memos and the notices only", () => {
+    ["CON", "COE", "NTE", "DM", "CM", "NOD", "WW"].forEach((k) => assert.equal(appr.isApprovalDoc({ seriesKey: k, kind: "contract", title: "x" }), true, k));
+    ["RM", "MEMO", "CLR", "PE", "OFR", "ALR"].forEach((k) => assert.equal(appr.isApprovalDoc({ seriesKey: k, title: "x" }), false, k));
     assert.equal(appr.isEmploymentContract(coe()), false, "a COE is not an employment contract");
   });
 
@@ -126,7 +126,7 @@ describe("2026-12-08a what the form draws", () => {
   it("docSigsFor: draft and waiting blank, approved both, older documents unchanged", () => {
     const S = { settings: settings() };
     assert.deepEqual(appr.docSigsFor(S, null, { series: "COE" }), { approved: false, draft: true });
-    assert.equal(appr.docSigsFor(S, null, { series: "NOD" }), null);
+    assert.equal(appr.docSigsFor(S, null, { series: "RM" }), null);
     assert.deepEqual(appr.docSigsFor(S, coe({ approverStatus: "For approval" })), { approved: false, waiting: true });
     const ok = appr.docSigsFor(S, coe({ approverStatus: "Approved", pdfIncludesSignature: true, signatureStamp: JEFF, adminStamp: MARIAN, approvedOn: "2026-12-08" }));
     assert.deepEqual(ok, { approved: true, signatory: JEFF, admin: MARIAN, on: "2026-12-08" });
@@ -417,6 +417,7 @@ function docServer(docs, opts) {
     listCollection: async function (name) {
       if (name === "docreg") return rows;
       if (name === "employees") return [{ id: "e1", data: { id: "e1", name: "Cruz, Ana" } }];
+      if (name === "nte" && opts.nte) return [{ id: opts.nte.id, data: opts.nte }];
       return [];
     },
     drive: false,
@@ -492,10 +493,23 @@ describe("2026-12-08a approving a COE or notice through the connector", () => {
     assert.equal(writes.length, 0);
   });
 
+  it("dates a notice on the day he signs and keeps a key of its wording", async () => {
+    const nte = { id: "n1", no: "NTE2026-07", empId: "e1", acts: "Late", issued: "2026-12-05", due: "2026-12-10" };
+    const reg = { id: "d7", no: "NTE2026-07", seriesKey: "NTE", refId: "n1", status: "Issued", approverStatus: "For approval" };
+    const { handler, writes } = docServer({ d7: reg }, { nte });
+    const res = await handler(post({ kind: "doc", id: "d7", dryRun: false }));
+    assert.equal(res.statusCode, 200, res.body);
+    const n = writes.find((w) => w.collection === "nte").data;
+    assert.deepEqual([n.issued, n.due], ["2026-12-08", "2026-12-13"]);
+    const d = writes.find((w) => w.collection === "docreg").data;
+    assert.equal(d.paperKey, appr.paperKey({ nte: { n1: n } }, d));
+    assert.ok(d.paperKey);
+  });
+
   it("answers already for an approved one and refuses what is not waiting", async () => {
     const approved = coe({ approverStatus: "Approved", pdfIncludesSignature: true, signatureStamp: JEFF, adminStamp: MARIAN });
     const legacy = coe({ id: "d2", no: "COE2026 - 01" });
-    const nod = { id: "d3", no: "NOD2026-02", seriesKey: "NOD", status: "Issued", approverStatus: "For approval" };
+    const nod = { id: "d3", no: "RM2026-002", seriesKey: "RM", status: "Issued", approverStatus: "For approval" };
     const scan = { id: "c1", no: "CON2026-04", seriesKey: "CON", kind: "contract", title: "Employment Contract", status: "Issued", approverStatus: "For approval", signedLink: "https://drive.google.com/file/d/x/view" };
     const { handler, writes } = docServer({ d1: approved, d2: legacy, d3: nod, c1: scan });
     let res = await handler(post({ kind: "doc", id: "d1" }));

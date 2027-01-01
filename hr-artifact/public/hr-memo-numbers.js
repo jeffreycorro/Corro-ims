@@ -420,7 +420,7 @@
       row.seq = parsed.seq;
     }
     if (!S.docreg || typeof S.docreg !== "object") S.docreg = {};
-    S.docreg[row.id] = row;
+    /* not stored here first: put() compares with the stored row to see a memo being issued */
     return Promise.resolve(host.put("docreg", row.id, row)).then(function () {
       return row;
     });

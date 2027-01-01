@@ -427,6 +427,8 @@
      arrived since it was drawn. */
   function decorate(host, rec) {
     if (!sendable(rec)) return;
+    var ap = host.hrApprover;
+    if (ap && ap.paperChanged && ap.paperChanged(ap.bindStore(host), rec)) return; /* reworded after he signed */
     var drawnSigned = !!receiptFor(host, rec);
     showPanel(host, rec, linkFor(host, rec));
     refresh(host, false).then(function () {

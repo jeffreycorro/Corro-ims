@@ -450,3 +450,16 @@ Claude checks the live HR portal, staff site and Motorpool with its own sign-in,
 ### One sign-in with the main portal
 
 The HR tile on corcondev-materials opens this site with `#ticket=…`, which works once, for one minute. `netlify/lib/site-ticket.js` asks the main portal whose it is, and only an email or Face ID sign-in there opens the same account here, after the usual HR check. A staff PIN never opens HR. See corro-portal `docs/notes/corro-one-sign-in.md`.
+
+## Signed online before printing (2027-01-02)
+
+Jeffrey: "let Hr make it in portal and i will just sign it via e-signature ... i should sign online before letting them print".
+
+- **Papers:** memos (CM), Notices to Explain (NTE), Notices of Decision (NOD), written warnings (WW), disciplinary memos (DM) and certificates of employment (COE). The list is `SIGN_FIRST` in `public/hr-approver.js`.
+- **Flow:** HR makes the paper and presses *Send to Jeffrey to sign*. It waits in the Approver tab, where it is signed or returned with a note. Print, PDF and text stay closed until it is signed (`public/hr-sign-first.js`).
+- **Changed wording:** a signature belongs to the wording that was signed (`paperKey`). If HR edits it afterwards, printing closes again until it is sent and signed again.
+- **Request time:** `netlify/lib/sign-request.js` writes `requestedAt` (Manila), `requestedBy` and `requestLog` on the server. The browser cannot set or change them. They show in the portal only, never on the paper.
+- **NTE dates:** if an NTE is signed on a later day than it was written, the issue date moves to the signing day and the answer date keeps the same number of days.
+- **Not touched:** papers issued before this, and scans filed from Drive, print as before.
+- **Not covered:** contracts (own signing order), written reminders (RM), clearance and quitclaim (CLR), acceptance of resignation (ALR), and the iPad page "Notices & Warnings (E-Sign)".
+- **Trap:** the approval step compares a register entry with the stored one to see it turn from Draft to Issued. Change a copy and `put` it; changing `S.docreg[id]` in place hides the change.
