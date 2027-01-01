@@ -10,7 +10,9 @@
  *   apply      the applicant fills in and signs the application form
  *   exam       a timed test, marked here: the answer key never leaves the server
  *   interview  the interviewer rates each answer and signs: HR in the interview
- *              view (signed in), or a department head on a link
+ *              view (signed in), or a department head on a link. With
+ *              by: "applicant" it is the other side: the applicant reads the
+ *              same questions and types the answers before they meet
  *   onboard    a new hire gives their details, uploads requirements, reads the
  *              company documents, confirms the PPE received, and signs once
  *
@@ -24,11 +26,15 @@
  * What applicants open is on their own site (applicant-site/), which holds no
  * company data and only passes these links on. Jeffrey, 30 Dec 2026: "maybe
  * have another site for the exams as the view of our interviewees ?"
+ * 2 Jan 2027: "make the initial interview process go to the second hr page",
+ * "So that they read and type there etc same as the final interview". The
+ * interview view opens there too, on a pass HR's portal gives for one link.
  */
 
 const crypto = require("crypto");
 const notice = require("./notice-sign");
 const { formatManilaDate } = require("./manila");
+const { sessionSecret, signSession, verifySession } = require("./session");
 
 const KINDS = Object.freeze({
   apply: { title: "Application form", days: 14 },
@@ -36,9 +42,9 @@ const KINDS = Object.freeze({
   interview: { title: "Interview", days: 14 },
   onboard: { title: "Onboarding", days: 30 },
 });
-/* The applicants' own site. An interviewer's link stays on the HR site. */
+/* The second HR site, where every one of these links opens. */
 const APPLICANT_SITE = "https://corcondev-applicants.netlify.app";
-const TYPES = ["Role Interview", "HR Screening", "Technical", "Departmental", "Final"];
+const TYPES = ["Initial Interview", "Role Interview", "HR Screening", "Technical", "Departmental", "Final"];
 const TOKEN_RE = /^[A-Za-z0-9_-]{32,64}$/;
 const SLIDES_RE = /^https:\/\/corcondev-hr\.netlify\.app\/present#t=[A-Za-z0-9_-]{16,128}$/;
 const ID_RE = /^h_[a-f0-9]{24}$/;
@@ -61,6 +67,10 @@ const PRIVACY = Object.freeze({
   exam: {
     version: "2026-12-30",
     text: "Corro Construction Development and Trade Corporation keeps your answers, your score and the time you took, to consider you for a job. Only HR and the management who decide on hiring can see them. You may ask HR to see or correct your data (Republic Act 10173, Data Privacy Act of 2012).",
+  },
+  written: {
+    version: "2027-01-02",
+    text: "Corro Construction Development and Trade Corporation keeps the answers you type here to prepare for your interview and consider you for a job. Only HR, your interviewer and the management who decide on hiring can see them. You may ask HR to see or correct your data (Republic Act 10173, Data Privacy Act of 2012).",
   },
   onboard: {
     version: "2026-12-30",
@@ -155,11 +165,13 @@ function payloadFor(kind, input, src) {
     if (!src.applicant) return { error: "Save the applicant first, then send the interview." };
     const items = ((src.guide && src.guide.items) || []).filter(function (it) { return it && it.q; });
     if (!items.length) return { error: "Choose an interview script that has questions." };
+    const script = items.slice(0, 60).map(function (it) { return { q: str(it.q), c: str(it.c) || "General" }; });
+    if (input.by === "applicant") return { payload: { by: "applicant", guideId: str(src.guide.id), guideTitle: line(src.guide.title), position: line(src.applicant.position, 120), items: script, notice: PRIVACY.written } };
     return {
       payload: {
         guideId: str(src.guide.id), guideTitle: line(src.guide.title), roleId: str(src.applicant.roleId), position: line(src.applicant.position, 120),
         type: TYPES.indexOf(str(input.type)) >= 0 ? str(input.type) : TYPES[0], interviewer: line(input.interviewer, 120),
-        items: items.slice(0, 60).map(function (it) { return { q: str(it.q), c: str(it.c) || "General" }; }),
+        items: script,
       },
     };
   }
@@ -216,6 +228,9 @@ function createRow(input, src, session, now, secret) {
   return { status: 200, row: row };
 }
 
+/* The applicant types the answers, no rating and no interviewer. */
+function isWritten(row) { return !!row && row.kind === "interview" && (row.payload || {}).by === "applicant"; }
+
 function linkOf(row, origin, secret) {
   let token = "";
   try { token = notice.openToken(row.token_cipher, notice.cipherSecret(secret)); } catch (e) { return ""; }
@@ -249,7 +264,8 @@ function viewOf(row, now, steps) {
   const body = { kind: row.kind, status: row.status, title: str(row.title), name: str(row.person_name), draft: g.draft || {}, files: publicFiles(g.uploads), steps: steps || [] };
   if (row.kind === "apply") Object.assign(body, { prefill: p.prefill || {}, notice: p.notice, uploads: [{ k: "resume", n: UPLOADS.resume }] });
   if (row.kind === "onboard") Object.assign(body, { empNo: p.empNo, position: p.position, prefill: p.prefill || {}, notice: p.notice, presentation: str(p.presentation), ppe: p.ppe || [], uploads: p.uploads || [], docs: (p.docs || []).map(function (d) { return { id: d.id, title: d.title, version: d.version, path: d.path, mime: d.mime }; }) });
-  if (row.kind === "interview") Object.assign(body, { position: p.position, type: p.type, interviewer: p.interviewer, items: p.items, verdicts: VERDICTS, types: TYPES });
+  if (isWritten(row)) Object.assign(body, { written: true, position: p.position, notice: p.notice, items: p.items.map(function (it) { return { q: it.q }; }) });
+  else if (row.kind === "interview") Object.assign(body, { position: p.position, type: p.type, interviewer: p.interviewer, items: p.items, verdicts: VERDICTS, types: TYPES });
   if (row.kind === "exam") {
     Object.assign(body, { minutes: p.minutes, notice: p.notice || PRIVACY.exam, count: (p.items || []).length, writtenCount: (p.written || []).length });
     if (row.status === "Started") {
@@ -268,14 +284,14 @@ function stepsOf(rows, row, now, linkFor) {
   const of = function (kind) { return rows.filter(function (r) { return r.kind === kind && (r.id === row.id || r.status === "Done" || open(r)); }).sort(function (a, b) { return str(a.created_at) < str(b.created_at) ? -1 : 1; }); };
   const step = function (r) {
     const here = r.id === row.id;
-    return { kind: r.kind, title: r.kind === "exam" ? line(r.title) : KINDS[r.kind].title, status: r.status === "Done" ? "Done" : "Open", here: here, url: !here && open(r) ? linkFor(r) : "" };
+    return { kind: r.kind, title: r.kind === "exam" ? line(r.title) : isWritten(r) ? "Interview questions" : KINDS[r.kind].title, status: r.status === "Done" ? "Done" : "Open", here: here, url: !here && open(r) ? linkFor(r) : "" };
   };
   const later = function (kind) { return [{ kind: kind, title: KINDS[kind].title, status: "Later", here: false, url: "" }]; };
-  const apply = of("apply"), exams = of("exam"), talks = of("interview"), start = of("onboard");
-  if (row.kind === "onboard" || row.kind === "interview") return [];
+  const apply = of("apply"), exams = of("exam"), asked = of("interview").filter(isWritten), talks = of("interview").filter(function (r) { return !isWritten(r); }), start = of("onboard");
+  if (row.kind === "onboard" || (row.kind === "interview" && !isWritten(row))) return [];
   const talk = Object.assign(later("interview")[0], talks.some(function (r) { return r.status === "Done"; }) ? { status: "Done" } : {});
   return (apply.length ? [step(apply.filter(function (r) { return r.id === row.id; })[0] || apply[apply.length - 1])] : [])
-    .concat(exams.length ? exams.map(step) : later("exam")).concat([talk]).concat(start.slice(-1).map(step));
+    .concat(exams.length ? exams.map(step) : later("exam")).concat(asked.map(step)).concat([talk]).concat(start.slice(-1).map(step));
 }
 
 /* The applicant's sheet beside the questions, for HR signed in. */
@@ -298,6 +314,32 @@ function sheetOf(applicant, rows) {
     work: f.work || [], refs: f.refs || [], exams: exams, applicationId: app ? app.id : "",
     resume: cv.length ? "/.netlify/functions/files?path=" + encodeURIComponent(cv[cv.length - 1].path) : /^(https:\/\/|\/\.netlify\/functions\/files\?)/.test(str(a.resumeLink)) ? str(a.resumeLink) : "",
   };
+}
+
+/* What the applicant typed beforehand: beside the same question when this is
+   the same script, and on its own when it was another one. */
+function typedOf(row, rows) {
+  const out = { beside: {}, on: "", others: [] };
+  const mine = {};
+  ((row.payload || {}).items || []).forEach(function (it, i) { mine[it.q] = i; });
+  rows.filter(function (r) { return isWritten(r) && r.status === "Done"; }).sort(function (a, b) { return str(a.done_at) < str(b.done_at) ? -1 : 1; }).forEach(function (r) {
+    const said = r.result.answers.filter(function (a) { return a.a; });
+    if (r.payload.guideId !== row.payload.guideId) { out.others.push({ title: str(r.title), on: str(r.result.on), answers: said }); return; }
+    out.on = str(r.result.on);
+    said.forEach(function (a) { if (mine[a.q] != null) out.beside[mine[a.q]] = a.a; else out.others.push({ title: str(r.title), on: str(r.result.on), answers: [a] }); });
+  });
+  return out;
+}
+
+/* The way into the interview view on the second site, which has no HR
+   sign-in: a door good for two minutes, because it is in an address, changed
+   there for a pass. Both open one interview only. */
+const PASS_MS = { door: 2 * 60000, pass: 8 * 3600000 };
+function passKey(secret) { const base = secret || sessionSecret(); return base ? sha256("hr-hire-room:" + base) : ""; }
+function newPass(kind, id, by, now, secret) { return signSession({ kind: "hire-room-" + kind, id: id, by: line(by, 160) || "HR", exp: now.getTime() + PASS_MS[kind] }, passKey(secret)); }
+function readPass(token, kind, now, secret) {
+  const p = verifySession(str(token), passKey(secret));
+  return p && p.exp > now.getTime() && p.kind === "hire-room-" + kind && ID_RE.test(str(p.id)) ? { id: p.id, by: line(p.by, 160) } : null;
 }
 
 function publicFiles(uploads) {
@@ -345,6 +387,7 @@ function cleanForm(kind, d) {
 
 function cleanInterview(row, d) {
   const src = d || {};
+  if (isWritten(row)) return { answers: row.payload.items.map(function (it, i) { return { q: it.q, a: block(((Array.isArray(src.answers) && src.answers[i]) || {}).a, 4000) }; }) };
   return {
     type: TYPES.indexOf(str(src.type)) >= 0 ? str(src.type) : str(row.payload.type),
     interviewer: line(src.interviewer, 120),
@@ -479,7 +522,11 @@ function submitPatch(row, body, meta, now) {
   const d = cleanDraft(row, body.draft);
   const result = Object.assign({}, d, { signedName: name, signature: str(body.signature), via: via, on: formatManilaDate(now) });
   const p = row.payload;
-  if (row.kind === "interview") {
+  if (isWritten(row)) {
+    if (!d.answers.some(function (x) { return x.a; })) return fail(400, "empty", "Type at least one answer first.");
+    if (body.privacy !== true) return fail(400, "no_consent", "Read and accept the data privacy notice first.");
+    result.privacy = p.notice;
+  } else if (row.kind === "interview") {
     result.interviewer = name;
     if (meta && meta.hr) result.signedInAs = line(meta.hr, 160);
     if (!d.answers.some(function (x) { return x.a || x.r; })) return fail(400, "empty", "Rate or write at least one answer first.");
@@ -515,22 +562,19 @@ function markPatch(row, body, session) {
   return { status: 200, patch: { result: result, filed_at: null } };
 }
 
-const LIST_COLUMNS = ["id", "kind", "ref_id", "person_name", "title", "status", "rev", "created_at", "expires_at", "opened_at", "started_at", "deadline_at", "done_at", "filed_at", "token_cipher"];
+const LIST_COLUMNS = ["id", "kind", "ref_id", "person_name", "title", "status", "rev", "created_at", "expires_at", "opened_at", "started_at", "deadline_at", "done_at", "filed_at", "token_cipher", "by:payload->>by"];
 
-/* `origins`: { hr, applicant }. Only the interviewer's link is on the HR site. */
-function originFor(row, origins) { return row.kind === "interview" ? origins.hr : origins.applicant; }
-
-function summary(row, origins, secret, now) {
+function summary(row, origin, secret, now) {
   const live = row.status === "Started" || (row.status === "Open" && Date.parse(row.expires_at) > now.getTime());
   return {
-    id: row.id, kind: row.kind, refId: str(row.ref_id), name: str(row.person_name), title: str(row.title),
+    id: row.id, kind: row.kind, by: str(row.by || (row.payload || {}).by), refId: str(row.ref_id), name: str(row.person_name), title: str(row.title),
     status: row.status === "Open" && !live ? "Expired" : row.status,
     createdAt: str(row.created_at), openedAt: str(row.opened_at), startedAt: str(row.started_at), doneAt: str(row.done_at), filedAt: str(row.filed_at),
-    url: live ? linkOf(row, originFor(row, origins), secret) : "",
+    url: live ? linkOf(row, origin, secret) : "",
   };
 }
 
 module.exports = {
   APPLICANT_SITE, GRACE_MS, ID_RE, KINDS, LIST_COLUMNS, MAX_FILE, PRIVACY, UPLOADS, VERDICTS,
-  createRow, examPayload, expirePatch, linkOf, markPatch, originFor, rowForDoc, safePath, savePatch, sha256, sheetOf, signatureError, sniff, startPatch, stepsOf, submitPatch, summary, tokenHash, uploadPatch, viewOf,
+  createRow, examPayload, expirePatch, isWritten, linkOf, markPatch, newPass, readPass, rowForDoc, safePath, savePatch, sha256, sheetOf, signatureError, sniff, startPatch, stepsOf, submitPatch, summary, tokenHash, typedOf, uploadPatch, viewOf,
 };

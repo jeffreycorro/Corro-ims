@@ -322,9 +322,10 @@ hr-artifact/
 - An exam is timed and marked on the server. The answer key is not sent to the page. Typed answers wait for HR's mark.
 - An onboarding document can only be sent once its file is uploaded in the Resource library; the signed record keeps the file's SHA-256.
 - The application form does not ask for age or birth date (RA 10911). The privacy wording is in `PRIVACY`; change its version with its text.
-- **Applicants' own site**, `corcondev-applicants.netlify.app`: `applicant-site/`. `node build.js` copies `public/hire.html` and `public/exam-art/` into `dist/`, which is what is published. It holds no data or keys and passes `/api/hire` to the HR site's function. Application, exam and onboarding links open there (`APPLICANT_SITE` in `netlify/lib/hire.js`); interviewer links stay on the HR site.
+- **Applicants' own site**, `corcondev-applicants.netlify.app`: `applicant-site/`. `node build.js` copies `public/hire.html` and `public/exam-art/` into `dist/`, which is what is published. It holds no data or keys and passes `/api/hire` to the HR site's function. Every hiring link opens there (`APPLICANT_SITE` in `netlify/lib/hire.js`), an interviewer's too since 2027-01-02.
 - After a change to `hire.html`, `exam-art/` or the hire function's answers, publish both sites, the applicants' site first.
-- **Interview view**, `/interview#room=<link id>`: the same page without the portal around it, HR signed in, started with "Interview now" on the applicant. It shows the application and exam scores beside the questions, and is filed like any finished interview.
+- **The applicant types the interview answers** (2027-01-02): "Send the questions" makes an `interview` link whose payload says `by: "applicant"` (no new kind, so no SQL). That page shows the questions only, no ratings or interviewer. It is filed on `applicant.written`, never on `interviews`, which would count it as an interview held. The answers show beside the same questions in the interview view and on an interviewer's link; answers to another script show in the applicant's sheet.
+- **Interview view**, `/interview` on the applicants' site: the same page without the portal around it, started with "Interview now" on the applicant or "Interview" on the Initial interviews list. HR's sign-in does not work on that site, so the portal gives a door (two minutes) that is changed there for a pass (eight hours, one interview only). `/interview#room=<link id>` on the HR site still opens it with HR's sign-in. It shows the application and exam scores beside the questions, and is filed like any finished interview.
 - The interview script offered first is matched from the position (`guideFor` in `hr-hire.js`) when the role names none. No match means no guess.
 - IQ Blue, IQ Yellow, Schedule of Footings F2 and three interview scripts are in `supabase/migrations/20261230000010_hr_exam_papers.sql`, run by hand. Its header lists where the key differs from papers already marked.
 - A retake is a second exam link; both papers stay on the applicant.
@@ -450,3 +451,16 @@ Claude checks the live HR portal, staff site and Motorpool with its own sign-in,
 ### One sign-in with the main portal
 
 The HR tile on corcondev-materials opens this site with `#ticket=…`, which works once, for one minute. `netlify/lib/site-ticket.js` asks the main portal whose it is, and only an email or Face ID sign-in there opens the same account here, after the usual HR check. A staff PIN never opens HR. See corro-portal `docs/notes/corro-one-sign-in.md`.
+
+## Signed online before printing (2027-01-02)
+
+Jeffrey: "let Hr make it in portal and i will just sign it via e-signature ... i should sign online before letting them print".
+
+- **Papers:** memos (CM), Notices to Explain (NTE), Notices of Decision (NOD), written warnings (WW), disciplinary memos (DM) and certificates of employment (COE). The list is `SIGN_FIRST` in `public/hr-approver.js`.
+- **Flow:** HR makes the paper and presses *Send to Jeffrey to sign*. It waits in the Approver tab, where it is signed or returned with a note. Print, PDF and text stay closed until it is signed (`public/hr-sign-first.js`).
+- **Changed wording:** a signature belongs to the wording that was signed (`paperKey`). If HR edits it afterwards, printing closes again until it is sent and signed again.
+- **Request time:** `netlify/lib/sign-request.js` writes `requestedAt` (Manila), `requestedBy` and `requestLog` on the server. The browser cannot set or change them. They show in the portal only, never on the paper.
+- **NTE dates:** if an NTE is signed on a later day than it was written, the issue date moves to the signing day and the answer date keeps the same number of days.
+- **Not touched:** papers issued before this, and scans filed from Drive, print as before.
+- **Not covered:** contracts (own signing order), written reminders (RM), clearance and quitclaim (CLR), acceptance of resignation (ALR), and the iPad page "Notices & Warnings (E-Sign)".
+- **Trap:** the approval step compares a register entry with the stored one to see it turn from Draft to Issued. Change a copy and `put` it; changing `S.docreg[id]` in place hides the change.

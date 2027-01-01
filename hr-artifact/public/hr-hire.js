@@ -7,9 +7,11 @@
  * a finished onboarding waits for HR to check it before it goes to the 201.
  * Creating the employee stays with hireApplicant in index.html.
  *
- * HR interviews in the interview view (/interview#room=<id>, the same page as
- * hire.html): full screen, signed in, with the application and exam scores
- * beside the questions. A department head without an HR sign-in gets a link.
+ * HR interviews in the interview view on the second site (/interview, the same
+ * page as hire.html): full screen, with the application, the exam scores and
+ * what the applicant typed beside the questions. The applicant reads and
+ * answers the same questions there first (by: "applicant"). A department head
+ * without an HR sign-in gets a link.
  *
  * Also the question editor for an exam, so the paper tests can be put on
  * screen, and the file upload for the onboarding library.
@@ -52,7 +54,6 @@
     var d = new Date(iso);
     return isNaN(d.getTime()) ? "" : d.toLocaleString("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   }
-  function roomUrl(id) { return "/interview#room=" + encodeURIComponent(id); }
   function recordUrl(id) { return API + "?record=" + encodeURIComponent(id); }
 
   function post(url, body) {
@@ -98,6 +99,11 @@
     n.interviews = (n.interviews || []).filter(function (x) { return x.linkId !== got.id; }).concat([rec]);
     moveTo(n, "Interview", ["Applied", "Screening", "Written Exam"]);
     return n;
+  }
+  /* The applicant's own typed answers. Not an interview: nobody rated them. */
+  function fileWritten(a, got) {
+    var rec = { guideId: got.info.guideId, title: got.info.guideTitle || "Interview questions", on: got.result.on, answers: got.result.answers, linkId: got.id };
+    return Object.assign({}, a, { written: (a.written || []).filter(function (x) { return x.linkId !== got.id; }).concat([rec]) });
   }
   /* Somebody already on file with the same number or the same name. */
   function digits(v) { return str(v).replace(/\D/g, "").slice(-10); }
@@ -175,7 +181,7 @@
         /* the same id every time, so a second try cannot make a second applicant */
         a = S.applicants["a_" + got.id] || blankApplicant("a_" + got.id, got.result.on);
       }
-      var n = got.kind === "apply" ? fileApplication(a, got) : got.kind === "exam" ? fileExam(a, got) : fileInterview(a, got);
+      var n = got.kind === "apply" ? fileApplication(a, got) : got.kind === "exam" ? fileExam(a, got) : got.info.by === "applicant" ? fileWritten(a, got) : fileInterview(a, got);
       if (!S.applicants[n.id]) {
         var twin = sameAs(n, Object.values(S.applicants));
         if (twin) n.notes = "May already be on file: " + twin.name + ", applied " + (twin.appliedOn || "earlier") + " (" + (twin.stage || "Applied") + ").";
@@ -189,6 +195,8 @@
 
   /* ---- drawing ---- */
 
+  function typed(l) { return l.kind === "interview" && l.by === "applicant"; }
+  function kindOf(l) { return typed(l) ? "Interview questions" : KIND[l.kind]; }
   function pill(l) {
     if (l.status === "Done" && l.kind === "onboard" && !l.filedAt) return '<span class="pill warn">Signed, check it</span>';
     if (l.toMark) return '<span class="pill warn">Mark the typed answers</span>';
@@ -200,7 +208,7 @@
   }
   function actions(l) {
     var b = function (a, t, pri) { return '<button type="button" class="btn sm' + (pri ? " pri" : "") + '" data-hh="' + a + '" data-id="' + esc(l.id) + '">' + t + "</button>"; };
-    if (l.url && l.kind === "interview") return '<a class="btn sm pri" href="' + esc(roomUrl(l.id)) + '" target="_blank" rel="noopener">Open interview view</a> ' + b("show", "Link for an interviewer") + " " + b("stop", "Stop");
+    if (l.url && l.kind === "interview" && !typed(l)) return b("enter", "Open interview view", 1) + " " + b("show", "Link for an interviewer") + " " + b("stop", "Stop");
     if (l.url) return b("show", "QR and link") + " " + b("stop", "Stop");
     if (l.status !== "Done") return "";
     return (l.kind === "onboard" && !l.filedAt ? b("check", "Check and file to 201", 1) + " " : "") + (l.toMark ? b("mark", "Mark answers", 1) + " " : "")
@@ -209,7 +217,7 @@
   function table(links, withName) {
     if (!links.length) return "";
     return '<div class="tw"><table><thead><tr>' + (withName ? "<th>Name</th>" : "") + "<th>Form</th><th>Status</th><th>Sent</th><th></th></tr></thead><tbody>" + links.map(function (l) {
-      return "<tr>" + (withName ? '<td class="nm">' + esc(l.name || "New applicant") + "</td>" : "") + "<td>" + esc(KIND[l.kind]) + (l.title && l.title !== KIND[l.kind] ? '<div class="lbl" style="text-transform:none;letter-spacing:0">' + esc(l.title) + "</div>" : "") + "</td><td>" + pill(l)
+      return "<tr>" + (withName ? '<td class="nm">' + esc(l.name || "New applicant") + "</td>" : "") + "<td>" + esc(kindOf(l)) + (l.title && l.title !== KIND[l.kind] ? '<div class="lbl" style="text-transform:none;letter-spacing:0">' + esc(l.title) + "</div>" : "") + "</td><td>" + pill(l)
         + '</td><td class="mono">' + esc(when(l.createdAt)) + '</td><td style="white-space:nowrap">' + actions(l) + "</td></tr>";
     }).join("") + "</tbody></table></div>";
   }
@@ -242,23 +250,43 @@
     return g ? g.id : "";
   }
 
+  function opts(list, on) {
+    return list.sort(function (p, q) { return str(p.title).localeCompare(str(q.title)); }).map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === on ? " selected" : "") + ">" + esc(x.title) + "</option>"; }).join("");
+  }
+  function guidePick(a) {
+    var guides = Object.values(S.exams).filter(function (x) { return x.kind === "guide" && (x.items || []).length; });
+    return '<select id="hh-guide" aria-label="Interview questions for which job"><option value="">Interview questions for…</option>' + opts(guides, guideFor(a, S.roles[a.roleId] || {}, guides)) + "</select>";
+  }
+  /* On each row of Recruitment, Initial interviews. */
+  function interviewCell(a) {
+    var l = linksFor(a.id).filter(function (x) { return typed(x) && (x.url || x.status === "Done"); })[0];
+    return (l && l.status === "Done" ? '<a class="btn sm" href="' + esc(recordUrl(l.id)) + '" target="_blank" rel="noopener">Typed answers</a> ' : l ? '<span class="pill mut">Questions sent</span> ' : "")
+      + '<button type="button" class="btn sm pri" data-hh="talk" data-ref="' + esc(a.id) + '">Interview</button> ';
+  }
+  function talkModal(a) {
+    openModal({
+      title: "Interview — " + a.name,
+      body: '<div class="stack"><div class="f"><label for="hh-guide">Questions</label>' + guidePick(a) + "</div>"
+        + '<div class="hint"><b>Send the questions</b> gives a link and a QR. The applicant reads the questions and types the answers on the second HR site, on a phone or the office iPad.</div><div class="hint"><b>Interview now</b> opens your own page there, with what they typed beside each question.</div>' + table(linksFor(a.id).filter(function (l) { return l.kind === "interview"; }), false) + "</div>",
+      foot: '<button type="button" class="btn" id="hh-cancel">Close</button><button type="button" class="btn" data-hh="room" data-ref="' + esc(a.id) + '">Interview now</button><button type="button" class="btn pri" data-hh="ask" data-ref="' + esc(a.id) + '">Send the questions</button>',
+    });
+    el("hh-cancel").onclick = function () { closeModal(); redraw(); };
+  }
+
   function applicantPanel(a) {
     var saved = typeof S !== "undefined" && S.applicants[a.id];
     var h = '<div class="sect-h" style="margin:10px 0 0"><h2 style="font-size:12.5px">Paperless forms</h2><span class="rule"></span></div>';
     if (!saved) return h + '<div class="note">Save this applicant first. Then you can send the application form, the exam and the interview to a phone or the office iPad.</div>';
     var exams = Object.values(S.exams).filter(function (x) { return x.kind === "exam" && !x.programme && x.audience !== "staff" && ((x.items || []).length || (x.written || []).length); });
-    var guides = Object.values(S.exams).filter(function (x) { return x.kind === "guide" && (x.items || []).length; });
     var role = S.roles[a.roleId] || {};
-    var by = function (p, q) { return str(p.title).localeCompare(str(q.title)); };
-    var opts = function (list, on) { return list.sort(by).map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === on ? " selected" : "") + ">" + esc(x.title) + "</option>"; }).join(""); };
     var id = 'data-ref="' + esc(a.id) + '"';
     var form = typeof window !== "undefined" && typeof window.assignedForm === "function" ? window.assignedForm(a) : null;
     return h + errorNote() + '<div class="row" style="flex-wrap:wrap;gap:8px">'
       + '<button type="button" class="btn sm" data-hh="apply" ' + id + ">Application form</button>"
       + '<select id="hh-exam" aria-label="Which exam">' + opts(exams, (role.examIds || [])[0] || (form && form.id)) + '</select><button type="button" class="btn sm pri" data-hh="exam" ' + id + ">Give the exam</button></div>"
-      + '<div class="row" style="flex-wrap:wrap;gap:8px"><select id="hh-guide" aria-label="Interview questions for which job"><option value="">Interview questions for…</option>' + opts(guides, guideFor(a, role, guides)) + '</select><button type="button" class="btn sm pri" data-hh="room" ' + id + ">Interview now</button>"
+      + '<div class="row" style="flex-wrap:wrap;gap:8px">' + guidePick(a) + '<button type="button" class="btn sm pri" data-hh="ask" ' + id + ">Send the questions to the applicant</button>" + '<button type="button" class="btn sm pri" data-hh="room" ' + id + ">Interview now</button>"
       + '<button type="button" class="btn sm" data-hh="interview" ' + id + ">Send to an interviewer</button></div>"
-      + '<div class="hint">Finished forms are filed here by themselves once this window is closed.</div>' + table(linksFor(a.id), false);
+      + '<div class="hint">Finished forms are filed here by themselves once this window is closed. The applicant types the answers on the second HR site, and they show beside each question when you press Interview now.</div>' + table(linksFor(a.id), false);
   }
 
   function employeePanel(e) {
@@ -296,21 +324,21 @@
 
   function showLink(l, back) {
     var here = l.url.replace("#t=", "#p=1&t=");
-    var what = { apply: "fill in your application form", exam: "take your exam", interview: "do the interview of " + (l.name || "the applicant"), onboard: "finish your onboarding" }[l.kind];
+    var what = { apply: "fill in your application form", exam: "take your exam", interview: typed(l) ? "read the interview questions and type your answers" : "do the interview of " + (l.name || "the applicant"), onboard: "finish your onboarding" }[l.kind];
     var msg = "CORCONDEV HR: please open this link to " + what + ": " + l.url;
     var rec = l.kind === "onboard" ? S.employees[l.refId] : S.applicants[l.refId];
-    var to = l.kind === "interview" ? {} : rec || {};
+    var to = l.kind === "interview" && !typed(l) ? {} : rec || {};
     var qr = "";
     try { qr = window.hrQr.svg(here, { px: 220, title: "QR code for the office iPad" }); } catch (e) { qr = ""; }
     openModal({
-      title: KIND[l.kind] + (l.name ? " — " + l.name : ""),
+      title: kindOf(l) + (l.name ? " — " + l.name : ""),
       body: '<div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center">' + (qr ? '<div style="background:#fff;padding:6px;border:1px solid var(--line2,#ccc);border-radius:6px;line-height:0">' + qr + "</div>" : "")
         + '<div style="flex:1;min-width:220px"><b>At the office</b><div class="hint" style="margin:4px 0 8px">Scan this with the iPad camera, or open it on this device.</div><a class="btn" href="' + esc(here) + '" target="_blank" rel="noopener">Open here</a></div></div>'
         + '<div class="sect-h" style="margin:16px 0 6px"><h2 style="font-size:12.5px">Or send it</h2><span class="rule"></span></div><input id="hh-url" aria-label="Link" readonly value="' + esc(l.url) + '" style="width:100%;font-family:var(--f-mono);font-size:12px">'
         + '<div class="row" style="margin-top:8px;flex-wrap:wrap"><button type="button" class="btn" id="hh-copy">Copy the message</button>'
         + (to.mobile ? '<a class="btn" href="sms:' + esc(str(to.mobile).replace(/[^\d+]/g, "")) + "?&body=" + esc(encodeURIComponent(msg)) + '">Text ' + esc(to.mobile) + "</a>" : "")
-        + (to.email ? '<a class="btn" href="mailto:' + esc(to.email) + "?subject=" + encodeURIComponent("CORCONDEV " + KIND[l.kind]) + "&body=" + esc(encodeURIComponent(msg)) + '">Email</a>' : "") + "</div>"
-        + '<div class="hint" style="margin-top:8px">Anyone who has this link can open it, so send it only to ' + (l.kind === "interview" ? "the interviewer" : "this person") + "." + (l.kind === "exam" ? " Once started, the time cannot be stopped." : "") + "</div>",
+        + (to.email ? '<a class="btn" href="mailto:' + esc(to.email) + "?subject=" + encodeURIComponent("CORCONDEV " + kindOf(l)) + "&body=" + esc(encodeURIComponent(msg)) + '">Email</a>' : "") + "</div>"
+        + '<div class="hint" style="margin-top:8px">Anyone who has this link can open it, so send it only to ' + (l.kind === "interview" && !typed(l) ? "the interviewer" : "this person") + "." + (l.kind === "exam" ? " Once started, the time cannot be stopped." : "") + "</div>",
       foot: '<button type="button" class="btn pri" id="hh-done">Close</button>',
     });
     el("hh-done").onclick = function () { closeModal(); if (back) back(); else redraw(); };
@@ -544,7 +572,7 @@
   function interviewModal(ref, guideId) {
     openModal({
       title: "Send to an interviewer",
-      body: '<div class="stack"><div class="f"><label for="hh-who">Who will interview</label>' + namePick("hh-who", "") + '</div><div class="f"><label for="hh-type">Interview</label><select id="hh-type">' + ["Role Interview", "HR Screening", "Technical", "Departmental", "Final"].map(function (t) { return "<option>" + t + "</option>"; }).join("") + "</select></div>"
+      body: '<div class="stack"><div class="f"><label for="hh-who">Who will interview</label>' + namePick("hh-who", "") + '</div><div class="f"><label for="hh-type">Interview</label><select id="hh-type">' + ["Initial Interview", "Role Interview", "HR Screening", "Technical", "Departmental", "Final"].map(function (t) { return "<option>" + t + "</option>"; }).join("") + "</select></div>"
         + '<div class="hint">For a department head who has no HR sign-in. They see the applicant’s name, position and these questions only.</div></div>',
       foot: '<button type="button" class="btn" id="hh-cancel">Cancel</button><button type="button" class="btn pri" id="hh-go">Make the link</button>',
     });
@@ -552,26 +580,37 @@
     el("hh-go").onclick = function () { make({ kind: "interview", refId: ref, guideId: guideId, interviewer: el("hh-who").value, type: el("hh-type").value }, function () { window.appEditor(ref); }); };
   }
 
-  /* The window opens on the click itself, or the browser blocks it. */
-  function interviewNow(ref, guideId, t) {
+  /* The interview view on the second site, through a door good for two minutes.
+     The window opens on the click itself, or the browser blocks it. */
+  function enterRoom(ready, t) {
     var w = window.open("", "_blank");
     t.disabled = true;
-    call({ action: "create", kind: "interview", refId: ref, guideId: guideId }).then(function (out) {
-      st.links.unshift(out.link);
-      if (w) w.location.href = roomUrl(out.link.id); else window.location.href = roomUrl(out.link.id);
-      window.appEditor(ref);
-    }, function (err) { if (w) w.close(); t.disabled = false; toast(err.message, "err"); });
+    return ready().then(function (id) { return call({ action: "room-door", id: id }); }).then(function (out) {
+      t.disabled = false;
+      if (!w) { window.location.href = out.url; return; }
+      w.opener = null;
+      w.location.replace(out.url);
+    }).catch(function (err) { if (w) w.close(); t.disabled = false; toast(err.message, "err"); });
+  }
+  function interviewNow(ref, guideId, t, back) {
+    enterRoom(function () {
+      return call({ action: "create", kind: "interview", refId: ref, guideId: guideId }).then(function (out) { st.links.unshift(out.link); return out.link.id; });
+    }, t).then(back);
   }
 
   function onClick(t) {
     var a = t.dataset.hh, ref = t.dataset.ref, l = st.links.filter(function (x) { return x.id === t.dataset.id; })[0];
-    var back = ref ? function () { window.appEditor(ref); } : null;
+    /* back to the window the press came from */
+    var back = ref ? (el("a-name") ? function () { window.appEditor(ref); } : function () { talkModal(S.applicants[ref]); }) : null;
     if (a === "new-apply") make({ kind: "apply" });
     else if (a === "reload") refresh().then(redraw);
     else if (a === "apply") make({ kind: "apply", refId: ref }, back);
     else if (a === "exam") make({ kind: "exam", refId: ref, examId: el("hh-exam").value }, back);
-    else if ((a === "interview" || a === "room") && !el("hh-guide").value) toast("Pick which job's questions to ask first.", "err");
-    else if (a === "room") interviewNow(ref, el("hh-guide").value, t);
+    else if ((a === "interview" || a === "room" || a === "ask") && !el("hh-guide").value) toast("Pick which job's questions to ask first.", "err");
+    else if (a === "room") interviewNow(ref, el("hh-guide").value, t, back);
+    else if (a === "ask") make({ kind: "interview", by: "applicant", refId: ref, guideId: el("hh-guide").value }, back);
+    else if (a === "talk") talkModal(S.applicants[ref]);
+    else if (a === "enter") enterRoom(function () { return Promise.resolve(l.id); }, t);
     else if (a === "interview") interviewModal(ref, el("hh-guide").value);
     else if (a === "onboard") onboardModal(S.employees[ref]);
     else if (a === "questions") questionsModal(t.dataset.id);
@@ -615,7 +654,7 @@
 
   var api = {
     VIEW: VIEW, applicantPanel: applicantPanel, attach: attach, blankApplicant: blankApplicant, employeePanel: employeePanel, examButton: examButton, examProblem: examProblem, guideFor: guideFor,
-    fileApplication: fileApplication, fileExam: fileExam, fileInterview: fileInterview, onboardDiff: onboardDiff, onboardLinks: onboardLinks, resourceButton: resourceButton, sameAs: sameAs, state: st,
+    fileApplication: fileApplication, fileExam: fileExam, fileInterview: fileInterview, fileWritten: fileWritten, interviewCell: interviewCell, onboardDiff: onboardDiff, onboardLinks: onboardLinks, resourceButton: resourceButton, sameAs: sameAs, state: st,
   };
   return api;
 });

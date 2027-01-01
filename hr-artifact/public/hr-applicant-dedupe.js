@@ -63,7 +63,7 @@
     "empNo",
   ];
 
-  var ARRAY_FIELDS = ["exams", "interviews", "history", "background", "linkedDocs", "staffNotes"];
+  var ARRAY_FIELDS = ["exams", "interviews", "written", "history", "background", "linkedDocs", "staffNotes"];
 
   var SUFFIX_RE = /^(jr|sr|ii|iii|iv|junior|senior)$/;
 
