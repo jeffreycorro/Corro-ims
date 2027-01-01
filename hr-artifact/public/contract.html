@@ -51,6 +51,7 @@
 <body>
 <header>CORCONDEV HR<small>Corro Const. Development and Trade Corporation</small></header>
 <main id="app"><p class="muted">Opening the contract…</p></main>
+<script src="/hr-qr.js"></script>
 <script>
 (function () {
   "use strict";
@@ -393,9 +394,21 @@
       + '<p style="font-size:8pt;word-break:break-all">Contract fingerprint (SHA-256): ' + esc(f.docSha256) + (f.photo.sha256 ? "<br>Photo fingerprint (SHA-256): " + esc(f.photo.sha256) : "") + "</p></div>";
   }
 
+  /* On the paper that goes to the notary: HR scans it when the contract comes
+     back and is on this page again. It holds no name and no pay, and the page
+     asks for the HR sign-in. It is added to the print only; the stored
+     contract and its fingerprint stay as signed. */
+  function withQr(f) {
+    if (f.status !== "Signed" || !window.hrQr) return f.html;
+    var qr = '<div style="flex:0 0 auto;margin-left:8px;text-align:center;font:8px/1.2 Arial,sans-serif">'
+      + window.hrQr.svg(location.origin + "/contract#f=" + f.id, { px: 72, border: 1, title: "QR code of contract " + f.no }) + "<br>" + esc(f.no) + "</div>";
+    /* in the letterhead, after the ISO badge, so no page gets longer */
+    return f.html.replace(/<img class="pf-iso-cert"[^>]*>/, function (badge) { return badge + qr; });
+  }
+
   function renderFile(f) {
     app.innerHTML = "<h1>" + esc(f.title) + '</h1><p class="meta">' + esc(f.no) + "</p>" + steps(f);
-    var a = sheetOf(f.html, f.css, f.title);
+    var a = sheetOf(withQr(f), f.css, f.title);
     var b = sheetOf(attachmentHtml(f), "", "Attachment A");
     app.insertAdjacentHTML("beforeend", '<div class="row" style="margin:12px 0"><button type="button" id="pc">Print the contract (for the notary)</button><button type="button" id="pa">Print the attachment page</button></div>');
     app.appendChild(a.wrap);
@@ -410,7 +423,10 @@
   });
   window.addEventListener("pagehide", stopCamera);
   if (!id || (!fileMode && !token)) fail("This link is missing its code. Scan the QR again.");
-  else if (fileMode) call("file").then(function (out) { renderFile(out.file); }).catch(function (e) { fail(e.message); });
+  else if (fileMode) call("file").then(function (out) { renderFile(out.file); }).catch(function (e) {
+    fail(e.code === "needs_reauth" ? "This is a contract record of CORCONDEV HR. Only HR can open it." : e.message);
+    if (e.code === "needs_reauth") app.insertAdjacentHTML("beforeend", '<p>HR: <a href="/">sign in to the HR portal</a> on this device, then scan the code again.</p>');
+  });
   else load();
 })();
 </script>

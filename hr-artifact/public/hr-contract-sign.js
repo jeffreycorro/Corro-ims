@@ -70,7 +70,8 @@
     var orig = host.pfSignPlain;
     host.pfSignPlain = function (cols) { return orig.call(host, markColumns(cols, st)); };
     try {
-      return { html: host.paperBody(rec.body, rec), names: st.names };
+      /* without the red "FOR APPROVAL" band: this sheet is what the notary gets */
+      return { html: host.paperBody(rec.body, Object.assign({}, rec, { approverStatus: "" })), names: st.names };
     } finally {
       host.pfSignPlain = orig;
     }
@@ -115,7 +116,10 @@
       } else if (signing.status === "Expired") {
         h += '<div class="hint" style="margin-top:6px">This signing expired. Stop it and start again.</div>';
       }
-      h += '<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><a class="btn" href="/contract#f=' + esc(signing.id) + '" target="_blank" rel="noopener">Contract and attachment</a>'
+      var all = signing.status === "Signed";
+      if (all) h += '<div style="margin-top:8px"><b>Everyone has signed.</b> ' + (rec.notarizedOn ? "Notarized on " + esc(rec.notarizedOn) + "." : "Print it for the notary. The QR code on the paper opens this contract again, for HR only.") + "</div>";
+      h += '<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><a class="btn' + (all && !rec.notarizedOn ? " pri" : "") + '" href="/contract#f=' + esc(signing.id) + '" target="_blank" rel="noopener">' + (all ? "Print for the notary" : "Contract and attachment") + "</a>"
+        + (all && !rec.notarizedOn && host.hrRenew ? '<button class="btn" id="cs-notary">It is notarized</button>' : "")
         + '<button class="btn" id="cs-refresh">Refresh</button>' + (signing.status !== "Signed" ? '<button class="btn" id="cs-stop">Stop this signing</button>' : "") + "</div>";
     } else {
       h += '<div class="f" style="margin-top:8px"><label for="cs-wit">Witness (full name)</label>' + namePick("cs-wit", witness, { out: true }) + '</div>'
@@ -138,6 +142,7 @@
     var oops = function (err) { show(host, rec, signing, str(err && err.message)); };
     var on = function (id, fn) { var b = panel.querySelector(id); if (b) b.onclick = function () { b.disabled = true; fn(); }; };
     on("#cs-refresh", function () { load(host, rec); });
+    on("#cs-notary", function () { host.hrRenew.notarized(host, rec.id).catch(oops); });
     on("#cs-stop", function () {
       if (typeof host.confirm === "function" && !host.confirm("Stop this signing? Signatures already given on it will no longer count.")) { show(host, rec, signing); return; }
       call(host, { action: "stop", regId: rec.id }).then(function () { load(host, rec); }).catch(oops);
@@ -175,6 +180,6 @@
     return api;
   }
 
-  var api = { CLEAR: CLEAR, attach: attach, draw: draw, eligible: eligible, markColumns: markColumns, panelHtml: panelHtml, start: start };
+  var api = { CLEAR: CLEAR, attach: attach, call: call, draw: draw, eligible: eligible, markColumns: markColumns, panelHtml: panelHtml, start: start };
   return api;
 });

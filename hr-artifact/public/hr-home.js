@@ -5,7 +5,8 @@
  * starting, missing 201 papers, leave and payroll. The findings and headcount
  * that index.html draws stay below, under "201 records".
  *
- * It only reads what the portal has already loaded and never saves. No rate,
+ * It only reads what the portal has already loaded and never saves (renewing
+ * a contract is hr-renew.js). No rate,
  * pay or cash advance amount is shown here, and what waits behind the
  * Approver's password is a count only.
  *
@@ -109,7 +110,8 @@
   function contracts(emps, h) {
     return emps.map(function (e) {
       var c = h.contractState(e);
-      return ["expired", "expiring", "lapsed"].indexOf(c.k) >= 0 || (c.k === "prob" && c.sev === "warn") ? { id: e.id, name: str(e.name), label: c.label, sev: c.sev, days: c.days } : null;
+      var r = h.renewal ? h.renewal(e, c) : null;
+      return ["expired", "expiring", "lapsed"].indexOf(c.k) >= 0 || (c.k === "prob" && c.sev === "warn") ? { id: e.id, name: str(e.name), label: c.label, sev: c.sev, days: c.days, renewal: r } : null;
     }).filter(Boolean).sort(function (a, b) { return a.days - b.days; });
   }
 
@@ -162,7 +164,7 @@
       hiring: hiring(S, today),
       starting: starting(h.active || h.emps, today, h),
       papers: papers(h.emps, h),
-      contracts: contracts(h.emps, h),
+      contracts: contracts(h.emps, h), notary: h.notary || [],
       leave: leave(S, today, h),
       payroll: payroll(S, today, h),
       signed: links.filter(function (l) { return l.kind === "onboard"; }).length,
@@ -253,9 +255,16 @@
     return card("Missing 201 papers", to("gaps", { gap: "person" }), "By person", h);
   }
   function contractCard(m) {
-    return card("Contracts ending", to("contracts"), "Contracts", m.contracts.length ? list(m.contracts, function (c) {
-      return row(to("employees", { emp: c.id }), c.name, c.days == null ? "" : c.days < 0 ? plural(-c.days, "day") + " ago" : c.days === 0 ? "today" : "in " + plural(c.days, "day"), pill(c.sev, c.label));
-    }, SHOW, to("contracts"), "contracts") : none("No contract or probation ends soon."));
+    var made = m.contracts.filter(function (c) { return c.renewal && c.renewal.doc; }), left = m.contracts.filter(function (c) { return !(c.renewal && c.renewal.doc); });
+    var when = function (c) { return c.days == null ? "" : c.days < 0 ? plural(-c.days, "day") + " ago" : c.days === 0 ? "today" : "in " + plural(c.days, "day"); };
+    var doc = function (id) { return ' data-renew-doc="' + esc(id) + '"'; }, h = "";
+    if (m.notary.length) h += label("Signed, for the notary") + list(m.notary, function (d) { return row(doc(d.id), d.name, "Contract " + d.no, pill("ok", "Print")); }, SHOW, to("contracts"), "for the notary");
+    if (made.length) h += label("Renewals being signed") + list(made, function (c) { return row(doc(c.renewal.doc), c.name, "Contract " + c.renewal.no + " · " + c.renewal.label, pill(c.renewal.sev, "QR code")); }, SHOW, to("contracts"), "being signed");
+    if (left.length) h += (h ? label("Still to renew") : "") + list(left, function (c) {
+      if (c.renewal) return row(' data-renew="' + esc(c.id) + '"', c.name, [c.label, when(c)].filter(Boolean).join(" · "), pill(c.sev, "Renew"));
+      return row(to("employees", { emp: c.id }), c.name, when(c), pill(c.sev, c.label));
+    }, SHOW, to("contracts"), "contracts");
+    return card("Contracts ending", to("contracts"), "Contracts", h || none("No contract or probation ends soon."));
   }
   function approvalCard(m) {
     if (!m.approverTotal) return "";
@@ -283,7 +292,15 @@
     var sr = S.ui.sr, leaveName = function (k) { var t = typeof leaveType === "function" ? leaveType(k) : null; return t && t.k === k ? t.n : k; };
     var queue = [];
     try { queue = host.hrApprover.queueItems(S); } catch (e) { queue = []; }
+    var rn = host.hrRenew;
+    if (rn) rn.refresh(host);
     return build(S, todayManila(), {
+      renewal: rn && function (e, c) {
+        if (!rn.canRenew(e, c, host.statusIsProjectBased)) return null;
+        var d = rn.openFor(S, e.id);
+        return d ? Object.assign({ doc: d.id, no: str(d.no) }, rn.progress(d)) : {};
+      },
+      notary: rn ? rn.forNotary(S).map(function (d) { return { id: d.id, no: str(d.no), name: str((S.employees[d.empId] || {}).name) }; }) : [],
       emps: host.atWork(), active: host.activeEmps(), compliance: host.compliance, obProgress: host.obProgress, contractState: host.contractState,
       payPeriod: host.payPeriod, payRelease: host.payRelease, payRunGet: host.payRunGet, payRunStatusOf: host.payRunStatusOf,
       leaveName: leaveName, approverItems: queue, hireLinks: host.hrHire ? host.hrHire.state.links : [],
