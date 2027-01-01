@@ -1155,6 +1155,8 @@
     loadCompanion("/hr-doc-sign.js", "data-hr-doc-sign");
     /* after hr-doc-sign.js: contracts signed in order by the employee, the president and the witness */
     loadCompanion("/hr-contract-sign.js", "data-hr-contract-sign");
+    /* after hr-contract-sign.js: renew an ending contract in one step (2027-01-02) */
+    loadCompanion("/hr-renew.js", "data-hr-renew");
     /* Notices and written warnings: office iPad e-sign, QR in the portal */
     loadCompanion("/hr-notice-pdf.js", "data-hr-notice-pdf");
     loadCompanion("/hr-notice-admin.js", "data-hr-notice-admin");

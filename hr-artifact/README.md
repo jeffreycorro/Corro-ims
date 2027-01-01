@@ -338,6 +338,17 @@ hr-artifact/
 - A payroll row stays until that run is approved, for the period open today and the one before it only.
 - "People starting" reads everyone active, not `atWork()`, which leaves out a new number until `rosterConfirmed` is set.
 
+## Renewing a contract from the Dashboard (2027-01-02)
+
+`public/hr-renew.js`. **Renew** on "Contracts ending", or on an ending contract under Contracts, opens one short form filled by `contractAuto`. Its button takes the number, puts the contract on the register and starts the iPad signing, so the QR shows at once. No SQL.
+
+- Project-based contracts only (`t_projrenew_ccd`). Others keep the composer.
+- The register entry carries `renewal: {start, end, prior, project, filed}`. The 201 file gets the new contract only after all three signed (`settle`, run when HR's Dashboard loads), so until then the person stays on the list under "Renewals being signed". A renewal signed on paper is recorded on the 201 by hand under the same number.
+- `settle` also marks the register entry Approved, because the president signed with his own sign-in; otherwise it would wait for him again in the Approver.
+- The rate is read-only there. It comes from the rate register on the day the contract starts.
+- The QR on the notary print is added by `contract.html` when it prints, not stored: the contract's fingerprint stays as signed. It opens `/contract#f=<id>`, which needs the HR sign-in and shows an outsider nothing.
+- "It is notarized" sets `notarizedOn` and takes the contract off "Signed, for the notary".
+
 ## Staff site: handbook, training and exams for staff
 
 `/staff` on the applicants' site (`public/staff.html`, `netlify/functions/staff.js`, `netlify/lib/staff.js`). HR's side is **Staff Training** in the menu (`public/hr-staff.js`).
