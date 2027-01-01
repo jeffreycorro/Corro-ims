@@ -28,6 +28,8 @@
   function esc(s) { return str(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function manila(now) { return new Date((now || new Date()).getTime() + 8 * 3600000).toISOString().slice(0, 19); }
 
+  function nameOf(e) { return typeof flipName === "function" ? flipName(e.name) : e.name; }
+
   /* The same row an uploaded scan fills on the 201. */
   async function onChecklist(empId, row, up) {
     var c = Object.assign({}, S.employees[empId]);
@@ -107,37 +109,52 @@
     };
   }
 
+  /* The signing window: the paper, a tick, a box to sign in. o = {title, paper,
+     lead (trusted HTML), name ("" asks for it), names (suggestions), say(name),
+     go, save(signature, name) -> promise of the message to show, then()} */
+  function ask(o) {
+    var busy = false, pad, $ = function (x) { return document.getElementById(x); };
+    var who = function () { return o.name || str($("es-name").value).trim(); };
+    openModal({ title: o.title, wide: true,
+      body: '<div class="stack"><div class="note">' + o.lead + "</div>" + pfWrap(o.paper)
+        + (o.name ? "" : '<div class="f"><label for="es-name">Name of the person signing</label><input id="es-name" list="es-names" autocomplete="off"><datalist id="es-names">' + (o.names || []).map(function (n) { return '<option value="' + esc(n) + '"></option>'; }).join("") + "</datalist></div>")
+        + '<label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" id="es-ok" style="width:22px;height:22px;flex:none"><span>' + o.say + "</span></label>"
+        + '<div style="position:relative;border:2px dashed var(--line2);border-radius:8px;background:#fff;height:180px"><canvas id="es-pad" aria-label="Signature box" style="position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair"></canvas></div></div>',
+      foot: '<button type="button" class="btn" id="es-no">Close</button><button type="button" class="btn" id="es-clear">Clear</button><button type="button" class="btn pri" id="es-go" disabled>' + esc(o.go) + "</button>" });
+    if (window.hrSignFirst) window.hrSignFirst.fitPhone(window);
+    if ($("ov")) $("ov").id = "es-ov"; /* a touch beside the window must not close it while somebody signs */
+    var check = function () { $("es-go").disabled = busy || !$("es-ok").checked || pad.empty() || who().length < 3; };
+    pad = makePad($("es-pad"), check);
+    $("es-ok").onchange = check;
+    if ($("es-name")) $("es-name").oninput = check;
+    $("es-clear").onclick = function () { pad.clear(); };
+    $("es-no").onclick = function () { if (!busy) { closeModal(); if (o.then) o.then(); } };
+    $("es-go").onclick = function () {
+      if (busy) return;
+      busy = true; check(); this.textContent = "Saving…";
+      o.save(pad.png(), who()).then(function (msg) {
+        closeModal(); window.toast(msg, "ok"); window.render(); if (o.then) o.then();
+      }, function (err) {
+        busy = false; window.toast(err.message, "err");
+        if ($("es-go")) { $("es-go").textContent = o.go; check(); }
+      });
+    };
+  }
+
   function open(coll, id) {
     var rec = S[coll] && S[coll][id], bad = problem(coll, rec, S) || window.leaveCaPrintBlocked();
     if (bad) { window.toast(bad, "err"); return; }
-    var e = S.employees[rec.empId], busy = false, pad;
-    var name = typeof flipName === "function" ? flipName(e.name) : e.name;
+    var e = S.employees[rec.empId], name = nameOf(e);
     Promise.resolve(window[KINDS[coll].print](rec, { asBody: true })).then(function (form) {
-      openModal({ title: rec.no + ": " + name + " signs", wide: true,
-        body: '<div class="stack"><div class="note">Let <b>' + esc(name) + "</b> read the form, then sign in the box. Only the employee signs here.</div>" + pfWrap(form)
-          + '<label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" id="es-ok" style="width:22px;height:22px;flex:none"><span>I am ' + esc(name) + ". I read this form and it is correct.<br><i>Ako si " + esc(name) + ". Nabasa nako kini ug sakto.</i></span></label>"
-          + '<div style="position:relative;border:2px dashed var(--line2);border-radius:8px;background:#fff;height:180px"><canvas id="es-pad" aria-label="Signature box" style="position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair"></canvas></div></div>',
-        foot: '<button type="button" class="btn" id="es-no">Close</button><button type="button" class="btn" id="es-clear">Clear</button><button type="button" class="btn pri" id="es-go" disabled>Sign and send to Jeffrey</button>' });
-      var $ = function (x) { return document.getElementById(x); };
-      if (window.hrSignFirst) window.hrSignFirst.fitPhone(window);
-      if ($("ov")) $("ov").id = "es-ov"; /* a touch beside the window must not close it while somebody signs */
-      var check = function () { $("es-go").disabled = busy || !$("es-ok").checked || pad.empty(); };
-      pad = makePad($("es-pad"), check);
-      $("es-ok").onchange = check;
-      $("es-clear").onclick = function () { pad.clear(); };
-      $("es-no").onclick = function () { if (!busy) closeModal(); };
-      $("es-go").onclick = function () {
-        if (busy) return;
-        busy = true; check(); this.textContent = "Saving…";
-        fileSigned(coll, rec, pad.png(), { on: manila().slice(0, 10), again: "Press Sign again.", more: { empSignedAt: manila() + "+08:00", empSignedVia: "HR portal screen" } }).then(function () {
-          closeModal(); window.toast(rec.no + " is signed and with Jeffrey.", "ok"); window.render();
-        }, function (err) {
-          busy = false; window.toast(err.message, "err");
-          if ($("es-go")) { $("es-go").textContent = "Sign and send to Jeffrey"; check(); }
-        });
-      };
+      ask({ title: rec.no + ": " + name + " signs", paper: form, name: name, go: "Sign and send to Jeffrey",
+        lead: "Let <b>" + esc(name) + "</b> read the form, then sign in the box. Only the employee signs here.",
+        say: "I am " + esc(name) + ". I read this form and it is correct.<br><i>Ako si " + esc(name) + ". Nabasa nako kini ug sakto.</i>",
+        save: function (png) {
+          return fileSigned(coll, rec, png, { on: manila().slice(0, 10), again: "Press Sign again.", more: { empSignedAt: manila() + "+08:00", empSignedVia: "HR portal screen" } })
+            .then(function () { return rec.no + " is signed and with Jeffrey."; });
+        } });
     });
   }
 
-  return { fileSigned: fileSigned, onChecklist: onChecklist, open: open, problem: problem };
+  return { ask: ask, fileSigned: fileSigned, manila: manila, nameOf: nameOf, onChecklist: onChecklist, open: open, problem: problem };
 });

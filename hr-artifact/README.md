@@ -464,5 +464,6 @@ Jeffrey: "let Hr make it in portal and i will just sign it via e-signature ... i
 - **Leaves and cash advances:** locked the same way (`requestLocked`) until decided. The employee signs by phone (Staff Requests) or with *Employee signs here* in HR's form (`public/hr-emp-sign.js`), which files the signed form like an uploaded scan. Uploading a form signed on paper still works.
 - **Contracts:** signed in the Approver, or on the iPad (`contract.html`), which prints only after the president's line is signed.
 - **Blanks:** a paper with unfilled `{{FIELDS}}` cannot be sent to him.
-- **Not covered:** written reminders (RM), clearance and quitclaim (CLR), acceptance of resignation (ALR), and the iPad page "Notices & Warnings (E-Sign)".
+- **Written reminders (RM), clearance forms (CLR), resignation letters and their acceptance (ALR):** signed on HR's screen or the office iPad (`public/hr-papers.js`). They have no line for Jeffrey, so they do not go to him and can be printed any time. Each signature is kept on the record as `ink`; after the last one the signed PDF is stored and the 201 checklist row is ticked. New wording on a reminder cancels the signatures made before it. HR's line on a clearance fills only after all seven departments signed.
+- **Not covered:** quitclaim (CLR composed as a contract) and the iPad page "Notices & Warnings (E-Sign)".
 - **Trap:** the approval step compares a register entry with the stored one to see it turn from Draft to Issued. Change a copy and `put` it; changing `S.docreg[id]` in place hides the change.

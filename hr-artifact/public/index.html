@@ -3566,7 +3566,7 @@ function pfSign(cols){
     /* Company signatories pick up the Settings JPEG. Employee, supervisor,
        witness and notary lines stay blank — the person the form is about
        still signs on paper. Leave/CA pass src themselves; do not replace it. */
-    if(!o.src && typeof companySigForColumn==="function"){
+    if(!o.src && !o.noSig && typeof companySigForColumn==="function"){
       const src=companySigForColumn(o);
       if(src) o.src=src;
     }
@@ -5889,29 +5889,35 @@ function printClearance(e, no, opt){
     + '<td style="width:34%;font-weight:700;text-align:center;background:var(--surface3)">Items / Responsibility to Clear</td>'
     + '<td style="width:26%;font-weight:700;text-align:center;background:var(--surface3)">Checked &amp; Signed by</td>'
     + '<td style="width:16%;font-weight:700;text-align:center;background:var(--surface3)">Date</td></tr>';
-  CLEARANCE_ROWS.forEach(r=>{
+  const reg=window.hrPapers ? window.hrPapers.entry("CLR", no) : null;   /* signed on the screen: hr-papers.js */
+  const ink=(reg&&reg.ink)||{}, done=!!reg && !window.hrPapers.left(reg).length;
+  CLEARANCE_ROWS.forEach((r,i)=>{
+    const k=ink[i];
     rows+='<tr><td class="pf-l">'+esc(r[0])+'</td><td>'+esc(r[1])+'</td>'
-      + '<td style="height:30px">&nbsp;</td><td>&nbsp;</td></tr>';
+      + '<td style="height:30px;text-align:center">'+(k?'<img src="'+esc(k.img)+'" alt="Signature" style="max-height:26px;max-width:120px;display:block;margin:0 auto">'+esc(k.name):"&nbsp;")+'</td>'
+      + '<td>'+(k?esc(longDate(k.at.slice(0,10))):"&nbsp;")+'</td></tr>';
   });
   rows+='</table>';
   const body = pfHead()
    + pfTitle("EMPLOYEE CLEARANCE FORM")
-   + pfControl(no, (opt&&opt.draft?"Preview — ":"Issued on ")+longDate(TODAY), opt&&opt.draft)
+   + pfControl(no, (opt&&opt.draft?"Preview — ":"Issued on ")+longDate((reg&&reg.date)||TODAY), opt&&opt.draft)
    + pfRows([
        ["Name of Employee", e?esc(flipName(e.name)):""],
        ["Position",         esc(e?(e.position||""):"")],
        ["Department",       esc(e?(e.dept||""):"")],
-       ["Last Working Day", e&&e.separatedOn?esc(longDate(e.separatedOn)):""]])
+       ["Last Working Day", e&&(e.separatedOn||(e.resignation||{}).lastDay)?esc(longDate(e.separatedOn||e.resignation.lastDay)):""]])
    + pfBand("CLEARANCE ITEMS")
    + rows
    + pfBand("FINAL HR CERTIFICATION")
    + pfNote("All obligations and accountabilities have been settled, and the above-named employee is "
      + "hereby cleared for release of final pay.")
-   + pfSign([{who:"Certified by", name:S.settings.hrHead||"", role:"HR Manager / Authorized Signature"}])
+   + pfSign([{who:"Certified by", name:S.settings.hrHead||"", role:"HR Manager / Authorized Signature",
+       noSig:!!reg && !done, date:done?longDate(reg.signedOn||TODAY):null}])
    + pfFoot("Employee Clearance Form No.", no)
    + pfISO("clearance");
+  if(opt&&opt.asBody) return body;
   openModal({ title:"Employee clearance form — "+(no||""), wide:true,
-    body:pfWrap(body),
+    body:(reg?window.hrPapers.panel(reg):"")+pfWrap(body),
     foot:draftFoot(opt,"cl-html","cl-print")});
   wireDraft(opt||{});
   const clp=$("#cl-print"); if(clp) clp.onclick=()=>printDoc(typeof no!=="undefined"?no:"FORM", typeof body!=="undefined"?body:null);
@@ -6460,7 +6466,9 @@ function printCOE(e, no, opt){
 /* ---- Acceptance Letter of Resignation ---- */
 function printALR(e, no, opt, d){
   if(blockCompanyPrint(["dept"])) return;
-  d=d||{};
+  const reg=window.hrPapers ? window.hrPapers.entry("ALR", no) : null;
+  d=(reg&&reg.alr)||d||{};
+  const ink=reg&&reg.ink&&reg.ink.employee, on=(reg&&reg.date)||TODAY;
   const eff=d.effective||e.separatedOn||TODAY;
   const body = pfHead()
    + '<div style="text-align:right;font-family:var(--f-mono);font-size:11px;padding:8px 2px 6px">'
@@ -6469,7 +6477,7 @@ function printALR(e, no, opt, d){
    + '<div style="text-align:center;font-weight:700;font-size:13px;letter-spacing:.03em;padding-bottom:12px">'
    + 'ACCEPTANCE LETTER OF RESIGNATION</div>'
    + '<div class="pf-doc">'
-   + '<p>'+esc(longDate(TODAY))+'</p>'
+   + '<p>'+esc(longDate(on))+'</p>'
    + '<p><b><i>'+esc(String(flipName(e.name)||"").toUpperCase())+'</i></b><br>'
    + esc(e.position||"")+'<br>'+esc(e.project||e.dept||"")+'</p>'
    + '<p><b>Subject: ACCEPTANCE OF RESIGNATION AND CLEARANCE REQUIREMENT</b></p>'
@@ -6489,11 +6497,13 @@ function printALR(e, no, opt, d){
    + '</div>'
    + memoChain([["", S.settings.hrHead||"", "HR Department — Corro Const. Development & Trade Corp."]])
    + '<div class="pf-doc" style="margin-top:10px"><p><b>Acknowledged by:</b></p></div>'
-   + pfSign([{who:"", name:flipName(e.name)||"", role:"Employee name and signature — date"}])
+   + pfSign([{who:"", name:flipName(e.name)||"", role:"Employee name and signature — date",
+       src:ink?ink.img:"", date:ink?longDate(ink.at.slice(0,10)):""}])
    + pfControl(no, "ALR No.", !no)
    + pfISO("alr");
+  if(opt&&opt.asBody) return body;
   openModal({ title:"Acceptance of resignation — "+(no||""), wide:true,
-    body:pfWrap(body), foot:draftFoot(opt,"alr-html","alr-print")});
+    body:(reg?window.hrPapers.panel(reg):"")+pfWrap(body), foot:draftFoot(opt,"alr-html","alr-print")});
   wireDraft(opt||{});
   const pb=$("#alr-print"); if(pb) pb.onclick=()=>printDoc(typeof no!=="undefined"?no:"FORM", typeof body!=="undefined"?body:null);
   const hb=$("#alr-html"); if(hb) hb.onclick=()=>savePDF(no||"ALR", body);
@@ -6506,8 +6516,8 @@ function alrEditor(empId){
       + 'and a certificate of employment within 3 days of a request. The clearance form is the attachment '
       + 'this letter refers to.</div>'
       + '<div class="grid2">'
-      + '<div class="f"><label>Resignation letter dated</label><input id="alf-letter" type="date"></div>'
-      + '<div class="f"><label>Effective</label><input id="alf-eff" type="date" value="'+esc(e.separatedOn||TODAY)+'"></div>'
+      + '<div class="f"><label>Resignation letter dated</label><input id="alf-letter" type="date" value="'+esc((e.resignation||{}).letterDate||"")+'"></div>'
+      + '<div class="f"><label>Effective</label><input id="alf-eff" type="date" value="'+esc(e.separatedOn||(e.resignation||{}).lastDay||TODAY)+'"></div>'
       + '</div></div>',
     foot:'<button class="btn" id="alf-cancel">Cancel</button>'
       + '<button class="btn pri" id="alf-go">Preview</button>'});
@@ -6665,7 +6675,8 @@ async function issueForm(kind, empId, confirmed){
     return;
   }
   const entry=await allocate(SPEC.series,{ title:SPEC.title+(e?" — "+flipName(e.name):""),
-    empId:empId||"", module:kind, refId:kind+":"+empId, status:"Issued", date:TODAY, tags:SPEC.tags });
+    empId:empId||"", module:kind, refId:kind+":"+empId, status:"Issued", date:TODAY, tags:SPEC.tags,
+    ...(kind==="alr" ? {alr:Object.assign({}, S.ui.alrDraft)} : {}) });
   if(!entry) return;
   if(kind==="discipline") await persistDisciplineDraft(entry.no, empId);
   SPEC.run(e, entry.no, {issued:true});
@@ -14379,6 +14390,7 @@ function empInfo(e,cs){
    + '<button class="btn sm" data-issue="evaluation" data-emp="'+esc(e.id)+'">Performance evaluation</button>'
    + '<button class="btn sm" data-issue="checklist" data-emp="'+esc(e.id)+'">Requirement checklist</button>'
    + '<button class="btn sm" data-issue="coe" data-emp="'+esc(e.id)+'">Certificate of employment</button>'
+   + '<button class="btn sm" data-hp="resign" data-id="'+esc(e.id)+'">Resignation letter</button>'
    + '<button class="btn sm" data-alr="'+esc(e.id)+'">Accept resignation</button>'
    + '<button class="btn sm" data-newrem="'+esc(e.id)+'">Written reminder</button>'
    + '<button class="btn sm" data-discipline="'+esc(e.id)+'">Disciplinary action</button>'
@@ -15696,6 +15708,7 @@ function drawCompose(){
 function reopenDoc(id){
   const d=S.docreg[id];
   if(!d){ toast("That entry is no longer on the register.","err"); return; }
+  if(window.hrPapers && window.hrPapers.reopen(d)) return;
   /* Numbers issued before the portal kept the wording still have an employee and
      a template, and those two produce the document. Rebuild it rather than
      showing HR a dead end — and say plainly that it was rebuilt, because a
@@ -19481,7 +19494,7 @@ async function remEditor(id, preset){
             + 'people named on it sign the acknowledgement sheet, and upload the signed scan here.</div>'
           : '<div class="note" style="border-left-color:var(--ok)"><b>Issued as '+esc(remShownNo(r)||"(no number)")+'</b>'
             + (r.issuedOn?' on '+esc(longDate(r.issuedOn)):"")
-            + '. Print it, collect the signatures, then upload the signed copy below.</div>')
+            + '. Let each person sign below.</div>')
         + (S.reminders[r.id] && r.status!=="Draft" ? remAckPanel(r) : "")
         + (S.reminders[r.id]?signedBlock("reminders", r):"")
         + '</div>',
@@ -19490,7 +19503,7 @@ async function remEditor(id, preset){
         + '<button class="btn" id="rm-save">'+(r.status==="Draft"?"Save as a draft":"Save")+'</button>'
         + (r.status==="Draft"
            ? '<button class="btn pri" id="rm-issue">Issue it and take the number</button>'
-           : '<button class="btn pri" id="rm-print">Print it</button>')});
+           : '<button class="btn" id="rm-print">Print it</button>')});
     const grab=()=>{
       const V=(sel,cur)=>{ const el=$(sel); return el?el.value:cur; };
       r.audience=V("#rm-aud", r.audience||"Individual");
@@ -19577,11 +19590,17 @@ async function remEditor(id, preset){
       const sb=$("#rm-soften");  if(sb) sb.onclick=()=>run("soften");
     }
     $("#rm-preview").onclick=()=>{ grab(); previewReminder(r); };
+    $$("[data-remsign]").forEach(b=>b.onclick=async()=>{
+      grab();
+      const bad=remWhatsMissing(r); if(bad){ toast(bad,"err"); return; }
+      if(await put("reminders",r.id,r)===false) return;
+      window.hrPapers.signReminder(r.id, b.dataset.remsign);
+    });
     const ib=$("#rm-issue");
     if(ib) ib.onclick=async()=>{
       grab();
       if(!await remIssue(r)) return;
-      toast("Issued as "+remShownNo(r)+" — print it and collect the signatures.","ok");
+      toast("Issued as "+remShownNo(r)+" — let each person sign on the screen.","ok");
       render(); draw();          /* reopen showing the number and the roster */
     };
     const pb2=$("#rm-print");
@@ -19608,7 +19627,8 @@ async function remEditor(id, preset){
 /* Who has actually signed. "The department was told" is not evidence that a
    particular person was, so the roster is ticked off name by name. */
 function remAckPanel(r){
-  const who=remRecipients(r);
+  if(window.hrPapers) window.hrPapers.clean(r);
+  const who=window.hrPapers ? window.hrPapers.people(r) : remRecipients(r);
   if(!who.length) return "";
   const acks=r.acks||{};
   return '<div class="sect-h" style="margin:6px 0 0"><h2 style="font-size:12.5px">Who has signed</h2>'
@@ -19622,10 +19642,11 @@ function remAckPanel(r){
         + (a?" checked":"")+'></td>'
         + '<td style="width:90px" class="mono">'+esc(x.empNo||"")+'</td>'
         + '<td class="nm">'+esc(flipName(x.name))+'</td>'
-        + '<td style="width:120px" class="mono">'+(a?esc(a.on||""):'<span class="lbl">not yet</span>')+'</td>'
+        + '<td style="width:120px" class="mono">'+(a?esc(a.on||""):window.hrPapers&&!r.signedLink?'<button type="button" class="btn sm pri" data-remsign="'+esc(x.id)+'">Sign here</button>':'<span class="lbl">not yet</span>')+'</td>'
         + '</tr>'; }).join("")
    + '</tbody></table></div>'
-   + '<div class="note" style="margin:0">Tick each name off the signed sheet as you file it. Anyone left '
+   + '<div class="note" style="margin:0">Each person reads the reminder and signs on this screen or the office iPad. The signed sheet files itself after the last one. '
+   + 'Tick a name only for a sheet signed on paper. Anyone left '
    + 'unticked has not acknowledged, and cannot later be said to have been told.</div>';
 }
 
@@ -19633,7 +19654,9 @@ function reminderPaper(r, no, draft){
   const e=S.employees[r.empId]||{};
   const st=S.settings;
   const group=remIsGroup(r);
-  const who=remRecipients(r);
+  const ink=window.hrPapers ? window.hrPapers.ink(r) : {};
+  const who=window.hrPapers ? window.hrPapers.people(r) : remRecipients(r);
+  const day=k=>k?longDate(k.at.slice(0,10)):"";
   const body=String(r.body||"").split(/\n{2,}/).map(par=>'<p>'+esc(par.replace(/\n/g," "))+'</p>').join("");
   const head = group
     ? pfRows([["To",remAudienceText(r)],["Number of personnel",String(who.length)],
@@ -19656,12 +19679,14 @@ function reminderPaper(r, no, draft){
       + '<td style="width:38%"><b>Name</b></td><td style="width:26%"><b>Signature</b></td>'
       + '<td><b>Date</b></td></tr>'
       + who.map(function(x,i){ return '<tr><td>'+(i+1)+'</td><td>'+esc(x.empNo||"")+'</td>'
-          + '<td>'+esc(flipName(x.name))+'</td><td style="height:22px">&nbsp;</td><td>&nbsp;</td></tr>'; }).join("")
+          + '<td>'+esc(flipName(x.name))+'</td><td style="height:22px">'+(ink[x.id]?'<img src="'+esc(ink[x.id].img)+'" alt="Signature" style="max-height:22px;max-width:120px">':"&nbsp;")+'</td>'
+          + '<td>'+(esc(day(ink[x.id]))||"&nbsp;")+'</td></tr>'; }).join("")
       + '</table>'
       + pfSign([["Given by", r.by||st.hrHead||"", st.hrTitle||"HR Officer"],
                 ["Noted by", r.headName||"", "Department head or supervisor"]])
     : pfSign([["Given by", r.by||st.hrHead||"", st.hrTitle||"HR Officer"],
-              ["Received by", flipName(e.name||""), "Signature over printed name and date"]]);
+              {who:"Received by", name:flipName(e.name||""), role:"Signature over printed name and date",
+               src:(ink[e.id]||{}).img||"", date:day(ink[e.id])}]);
   return pfHead()
    + pfTitle("WRITTEN REMINDER","This is not a disciplinary action. No penalty follows from it.")
    + head
@@ -19719,7 +19744,7 @@ function previewReminder(r){
   const pi=$("#rp2-issue");
   if(pi) pi.onclick=async()=>{
     if(!await remIssue(r)) return;
-    toast("Issued as "+remShownNo(r)+" — print it and collect the signatures.","ok");
+    toast("Issued as "+remShownNo(r)+" — let each person sign on the screen.","ok");
     render(); previewReminder(r);
   };
   $("#rp2-print").onclick=()=>printDoc(no, body);
@@ -23332,10 +23357,13 @@ function signedBlock(coll, r){
   }else{
     /* leave and cash advance: signed on the screen; paper only where there is no other way */
     const onScreen=(coll==="leaves"||coll==="advances") && !!window.hrEmpSign;
+    const sheet=coll==="reminders" && !!window.hrPapers;
     h+='<div class="row">'+(onScreen?'<button class="btn sm pri" data-empsign="'+esc(coll)+'">Employee signs here</button>':"")
-      + '<button class="btn sm'+(onScreen?"":" pri")+'" data-signed="'+esc(coll)+'" data-signedid="'+esc(r.id)+'"><svg><use href="#i-up"/></svg> Upload the signed copy</button>'
+      + (sheet && window.hrPapers.allSigned(r) ? '<button type="button" class="btn sm pri" data-hp="file-rm" data-id="'+esc(r.id)+'">File the signed sheet</button>' : "")
+      + '<button class="btn sm'+(onScreen||sheet?"":" pri")+'" data-signed="'+esc(coll)+'" data-signedid="'+esc(r.id)+'"><svg><use href="#i-up"/></svg> Upload the signed copy</button>'
       + '<span class="hint">'+(r.printedOn?"Printed "+esc(r.printedOn)+". ":"")
       + (onScreen ? 'Sign on this screen or the office iPad. Staff with a PIN can also file and sign from their phone. Upload only a form that was signed on paper.'
+          : sheet ? 'Upload only a sheet that was signed on paper.'
           : 'Print it, have it signed, scan it, then upload '+(k.hint||"here")+'.')
       + (coll==="memos"?' A photo or JPG scans best — the portal can read those.':'')+'</span></div>'
       + (coll==="discipline"
