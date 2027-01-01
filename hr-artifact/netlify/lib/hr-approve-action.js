@@ -1508,6 +1508,9 @@ async function approveDoc(body, deps, dryRun) {
   }
   const settingsRow = await deps.getDoc("meta", "settings");
   const S = { settings: Object.assign({}, (settingsRow && settingsRow.data) || {}), employees: {} };
+  /* what the paper is drawn from, so a later change of wording shows */
+  const source = { CM: "memos", NTE: "nte", DM: "discipline" }[rec.seriesKey];
+  if (source && !rec.body) S[source] = await loadMap(deps, source);
   const signature = hrApprover.signatureSrc(S);
   const adminSignature = hrApprover.adminSignatureSrc(S);
   if (!signature) throw fail(409, "Jeffrey's e-signature is not in Settings → HR e-signatures.", "missing_signature");
@@ -1523,9 +1526,21 @@ async function approveDoc(body, deps, dryRun) {
     on: deps.today || formatManilaDate(),
   });
   if (!result.ok) throw fail(409, result.error || "The document was not approved.", "not_approved");
+  const dated = hrApprover.noticeDates(S, rec, result.record.approvedOn);
+  if (dated) {
+    S.nte[dated.id] = dated;
+    result.record.date = dated.issued;
+  }
+  if (rec.seriesKey === "COE" && !rec.body && rec.empId) {
+    const person = await deps.getDoc("employees", rec.empId);
+    if (person && person.data) S.employees[rec.empId] = person.data;
+  }
+  const key = hrApprover.paperKey(S, result.record);
+  if (key) result.record.paperKey = key;
   if (!dryRun) {
     /* the register row keeps its own id: the portal opens and queues by it */
     const next = Object.assign({}, result.record, { id: found.id });
+    if (dated) await deps.setDoc("nte", dated.id, dated);
     await deps.setDoc("docreg", found.id, next);
     if (next.raise) await applyRaises(deps, found.id, next);
     await writeAudit(deps, {
