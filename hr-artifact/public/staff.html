@@ -97,11 +97,14 @@
   :focus-visible{outline:3px solid #6d8fd6;outline-offset:2px}
   @media print{body{background:#fff}.poster{display:block!important;text-align:center}.poster h1{font-size:34px}.poster p{font-size:20px}}
   .poster{display:none}
+  .looking{background:#fff6dc;border-bottom:1px solid #e3cf94;padding:10px 16px;text-align:center;font-weight:600}
+  @media print{.looking{display:none}}
   .picks{display:grid;gap:10px;margin:10px 0 0;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
 </style>
 </head>
 <body>
 <header><div class="in"><span>CORCONDEV Staff<small>Corro Const. Development and Trade Corporation</small></span><button type="button" id="out" style="white-space:nowrap" hidden>Sign out</button></div></header>
+<div class="looking" id="looking" hidden>You are only looking. This is the page as staff see it, and nothing can be sent or signed.</div>
 <main id="app"><p class="muted">Opening…</p></main>
 <div class="poster" id="poster"></div>
 <script src="/hr-qr.js"></script>
@@ -149,7 +152,7 @@
   }
   var BACK = '<p class="back"><a class="btn" href="#">Back to my page</a></p>';
   function trouble(err) {
-    if (err.code === "signed_out") { H = null; signIn("Please sign in again."); return; }
+    if (err.code === "signed_out") { var was = H && H.look; H = null; signIn(was ? "Your look has ended. Press See the staff page in the HR portal again." : "Please sign in again."); return; }
     page((H ? BACK : "") + '<div class="msg err" role="alert">' + esc(err.message) + '</div><button type="button" id="again">Try again</button>');
     $("again").onclick = route;
   }
@@ -158,12 +161,13 @@
 
   function signIn(note) {
     out.hidden = true;
+    $("looking").hidden = true;
     document.title = "CORCONDEV Staff";
     page("<h1>Sign in</h1><p class=\"meta\">For requests, the handbook, trainings and exams." + ceb("Para sa request, handbook, training ug exam.") + "</p>"
       + '<form class="card" id="f"><div class="f"><label for="no">Employee number</label><input id="no" type="text" inputmode="numeric" autocomplete="username" placeholder="for example 1320"></div>'
       + '<div class="f"><label for="pin">PIN (6 numbers)</label><input class="pin" id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password"></div>'
       + '<div id="form-msg" aria-live="polite"></div><button class="pri" id="go">Sign in</button></form>'
-      + '<p><b>First time, or forgot your PIN?</b> Ask HR for your sign-in card, then scan its QR code.' + ceb("Unang higayon o nakalimot sa PIN? Pangayo sa HR sa imong card ug i-scan ang QR code.") + "</p>" + desk());
+      + '<p><b>First time, or forgot your PIN?</b> Ask HR for your sign-in card, then scan its QR code.' + ceb("Unang higayon o nakalimot sa PIN? Pangayo sa HR sa imong card ug i-scan ang QR code.") + '</p><p class="hint">Owner or HR, with no PIN? Open this page from the HR portal: Staff Training, See the staff page.</p>' + desk());
     if (note) bad(note);
     $("f").onsubmit = function (ev) {
       ev.preventDefault();
@@ -172,6 +176,12 @@
       go.disabled = true; bad("");
       call({ action: "login", empNo: $("no").value, pin: $("pin").value }).then(function (r) { H = r.home; route(); }, function (err) { bad(err.message); go.disabled = false; $("pin").value = ""; $("pin").focus(); });
     };
+  }
+
+  /* From Staff Training in the HR portal: the page as staff see it, to look only. */
+  function look(door) {
+    history.replaceState(null, "", location.pathname);
+    call({ action: "look", door: door }).then(function () { H = null; route(); }, function (err) { signIn(err.message); });
   }
 
   function firstTime(token) {
@@ -707,6 +717,8 @@
   function route() {
     var p = new URLSearchParams(String(location.hash || "").replace(/^#/, ""));
     if (p.get("k")) { firstTime(p.get("k")); return; }
+    if (p.get("look")) { look(p.get("look")); return; }
+    $("looking").hidden = !(H && H.look);
     if (!H) { call({ action: "home" }).then(function (r) { H = r.home; route(); }, function (err) { if (err.code === "signed_out") signIn(); else trouble(err); }); return; }
     out.hidden = false;
     if (p.get("m")) module_(p.get("m"));

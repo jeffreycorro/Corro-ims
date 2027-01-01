@@ -5,6 +5,7 @@
  * (see netlify/lib/staff.js). The staff site passes /api/staff here.
  *
  * POST, no sign-in:     code {token}   claim {token, pin}   login {empNo, pin}   logout
+ *                       look {door}
  * POST, staff cookie:   home   module {id}   read {id, …}   pass
  *                       slides-pass (HR staff only)
  *                       asks   ask {ref, kind, form, signature, agree}   unask {id}
@@ -13,6 +14,7 @@
  *                       exam {id}   start {id, privacy}   save {id, draft}   submit {id, draft}
  * POST, HR signed in:   board   record-list {empId}   codes {ids}   qr {id, on}
  *                       retake {id}   answers {id}   mark {id, marks}   filed {id}
+ *                       look-door (the staff page, view only)
  *                       ask-list   ask-get {id}   ask-take {id}   ask-filed {id, no}
  *                       ask-answer {id, how, note}
  *                       head {id, on}   head-list   head-get {id}   head-back {id, note}
@@ -135,7 +137,8 @@ function makeHandler(deps) {
 
   /* The person behind the cookie: still at work, and the PIN not replaced since. */
   async function me(event) {
-    if (lib.readViewCookie(event, now(), secret)) return { e: lib.VIEWER, access: { can_qr: true, can_head: true }, view: true };
+    const looking = lib.readViewCookie(event, now(), secret);
+    if (looking) return { e: looking, access: { can_qr: true, can_head: true }, view: true };
     const c = lib.readCookie(event, secret);
     if (!c) return null;
     const got = await Promise.all([staffNow(), store.access(c.empId)]);
@@ -145,7 +148,7 @@ function makeHandler(deps) {
   async function home(who) {
     const got = await Promise.all([items(), store.records(who.e.id), store.asks(who.e.id)]);
     const evals = got[2].filter(heads.toAnswer);
-    return Object.assign(lib.homeOf(who.e, who.access, got[0].list, got[1], now()), { head: heads.mayHead(who.e, who.access), evals: evals.length });
+    return Object.assign(lib.homeOf(who.e, who.access, got[0].list, got[1], now()), { head: heads.mayHead(who.e, who.access), evals: evals.length, look: who.e === lib.LOOKER });
   }
 
   /* ---- signing in ---- */
@@ -400,6 +403,7 @@ function makeHandler(deps) {
     if (HEAD.indexOf(action) >= 0) return hrHead(action, body, by);
     if (action === "board") return board();
     if (action === "codes") return codes(body, by);
+    if (action === "look-door") return json(200, { ok: true, url: hire.APPLICANT_SITE + "/staff#look=" + lib.newLookDoor(now(), secret) });
     if (action === "qr") { await store.putAccess(String(body.id || ""), { can_qr: body.on === true, updated_at: now().toISOString(), updated_by: by }); return json(200, { ok: true }); }
     const row = /^t_[a-f0-9]{24}$/.test(String(body.id || "")) ? await store.record(String(body.id)) : null;
     if (!row) return json(404, { code: "not_found", error: "That record is not on file." });
@@ -414,7 +418,7 @@ function makeHandler(deps) {
 
   const VIEW_READS = ["home", "module", "asks", "heads", "exam", "slides-pass"];
   const HEAD = ["head", "head-list", "head-get", "head-back", "raise-filed", "eval-ask", "eval-drop", "eval-take", "eval-filed"];
-  const HR = HEAD.concat(["board", "codes", "qr", "retake", "answers", "mark", "filed", "ask-list", "ask-get", "ask-take", "ask-filed", "ask-answer"]);
+  const HR = HEAD.concat(["board", "codes", "look-door", "qr", "retake", "answers", "mark", "filed", "ask-list", "ask-get", "ask-take", "ask-filed", "ask-answer"]);
   return async function handler(event) {
     try {
       if (event.httpMethod === "OPTIONS") return { statusCode: 204, body: "" };
@@ -442,10 +446,14 @@ function makeHandler(deps) {
         if (!view.readPass(body.pass, "staff", secret)) return wall();
         return json(200, { ok: true }, { "set-cookie": lib.viewCookie(now(), event, secret) });
       }
+      if (action === "look") {
+        if (!lib.readLookDoor(body.door, now(), secret)) return json(401, { code: "look_over", error: "This link from the HR portal has expired. Press See the staff page there again." });
+        return json(200, { ok: true }, { "set-cookie": lib.viewCookie(now(), event, secret, true) });
+      }
       if (action === "logout") return json(200, { ok: true }, { "set-cookie": lib.clearCookie(event) });
       const who = await me(event);
       if (!who) return wall();
-      /* Claude's view-only sign-in: nobody on the 201, and it can only look. */
+      /* Claude's view-only sign-in, or a look from the HR portal: nobody on the 201, and it can only look. */
       if (who.view && VIEW_READS.indexOf(action) < 0) return json(403, { code: "view_only", error: "This sign-in can only look. Nothing was changed." });
       if (action === "home") return json(200, { ok: true, home: await home(who) });
       if (action === "pass") return json(200, { ok: true, name: lib.line(who.e.name), empNo: lib.line(who.e.empNo, 20), pass: lib.newPass(who.e, now(), secret) });

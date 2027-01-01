@@ -155,7 +155,7 @@ test("the table is closed, and the page is wired in without the portal's scripts
   assert.match(sql, /enable row level security/i);
   assert.match(sql, /revoke all[\s\S]*anon/i);
   assert.doesNotMatch(read("public/claude-shim.js"), /slides-/, "not in the main HR portal");
-  assert.match(read("public/hr-staff.js"), /"action":"door"/);
+  assert.match(read("public/hr-staff.js"), /stepOver\("\/.netlify\/functions\/slides", "door"/);
   assert.match(read("applicant-site/netlify.toml"), /from = "\/presentations"/);
   assert.match(read("netlify.toml"), /from = "\/present"/);
   const html = read("public/present.html");

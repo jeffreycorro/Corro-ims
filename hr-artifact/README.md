@@ -347,6 +347,7 @@ hr-artifact/
 - Sign-in is the employee number and a PIN each person sets with a one-time card. The `hr_staff` cookie is signed with its own key and is sent only to `/api/staff`, so it never opens the HR portal. A new card with a new PIN ends the old sign-ins.
 - Answer keys and the `why` lines never go to the staff page; `why` shows on HR's paper.
 - Signed papers are filed on the 201 by the HR portal while it is open, not by the staff site.
+- **See the staff page** under Staff Training opens it for Jeffrey, who has no employee number, or HR: `look-door` gives a two-minute link, and the cookie lasts two hours. It is nobody on the 201 (`LOOKER`) and may call only `VIEW_READS`, so it cannot send, sign or start an exam. It replaces a staff sign-in in the same browser.
 - QR codes for time in/out and site report show to HR positions, and to those HR allows under Sign-in cards.
 - Needs `20261230000030_hr_staff_site.sql` in the HR Supabase project. Publish the applicants' site and the HR site together.
 - The link to `/desk` shows only when `public/desk.html` exists.
