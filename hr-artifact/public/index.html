@@ -15270,7 +15270,8 @@ function signsFirst(series){
 /* True while such a paper is being drawn for the e-signature flow. Papers
    issued before it keep their old layout. */
 function signDraw(){
-  return !!docSigCtx() && signsFirst(window.__hrDocSeries);
+  /* a contract is drawn with the signature lines in its own wording */
+  return !!docSigCtx() && window.__hrDocSeries!=="CON" && signsFirst(window.__hrDocSeries);
 }
 /* The signature lines of a certificate or notice written from a prose
    template, so that they can carry the e-signatures. */
@@ -15645,6 +15646,9 @@ function drawCompose(){
     closeModal(); COMPOSE=null; toast("Discarded — no number was used");
   };
   $("#cd-issue").onclick=async()=>{
+    /* Jeffrey signs what he reads, so nothing may still be blank */
+    if(signsFirst(c.entry.seriesKey) && missing.length){
+      toast("Fill in the blanks first: "+missing.map(m=>{ const t=m.slice(2,-2); return TOKEN_LABEL[t]||t.replace(/_/g," ").toLowerCase(); }).join(", ")+".","err"); return; }
     const title=$("#cd-title").value.trim();
     let status=$("#cd-status").value;
     if(status==="Draft" && signsFirst(c.entry.seriesKey)) status="Issued";   /* Issued = with Jeffrey */
@@ -21533,6 +21537,8 @@ function caEditor(id){
     };
     const cs=document.querySelector('[data-signed="advances"]');
     if(cs) cs.onclick=async()=>{ if(!await save()) return; pickSigned("advances",a.id); };
+    const es=document.querySelector('[data-empsign="advances"]');
+    if(es) es.onclick=async()=>{ if(!await save()) return; window.hrEmpSign.open("advances",a.id); };
     $("#c-save").onclick=async()=>{ if(await save()){ closeModal(); toast("Saved as "+a.no,"ok"); render(); } };
     $("#c-preview").onclick=async()=>{
       grab();
@@ -21908,6 +21914,8 @@ function lvEditor(id,presetEmp){
     };
     const ls=document.querySelector('[data-signed="leaves"]');
     if(ls) ls.onclick=async()=>{ if(!await save()) return; pickSigned("leaves",l.id); };
+    const es=document.querySelector('[data-empsign="leaves"]');
+    if(es) es.onclick=async()=>{ if(!await save()) return; window.hrEmpSign.open("leaves",l.id); };
     $("#l-save").onclick=async()=>{ if(await save()){ closeModal(); toast("Saved as "+l.no,"ok"); render(); } };
     $("#l-preview").onclick=async()=>{
       grab();
@@ -23322,9 +23330,13 @@ function signedBlock(coll, r){
       + '<button class="btn sm" data-signed="'+esc(coll)+'" data-signedid="'+esc(r.id)+'">Replace</button>'
       + '<span class="hint">Uploaded '+esc(r.signedOn||"—")+'</span></div>';
   }else{
-    h+='<div class="row"><button class="btn sm pri" data-signed="'+esc(coll)+'" data-signedid="'+esc(r.id)+'"><svg><use href="#i-up"/></svg> Upload the signed copy</button>'
+    /* leave and cash advance: signed on the screen; paper only where there is no other way */
+    const onScreen=(coll==="leaves"||coll==="advances") && !!window.hrEmpSign;
+    h+='<div class="row">'+(onScreen?'<button class="btn sm pri" data-empsign="'+esc(coll)+'">Employee signs here</button>':"")
+      + '<button class="btn sm'+(onScreen?"":" pri")+'" data-signed="'+esc(coll)+'" data-signedid="'+esc(r.id)+'"><svg><use href="#i-up"/></svg> Upload the signed copy</button>'
       + '<span class="hint">'+(r.printedOn?"Printed "+esc(r.printedOn)+". ":"")
-      + 'Print it, have it signed, scan it, then upload '+(k.hint||"here")+'.'
+      + (onScreen ? 'Sign on this screen or the office iPad. Staff with a PIN can also file and sign from their phone. Upload only a form that was signed on paper.'
+          : 'Print it, have it signed, scan it, then upload '+(k.hint||"here")+'.')
       + (coll==="memos"?' A photo or JPG scans best — the portal can read those.':'')+'</span></div>'
       + (coll==="discipline"
         ? '<div class="note">The scan goes into the employee’s 201 folder and is added to the <b>'
@@ -30871,7 +30883,7 @@ function wire(){
       onIssued:async(entry)=>{
         const e2=S.employees[emp.id];
         if(e2 && series==="CON" && (!e2.docs.contract || e2.docs.contract.s!=="on")){
-          e2.docs.contract.s="on"; e2.docs.contract.filed=TODAY; await put("employees",e2.id,e2);
+          e2.docs.contract=Object.assign({}, e2.docs.contract, {s:"on", filed:TODAY}); await put("employees",e2.id,e2);
         }
       }});
   };

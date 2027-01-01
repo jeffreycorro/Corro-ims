@@ -410,10 +410,14 @@
     app.innerHTML = "<h1>" + esc(f.title) + '</h1><p class="meta">' + esc(f.no) + "</p>" + steps(f);
     var a = sheetOf(withQr(f), f.css, f.title);
     var b = sheetOf(attachmentHtml(f), "", "Attachment A");
-    app.insertAdjacentHTML("beforeend", '<div class="row" style="margin:12px 0"><button type="button" id="pc">Print the contract (for the notary)</button><button type="button" id="pa">Print the attachment page</button></div>');
+    /* 2 Jan 2027: no contract prints before the president has signed it */
+    var ok = f.signers.some(function (s) { return s.key === "company" && s.signedAt; });
+    if (!ok) document.head.insertAdjacentHTML("beforeend", "<style>@media print{body{display:none}}</style>");
+    app.insertAdjacentHTML("beforeend", !ok ? '<div class="msg">It can be printed after the president signs.</div>' : '<div class="row" style="margin:12px 0"><button type="button" id="pc">Print the contract (for the notary)</button><button type="button" id="pa">Print the attachment page</button></div>');
     app.appendChild(a.wrap);
     app.insertAdjacentHTML("beforeend", "<h1>After the notary page</h1>");
     app.appendChild(b.wrap);
+    if (!ok) return;
     document.getElementById("pc").onclick = function () { a.frame.contentWindow.focus(); a.frame.contentWindow.print(); };
     document.getElementById("pa").onclick = function () { b.frame.contentWindow.focus(); b.frame.contentWindow.print(); };
   }

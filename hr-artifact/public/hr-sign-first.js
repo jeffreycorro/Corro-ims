@@ -39,6 +39,7 @@
     viewWriteups: ["WW"],
     viewDiscipline: ["DM", "NTE", "NOD", "WW"],
     viewCOE: ["COE"],
+    viewContracts: ["CON"],
   };
 
   function str(v) { return v == null ? "" : String(v); }
@@ -75,10 +76,17 @@
     return rec && a ? pillFor(stateOf(store(host), rec, a)) : "";
   }
 
+  /* "leaves" or "advances" while one of those forms is drawn on the screen */
+  function requestNow(host) {
+    return { leave: "leaves", ca: "advances" }[host.__hrStampKind] || "";
+  }
+
   /* is the paper being drawn now one that he has not signed? */
   function unsignedNow(host) {
     var a = appr(host);
     var sigs = host.__hrDocSigs;
+    if (requestNow(host)) return a.requestLocked(host.__hrDocRec);
+    if (/-file$/.test(str(host.__hrStampKind))) return false; /* the form the employee's signature goes on */
     return !!(sigs && !sigs.approved && a && a.signsFirst(host.__hrDocSeries));
   }
 
@@ -108,11 +116,29 @@
 
   /* The other papers are sent from the window that writes them. */
   function canSend(rec) {
-    return !!(rec && rec.id && rec.seriesKey === "DM" && (!rec.status || rec.status === "Draft") && !rec.approverStatus);
+    return !!(rec && rec.id && (rec.seriesKey === "DM" || rec.seriesKey === "CON") && (!rec.status || rec.status === "Draft") && !rec.approverStatus);
+  }
+
+  function requestNote(host, rec, coll) {
+    var a = appr(host);
+    var kept = (store(host)[coll] || {})[rec.id];
+    var ids = ' data-sf-kind="' + (coll === "leaves" ? "leave" : "ca") + '"';
+    if (rec.status === a.FOR_APPROVAL) {
+      var when = a.whenText(rec.evaluatedAt);
+      return (a.isApproverUnlocked()
+        ? '<button type="button" class="btn sm pri" data-sf-sign="' + esc(rec.id) + '"' + ids + '>Sign</button> '
+          + '<button type="button" class="btn sm" data-sf-return="' + esc(rec.id) + '"' + ids + ">Do not approve</button> "
+        : "<b>With Jeffrey to sign.</b> Print and Save as PDF open once he has signed. ")
+        + (when ? '<span class="lbl" style="text-transform:none;letter-spacing:0">Requested ' + esc(when) + "</span>" : "");
+    }
+    if (/^(Disapproved|Cancelled)$/.test(str(rec.status))) return "<b>" + esc(rec.status) + ".</b> This form does not print.";
+    return "<b>Not signed yet.</b> The employee signs first, then Jeffrey. Print and Save as PDF open after that. "
+      + (kept && kept.no && host.hrEmpSign ? '<button type="button" class="btn sm pri" data-sf-emp="' + esc(rec.id) + '" data-sf-coll="' + coll + '">Employee signs here</button>' : "Save the form first.");
   }
 
   function noteHtml(host, rec, sigs) {
     var a = appr(host);
+    if (requestNow(host)) return requestNote(host, rec || {}, requestNow(host));
     var when = rec && a.whenText(rec.requestedAt || rec.evaluatedAt);
     var boss = a.isApproverUnlocked() && rec;
     var id = rec ? esc(rec.id) : "";
@@ -132,6 +158,7 @@
         : "<b>With Jeffrey to sign.</b> Print and Save as PDF open once he has signed. ")
         + (when ? '<span class="lbl" style="text-transform:none;letter-spacing:0">Requested ' + esc(when) + (rec.requestedBy ? " by " + esc(rec.requestedBy) : "") + "</span>" : "");
     }
+    if (rec && rec.approverStatus === "Approved") return "<b>Signed on the iPad.</b> Print it from the signing panel in this window.";
     if (rec && rec.status === "Void") return "<b>Void.</b> This number is cancelled.";
     return "<b>Draft.</b> Check it, then send it to Jeffrey. Print and Save as PDF open once he has signed."
       + (canSend(rec) ? ' <button type="button" class="btn sm pri" data-sf-send="' + id + '">Send to Jeffrey to sign</button>' : "");
@@ -182,7 +209,7 @@
           if (/-(print2?|html|pdf|txt)$/.test(b.id)) b.style.display = "none";
         });
       }
-      if (host.__hrDocSigs && appr(host).SIGN_FIRST[host.__hrDocSeries]) fitPhone(host);
+      if (requestNow(host) || (host.__hrDocSigs && appr(host).SIGN_FIRST[host.__hrDocSeries])) fitPhone(host);
       return out;
     };
     ["_hrApprover", "_orig"].forEach(function (k) { if (orig[k]) host.openModal[k] = orig[k]; });
@@ -269,8 +296,9 @@
   }
 
   function onClick(host, ev) {
-    var t = ev.target && ev.target.closest ? ev.target.closest("[data-sf-open],[data-sf-send],[data-sf-again],[data-sf-sign],[data-sf-return]") : null;
+    var t = ev.target && ev.target.closest ? ev.target.closest("[data-sf-emp],[data-sf-open],[data-sf-send],[data-sf-again],[data-sf-sign],[data-sf-return]") : null;
     if (!t) return;
+    if (t.hasAttribute("data-sf-emp")) { host.hrEmpSign.open(t.getAttribute("data-sf-coll"), t.getAttribute("data-sf-emp")); return; }
     var a = appr(host);
     var S = store(host);
     var id = t.getAttribute("data-sf-open") || t.getAttribute("data-sf-send") || t.getAttribute("data-sf-again") || t.getAttribute("data-sf-sign") || t.getAttribute("data-sf-return");
@@ -280,8 +308,9 @@
     if (t.hasAttribute("data-sf-send")) { send(host, id).finally(function () { t.disabled = false; }); return; }
     if (t.hasAttribute("data-sf-again")) { sendAgain(host, id).finally(function () { t.disabled = false; }); return; }
     if (!a.isApproverUnlocked()) return;
-    if (t.hasAttribute("data-sf-sign")) Promise.resolve(a.approveItem(host, "doc", id)).finally(function () { t.disabled = false; });
-    else a.rejectItem(host, "doc", id);
+    var kind = t.getAttribute("data-sf-kind") || (a.isEmploymentContract((S.docreg || {})[id]) ? "contract" : "doc");
+    if (t.hasAttribute("data-sf-sign")) Promise.resolve(a.approveItem(host, kind, id)).finally(function () { t.disabled = false; });
+    else a.rejectItem(host, kind, id);
   }
 
   function attach(host) {
@@ -310,6 +339,7 @@
     REFUSE: REFUSE,
     attach: attach,
     blocked: blocked,
+    fitPhone: fitPhone,
     listHtml: listHtml,
     pill: pill,
     sendAgain: sendAgain,

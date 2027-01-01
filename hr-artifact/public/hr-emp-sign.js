@@ -1,0 +1,143 @@
+/**
+ * The employee signs a leave or cash advance form on HR's screen or the office
+ * iPad (2027-01-02).
+ *
+ * Jeffrey, 2 Jan 2027: "So no more paper", "All signatures and paperwork of hr
+ * should be made in portal to lessen. Paperworks and uploading". Staff with a
+ * PIN file and sign on their phone (hr-asks.js); this is for everybody else.
+ *
+ * The signed company form is filed like an uploaded scan, so the record goes on
+ * to Jeffrey through the approval the portal already has. Nothing here approves.
+ *
+ * Loaded by claude-shim.js before hr-asks.js, which files its forms with
+ * fileSigned() too.
+ */
+/* global S, put, openModal, closeModal, docAddLink, pfWrap, flipName */
+(function (root, factory) {
+  var api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  if (typeof window !== "undefined" && window) window.hrEmpSign = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  "use strict";
+
+  var KINDS = {
+    leaves: { label: "Leave Request Form", row: "leaveform", print: "printLeave" },
+    advances: { label: "Cash Advance Request Form", row: "ca", print: "printCA" },
+  };
+  function str(v) { return v == null ? "" : String(v); }
+  function esc(s) { return str(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function manila(now) { return new Date((now || new Date()).getTime() + 8 * 3600000).toISOString().slice(0, 19); }
+
+  /* The same row an uploaded scan fills on the 201. */
+  async function onChecklist(empId, row, up) {
+    var c = Object.assign({}, S.employees[empId]);
+    c.docs = Object.assign({}, c.docs);
+    var v = Object.assign({ s: "miss", link: "", links: [], filed: "", expiry: "" }, c.docs[row]);
+    v.links = (v.links || []).slice();
+    docAddLink(v, up.url, up.title || "");
+    if (v.s !== "exp") v.s = "on";
+    if (!v.filed) v.filed = manila().slice(0, 10);
+    c.docs[row] = v;
+    await put("employees", empId, c);
+  }
+
+  /* Makes the company form with the person's signature on its line, stores it in
+     the 201 folder and puts it on the record. Returns the saved record. */
+  async function fileSigned(coll, rec, signature, o) {
+    var k = KINDS[coll], e = S.employees[rec.empId], again = o.again;
+    var body = window[k.print](rec, { asBody: true, sig: signature });
+    if (body && typeof body.then === "function") body = await body;
+    var blob = body && await window.savePDF(rec.no, body, "blob");
+    if (!blob || !blob.size) throw new Error("The signed form could not be made. " + again);
+    var up = await window.uploadSigned(e, rec.no, k.label, new File([blob], rec.no + ".pdf", { type: "application/pdf" })).catch(function (err) { throw new Error(window.driveMessage(err) || "The signed form could not be stored. " + again); });
+    var next = Object.assign({}, S[coll][rec.id] || rec, { signedLink: up.url, signedTitle: up.title || "", signedOn: o.on }, o.more);
+    if (blob.signBox && blob.signBox.ink && blob.signBox.date) next.signBox = Object.assign({ link: up.url }, blob.signBox);
+    var saved = await put(coll, next.id, next);
+    if (saved === false || (saved && saved.ok === false)) throw new Error("The record did not save. " + again);
+    await onChecklist(e.id, k.row, up);
+    return S[coll][rec.id] || next;
+  }
+
+  /* What stops the signing, or "". */
+  function problem(coll, rec, store) {
+    if (!KINDS[coll] || !rec) return "Save the form first.";
+    if (!rec.no) return "Save the form first, so it has its number.";
+    if (rec.signedLink || rec.pdfIncludesSignature) return "This form is already signed.";
+    if (!/^(Filed|Requested|For signature)$/.test(str(rec.status))) return "This form is " + str(rec.status || "not open").toLowerCase() + ", so it cannot be signed now.";
+    if (!store.employees[rec.empId]) return "Choose the employee from the 201 files first.";
+    if (coll === "leaves" && !rec.type) return "Choose the type of leave first.";
+    return "";
+  }
+
+  /* Finger, Apple Pencil or mouse. */
+  function makePad(canvas, changed) {
+    var ctx = canvas.getContext("2d"), dpr = Math.max(1, window.devicePixelRatio || 1);
+    var strokes = [], on = false, length = 0;
+    function draw() {
+      var r = canvas.getBoundingClientRect();
+      canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.lineCap = ctx.lineJoin = "round"; ctx.strokeStyle = "#13245f"; ctx.lineWidth = 2.5;
+      strokes.forEach(line);
+    }
+    function line(s) { ctx.beginPath(); ctx.moveTo(s[0].x, s[0].y); s.slice(1).forEach(function (p) { ctx.lineTo(p.x, p.y); }); if (s.length === 1) ctx.lineTo(s[0].x + 0.1, s[0].y); ctx.stroke(); }
+    function at(ev) { var r = canvas.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; }
+    canvas.addEventListener("pointerdown", function (ev) { ev.preventDefault(); try { canvas.setPointerCapture(ev.pointerId); } catch (e) { /* older browser */ } on = true; strokes.push([at(ev)]); });
+    canvas.addEventListener("pointermove", function (ev) {
+      if (!on) return;
+      ev.preventDefault();
+      var s = strokes[strokes.length - 1];
+      (ev.getCoalescedEvents && ev.getCoalescedEvents().length ? ev.getCoalescedEvents() : [ev]).forEach(function (e) { var p = at(e), q = s[s.length - 1]; length += Math.hypot(p.x - q.x, p.y - q.y); s.push(p); });
+      line(s.slice(-12));
+    });
+    ["pointerup", "pointercancel"].forEach(function (n) { canvas.addEventListener(n, function () { on = false; changed(); }); });
+    draw();
+    return {
+      empty: function () { return length < 40; },
+      clear: function () { strokes = []; length = 0; draw(); changed(); },
+      png: function () {
+        var all = [].concat.apply([], strokes), xs = all.map(function (p) { return p.x; }), ys = all.map(function (p) { return p.y; }), r = canvas.getBoundingClientRect();
+        var x0 = Math.max(0, Math.min.apply(null, xs) - 8), y0 = Math.max(0, Math.min.apply(null, ys) - 8);
+        var w = Math.min(r.width, Math.max.apply(null, xs) + 8) - x0, h = Math.min(r.height, Math.max.apply(null, ys) + 8) - y0, k = Math.min(2, 600 / w);
+        var out = document.createElement("canvas");
+        out.width = Math.max(1, Math.round(w * k)); out.height = Math.max(1, Math.round(h * k));
+        out.getContext("2d").drawImage(canvas, x0 * dpr, y0 * dpr, w * dpr, h * dpr, 0, 0, out.width, out.height);
+        return out.toDataURL("image/png");
+      },
+    };
+  }
+
+  function open(coll, id) {
+    var rec = S[coll] && S[coll][id], bad = problem(coll, rec, S) || window.leaveCaPrintBlocked();
+    if (bad) { window.toast(bad, "err"); return; }
+    var e = S.employees[rec.empId], busy = false, pad;
+    var name = typeof flipName === "function" ? flipName(e.name) : e.name;
+    Promise.resolve(window[KINDS[coll].print](rec, { asBody: true })).then(function (form) {
+      openModal({ title: rec.no + ": " + name + " signs", wide: true,
+        body: '<div class="stack"><div class="note">Let <b>' + esc(name) + "</b> read the form, then sign in the box. Only the employee signs here.</div>" + pfWrap(form)
+          + '<label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" id="es-ok" style="width:22px;height:22px;flex:none"><span>I am ' + esc(name) + ". I read this form and it is correct.<br><i>Ako si " + esc(name) + ". Nabasa nako kini ug sakto.</i></span></label>"
+          + '<div style="position:relative;border:2px dashed var(--line2);border-radius:8px;background:#fff;height:180px"><canvas id="es-pad" aria-label="Signature box" style="position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair"></canvas></div></div>',
+        foot: '<button type="button" class="btn" id="es-no">Close</button><button type="button" class="btn" id="es-clear">Clear</button><button type="button" class="btn pri" id="es-go" disabled>Sign and send to Jeffrey</button>' });
+      var $ = function (x) { return document.getElementById(x); };
+      if (window.hrSignFirst) window.hrSignFirst.fitPhone(window);
+      if ($("ov")) $("ov").id = "es-ov"; /* a touch beside the window must not close it while somebody signs */
+      var check = function () { $("es-go").disabled = busy || !$("es-ok").checked || pad.empty(); };
+      pad = makePad($("es-pad"), check);
+      $("es-ok").onchange = check;
+      $("es-clear").onclick = function () { pad.clear(); };
+      $("es-no").onclick = function () { if (!busy) closeModal(); };
+      $("es-go").onclick = function () {
+        if (busy) return;
+        busy = true; check(); this.textContent = "Saving…";
+        fileSigned(coll, rec, pad.png(), { on: manila().slice(0, 10), again: "Press Sign again.", more: { empSignedAt: manila() + "+08:00", empSignedVia: "HR portal screen" } }).then(function () {
+          closeModal(); window.toast(rec.no + " is signed and with Jeffrey.", "ok"); window.render();
+        }, function (err) {
+          busy = false; window.toast(err.message, "err");
+          if ($("es-go")) { $("es-go").textContent = "Sign and send to Jeffrey"; check(); }
+        });
+      };
+    });
+  }
+
+  return { fileSigned: fileSigned, onChecklist: onChecklist, open: open, problem: problem };
+});
