@@ -3724,6 +3724,7 @@
       interviewDetailsButton(a) +
       (interviewDetailsButton(a) ? " " : "") +
       rowFileButtons(a) +
+      (root.hrHire && typeof root.hrHire.interviewCell === "function" ? root.hrHire.interviewCell(a) : "") +
       '<button class="btn sm" type="button" data-open-app="' +
       esc(a.id) +
       '">Open</button>'

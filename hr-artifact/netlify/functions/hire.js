@@ -10,6 +10,8 @@
  *                      submit {token, draft, signature, …}
  * POST, HR signed in, the interview view:
  *                      room {id}   room-save {id, draft}   room-submit {id, …}
+ *                      room-door {id}: the same view on the second site
+ * POST, on the second site: room-enter {door}, then the three above with {pass}
  * GET ?record=<id>, HR signed in: the finished paper.
  *
  * Rows live in public.hr_hire_links
@@ -59,12 +61,12 @@ function defaultStore() {
   };
 }
 
-function originsOf(event) {
-  if (process.env.URL && /corcondev-hr/.test(process.env.URL)) return { hr: process.env.URL, applicant: lib.APPLICANT_SITE };
+/* Where the links open: the second site, or this same host on a test copy. */
+function originOf(event) {
+  if (process.env.URL && /corcondev-hr/.test(process.env.URL)) return lib.APPLICANT_SITE;
   const h = event.headers || {};
   const host = String(h["x-forwarded-host"] || h.host || h.Host || "").split(",")[0].trim();
-  const here = host ? "https://" + host : "";
-  return { hr: here, applicant: here };
+  return host ? "https://" + host : "";
 }
 
 function makeHandler(deps) {
@@ -104,12 +106,14 @@ function makeHandler(deps) {
   async function view(body, event) {
     const row = await byToken(body);
     let steps = [];
-    if (row && (row.kind === "apply" || row.kind === "exam")) {
+    if (row && (row.kind === "apply" || row.kind === "exam" || lib.isWritten(row))) {
       /* the form still opens if the steps cannot be read */
-      try { steps = lib.stepsOf(await person(row), row, now(), function (r) { return lib.linkOf(r, lib.originFor(r, originsOf(event)), secret); }); } catch (e) { steps = []; }
+      try { steps = lib.stepsOf(await person(row), row, now(), function (r) { return lib.linkOf(r, originOf(event), secret); }); } catch (e) { steps = []; }
     }
     const out = lib.viewOf(row, now(), steps);
     if (out.status !== 200) return no(out);
+    /* a department head sees what the applicant typed, but no scores */
+    if (row.kind === "interview" && !lib.isWritten(row) && row.status !== "Done") out.body.typed = lib.typedOf(row, await store.forPerson([row.ref_id]));
     if (!row.opened_at && row.status === "Open") await store.patch(row, { opened_at: now().toISOString() });
     return json(200, await withUrls(out.body));
   }
@@ -129,13 +133,23 @@ function makeHandler(deps) {
   /* The interview view: HR signed in, by the link's id instead of its token. */
   async function roomRow(body) {
     const row = await byId(body.id);
-    return row && row.kind === "interview" ? row : null;
+    return row && row.kind === "interview" && !lib.isWritten(row) ? row : null;
   }
-  async function room(body) {
+  async function room(body, away) {
     const row = await roomRow(body);
     const out = lib.viewOf(row, now());
     if (out.status !== 200) return no(out);
-    if (row.status !== "Done") out.body.sheet = lib.sheetOf(await store.doc("applicants", row.ref_id), await store.forPerson([row.ref_id]));
+    if (row.status !== "Done") {
+      const rows = await store.forPerson([row.ref_id]);
+      const sheet = out.body.sheet = lib.sheetOf(await store.doc("applicants", row.ref_id), rows);
+      out.body.typed = lib.typedOf(row, rows);
+      if (away) {
+        /* the portal's own file links need its sign-in, which is not there */
+        const file = /^\/\.netlify\/functions\/files\?path=([^&#]+)$/.exec(sheet.resume);
+        sheet.applicationId = "";
+        if (file) { try { sheet.resume = await store.fileUrl(lib.safePath(decodeURIComponent(file[1]))); } catch (e) { sheet.resume = ""; } }
+      }
+    }
     if (!row.opened_at && row.status === "Open") await store.patch(row, { opened_at: now().toISOString() });
     return json(200, out.body);
   }
@@ -195,7 +209,7 @@ function makeHandler(deps) {
     const made = lib.createRow(body, src, who, now(), secret);
     if (made.status !== 200) return no(made);
     await store.insert(made.row);
-    return json(200, { ok: true, link: lib.summary(made.row, originsOf(event), secret, now()) });
+    return json(200, { ok: true, link: lib.summary(made.row, originOf(event), secret, now()) });
   }
 
   async function list(event) {
@@ -204,7 +218,7 @@ function makeHandler(deps) {
       const over = r.kind === "exam" && r.status === "Started" && Date.parse(r.deadline_at) + lib.GRACE_MS < now().getTime();
       rows.push(over ? await settle(await store.byId(r.id)) : r);
     }
-    return json(200, { ok: true, links: rows.map(function (r) { return lib.summary(r, originsOf(event), secret, now()); }) });
+    return json(200, { ok: true, links: rows.map(function (r) { return lib.summary(r, originOf(event), secret, now()); }) });
   }
 
   async function byId(id) { return lib.ID_RE.test(String(id || "")) ? store.byId(String(id)) : null; }
@@ -214,7 +228,7 @@ function makeHandler(deps) {
     if (!row || row.status !== "Done") return json(404, { code: "not_found", error: "That is not finished yet." });
     const p = row.payload;
     const written = (row.result.written || []).map(function (w, i) { return Object.assign({ model: ((p.written || [])[i] || {}).model || "" }, w); });
-    const info = { examId: p.examId, examTitle: p.examTitle, form: p.form, guideId: p.guideId, roleId: p.roleId, type: p.type, position: p.position };
+    const info = { by: p.by || "", guideTitle: p.guideTitle, examId: p.examId, examTitle: p.examTitle, form: p.form, guideId: p.guideId, roleId: p.roleId, type: p.type, position: p.position };
     return json(200, { ok: true, id: row.id, kind: row.kind, refId: row.ref_id, name: row.person_name, createdBy: row.created_by, doneAt: row.done_at, filedAt: row.filed_at || "", info: info, result: Object.assign({}, row.result, { written: written }) });
   }
 
@@ -265,8 +279,26 @@ function makeHandler(deps) {
       if (action === "save") return await save(body);
       if (action === "upload") return await upload(body);
       if (action === "submit") return await submit(body, event);
+      if (action === "room-enter") {
+        const door = lib.readPass(body.door, "door", now(), secret);
+        return door ? json(200, { ok: true, id: door.id, pass: lib.newPass("pass", door.id, door.by, now(), secret) }) : json(401, { code: "needs_reauth", error: "This page was opened too late. Open the interview again from the HR portal." });
+      }
+      if (body.pass) {
+        const pass = lib.readPass(body.pass, "pass", now(), secret);
+        if (!pass) return json(401, { code: "needs_reauth", error: "This interview was open for too long. Open it again from the HR portal. What you typed is saved." });
+        const only = Object.assign({}, body, { id: pass.id });
+        if (action === "room") return await room(only, true);
+        if (action === "room-save") return await save(only, roomRow);
+        if (action === "room-submit") return await submit(only, event, roomRow, { email: pass.by });
+        return json(403, { code: "not_granted", error: "Open this from the HR portal." });
+      }
       const g = hr();
       if (g.no) return g.no;
+      if (action === "room-door") {
+        const row = await roomRow(body);
+        if (!row) return json(404, { code: "not_found", error: "That interview is not on file." });
+        return json(200, { ok: true, url: originOf(event) + "/interview#d=" + lib.newPass("door", row.id, g.who.email || g.who.name || g.who.sub, now(), secret) });
+      }
       if (action === "room") return await room(body);
       if (action === "room-save") return await save(body, roomRow);
       if (action === "room-submit") return await submit(body, event, roomRow, g.who);

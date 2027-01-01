@@ -70,6 +70,7 @@
   .doc .row{justify-content:space-between;margin-bottom:8px}
   .pic{max-width:100%;border:1px solid var(--line);border-radius:8px;margin:8px 0}
   .q{font-weight:600;margin:0 0 10px;white-space:pre-wrap}
+  .typed{background:var(--ground);border-radius:8px;padding:10px 12px;margin:0 0 12px;white-space:pre-wrap;overflow-wrap:anywhere}
   .saved{color:var(--muted);font-size:13px}
   .steps{list-style:none;display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px;padding:0}
   .steps li{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-weight:600;font-size:14px}
@@ -95,8 +96,9 @@
 <script>
 /* One page for the four hiring links (2026-12-30): application form, exam,
    interview and onboarding. Applicants open it on their own site
-   (applicant-site/). #room=<id> is the interview view: HR signed in, on the
-   HR site only, with the applicant's sheet beside the questions. The token stays in the fragment. Drafts are kept
+   (applicant-site/). The interview view has the applicant's sheet beside the
+   questions: #d=<door> from the HR portal opens it there on a pass for that one
+   interview, #room=<id> opens it on the HR site for HR signed in. The token stays in the fragment. Drafts are kept
    on the server only, so nothing personal is left on a shared iPad. */
 (function () {
   "use strict";
@@ -106,6 +108,9 @@
   var params = new URLSearchParams(String(location.hash || "").replace(/^#/, ""));
   var token = params.get("t") || "";
   var room = params.get("room") || "";
+  var door = params.get("d") || "";
+  var pass = "";
+  var KEEP = "hr-interview";
   var inPerson = params.get("p") === "1";
   var V = null;      /* what the server sent */
   var D = null;      /* the draft */
@@ -125,8 +130,8 @@
     return fetch("/.netlify/functions/hire", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify(room ? Object.assign({ id: room }, body, { action: body.action === "view" ? "room" : "room-" + body.action }) : Object.assign({ token: token }, body)),
-      credentials: room ? "include" : "omit",
+      body: JSON.stringify(room ? Object.assign({ id: room }, pass ? { pass: pass } : {}, body, { action: body.action === "view" ? "room" : "room-" + body.action }) : Object.assign({ token: token }, body)),
+      credentials: room && !pass ? "include" : "omit",
       cache: "no-store",
     }).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (j) {
@@ -142,7 +147,7 @@
 
   function fail(message) {
     if (room) {
-      app.innerHTML = '<div class="msg err" role="alert">' + esc(message) + '</div><p class="row"><a class="btn" href="/" target="_blank" rel="noopener">Open the HR portal to sign in</a><button type="button" id="again">Try again</button></p>';
+      app.innerHTML = '<div class="msg err" role="alert">' + esc(message) + '</div><p class="row"><a class="btn" href="' + (pass || door ? "https://corcondev-hr.netlify.app/" : "/") + '" target="_blank" rel="noopener">Open the HR portal</a><button type="button" id="again">Try again</button></p>';
       document.getElementById("again").onclick = open;
       return;
     }
@@ -412,6 +417,7 @@
 
   function done(title, text, cebText) {
     finished = true;
+    try { if (pass) sessionStorage.removeItem(KEEP); } catch (e) { /* nothing kept */ }
     clearTimeout(timer);
     main.className = "";
     app.innerHTML = '<div class="msg ok" role="status"><b>' + title + "</b></div><p>" + text + "</p>" + (cebText ? '<p class="ceb">' + cebText + "</p>" : "")
@@ -514,22 +520,55 @@
   function sheetHtml(x) {
     var row = function (n, v) { return v ? "<dt>" + n + "</dt><dd>" + esc(v) + "</dd>" : ""; };
     var link = function (href, t) { return '<a class="btn" style="margin:10px 8px 0 0" href="' + esc(href) + '" target="_blank" rel="noopener">' + t + "</a>"; };
+    var typed = (V.typed && V.typed.others) || [];
     return '<aside class="card side" aria-label="About the applicant"><h2>' + esc(V.name) + "</h2><dl>" + row("Applying for", x.position) + "</dl>"
       + (x.applicationId ? link("/.netlify/functions/hire?record=" + encodeURIComponent(x.applicationId), "Application form") : "") + (x.resume ? link(x.resume, "Resume") : "")
       + "<h3>Exam scores</h3>" + (x.exams.length ? x.exams.map(function (e) {
         var ok = e.score != null && e.passing != null ? (e.score >= e.passing ? "good" : "low") : "";
         return '<div class="ex"><span>' + esc(e.title) + (e.on ? '<br><small class="muted">' + esc(e.on) + "</small>" : "") + '</span><span class="' + ok + '">' + (e.score == null ? "To be marked" : esc(e.score) + (e.max ? " / " + esc(e.max) : "") + (ok ? "<br><small>" + (ok === "good" ? "Passed" : "Below " + esc(e.passing)) + "</small>" : "")) + "</span></div>";
       }).join("") : '<p class="hint">No exam taken yet.</p>')
+      + typed.map(function (t) { return '<details class="more"><summary>Typed by the applicant: ' + esc(t.title) + "</summary>" + t.answers.map(function (a) { return '<p style="margin:8px 0"><b>' + esc(ask(a.q)) + '</b><br><span style="white-space:pre-wrap">' + esc(a.a) + "</span></p>"; }).join("") + "</details>"; }).join("")
       + '<details class="more"' + (window.innerWidth > 820 ? " open" : "") + '><summary>Details and work history</summary><dl>' + row("Mobile", x.mobile) + row("Email", x.email) + row("Address", x.address) + row("Expected pay", x.expected) + row("Can start", x.available) + row("Any site?", x.sites) + row("Years of experience", x.years) + row("Education", x.education) + row("Skills", x.skills) + "</dl>"
       + (x.work.length ? "<h3>Work history</h3>" + x.work.map(function (w) { return '<p style="margin:6px 0"><b>' + esc(w.position || w.company) + "</b><br>" + esc([w.position ? w.company : "", [w.from, w.to].filter(Boolean).join(" to ")].filter(Boolean).join(", ")) + (w.reason ? '<br><span class="hint">Left: ' + esc(w.reason) + "</span>" : "") + "</p>"; }).join("") : "")
       + (x.refs.length ? "<h3>References</h3>" + x.refs.map(function (w) { return '<p style="margin:6px 0"><b>' + esc(w.name) + "</b><br>" + esc([w.relation, w.mobile].filter(Boolean).join(", ")) + "</p>"; }).join("") : "") + "</details></aside>";
   }
+  /* some scripts carry their own numbers in the text */
+  function ask(q) { return String(q).replace(/^\s*\d{1,2}[.)]\s+/, ""); }
   function rated() {
     var c = document.getElementById("rated");
     if (c) c.textContent = D.answers.filter(function (a) { return a.r || a.a.trim(); }).length + " of " + V.items.length + " questions answered";
   }
+
+  /* The applicant reads the questions and types the answers. Nothing here says
+     who will interview or how answers are rated. */
+  function drawWritten() {
+    var s = V.draft || {}, sure = false;
+    D = { answers: V.items.map(function (it, i) { return { a: ((s.answers || [])[i] || {}).a || "" }; }) };
+    app.innerHTML = stepsHtml(V.steps) + "<h1>Interview questions</h1>" + '<p class="meta">' + esc(["for " + V.name, V.position].filter(Boolean).join(" · ")) + "</p>"
+      + "<p>Read each question and type your answer. You may answer in English, Cebuano or Tagalog. There is no time limit, and it is saved as you type." + ceb("Basaha ang matag pangutana ug i-type ang imong tubag. Pwede English, Binisaya o Tagalog. Walay oras, ug ma-save kini samtang nag-type ka.") + "</p>"
+      + privacyCard()
+      + '<div class="bar"><span id="rated"></span><span class="saved" id="saved" aria-live="polite"></span></div>'
+      + V.items.map(function (it, i) {
+        return '<section class="card"><label class="q" for="ia-' + i + '">' + (i + 1) + ". " + esc(ask(it.q)) + '</label><textarea id="ia-' + i + '" data-ia="' + i + '" maxlength="4000" placeholder="Type your answer">' + esc(D.answers[i].a) + "</textarea></section>";
+      }).join("")
+      + signCard("Your full name", "I-type ang imong tibuok ngalan", "These are my own answers and they are true.", "Ako kining kaugalingong tubag ug tinuod kini.", "Send my answers");
+    var two = document.querySelectorAll("#saved");
+    if (two[1]) two[1].remove();
+    wireCommon();
+    rated();
+    document.getElementById("go").onclick = function () {
+      var open = D.answers.filter(function (a) { return !a.a.trim(); }).length;
+      if (open && open < V.items.length && !sure) {
+        sure = true;
+        document.getElementById("form-msg").innerHTML = '<div class="msg err" role="alert">' + open + (open === 1 ? " question has" : " questions have") + " no answer. Press Send again to send it anyway." + ceb("Naay wala pa matubagi. Pinduta og usab kung ipadala na.") + "</div>";
+        return;
+      }
+      submit({ privacy: document.getElementById("privacy").checked }, function () { done("Thank you. HR has your answers.", "HR will contact you about the interview.", "Kontakon ka sa HR para sa interview."); });
+    };
+  }
   function drawInterview() {
     var s = V.draft || {};
+    var typed = (V.typed && V.typed.beside) || {};
     if (room) main.className = "room";
     D = { type: s.type || V.type || "", interviewer: s.interviewer || V.interviewer || "", overall: s.overall || "", verdict: s.verdict || "", notes: s.notes || "", answers: V.items.map(function (it, i) { var a = (s.answers || [])[i] || {}; return { a: a.a || "", r: a.r || "" }; }) };
     app.innerHTML = "<h1>Interview: " + esc(V.name) + '</h1><p class="meta">' + esc([V.position, room ? "" : V.type, V.title].filter(Boolean).join(" · ")) + "</p>"
@@ -537,8 +576,8 @@
       + (room ? '<div class="bar"><span id="rated"></span><span class="saved" id="saved" aria-live="polite"></span></div><div class="f"><label for="type">Which interview</label><select id="type" data-iv="type">' + V.types.map(function (x) { return "<option" + (x === D.type ? " selected" : "") + ">" + esc(x) + "</option>"; }).join("") + "</select></div>" : "")
       + '<p class="hint">Read each question, rate the answer, and write what they said in their own words. It is saved as you go.</p>'
       + V.items.map(function (it, i) {
-        return '<section class="card"><p class="q">' + (i + 1) + ". " + esc(it.q) + "</p>" + rates(function (r) { return 'data-r="' + i + "." + r + '"'; }, D.answers[i].r)
-          + '<textarea data-ia="' + i + '" aria-label="What they said" placeholder="What they said">' + esc(D.answers[i].a) + "</textarea></section>";
+        return '<section class="card"><p class="q">' + (i + 1) + ". " + esc(ask(it.q)) + "</p>" + (typed[i] ? '<div class="typed"><b>The applicant typed:</b><br>' + esc(typed[i]) + "</div>" : "") + rates(function (r) { return 'data-r="' + i + "." + r + '"'; }, D.answers[i].r)
+          + '<textarea data-ia="' + i + '" aria-label="What they said" placeholder="' + (typed[i] ? "What they added when you asked" : "What they said") + '">' + esc(D.answers[i].a) + "</textarea></section>";
       }).join("")
       + '<section class="card"><h2>Overall</h2><p></p>' + rates(function (r) { return 'data-overall="' + r + '"'; }, D.overall)
       + '<div class="f"><label for="verdict">Your recommendation</label><select id="verdict" data-iv="verdict"><option value=""></option>' + V.verdicts.map(function (x) { return "<option" + (x === D.verdict ? " selected" : "") + ">" + esc(x) + "</option>"; }).join("") + "</select></div>"
@@ -636,7 +675,7 @@
     document.title = V.title + " · CORCONDEV HR";
     if (V.kind === "apply") drawApply();
     else if (V.kind === "onboard") drawOnboard();
-    else if (V.kind === "interview") drawInterview();
+    else if (V.kind === "interview") (V.written ? drawWritten : drawInterview)();
     else drawExam();
   }
 
@@ -644,8 +683,23 @@
 
   function open() { call({ action: "view" }).then(function (v) { V = v; draw(); }, function (err) { fail(err.message); }); }
 
+  /* Kept for this tab only, so a reload stays in the interview. */
+  function enter() {
+    fetchDoor().then(function (p) { pass = p.pass; room = p.id; door = ""; open(); }, function (err) { room = "x"; fail(err.message); var again = document.getElementById("again"); if (again) again.remove(); });
+  }
+  function fetchDoor() {
+    if (!door) return Promise.resolve(JSON.parse(sessionStorage.getItem(KEEP)));
+    return call({ action: "room-enter", door: door }).then(function (p) {
+      try { sessionStorage.setItem(KEEP, JSON.stringify({ id: p.id, pass: p.pass })); } catch (e) { /* a reload will ask for the portal again */ }
+      history.replaceState(null, "", location.pathname);
+      return p;
+    });
+  }
+  function kept() { try { return /interview/.test(location.pathname) && !!sessionStorage.getItem(KEEP); } catch (e) { return false; } }
+
   /* the next step is this same page with another token */
   window.addEventListener("hashchange", function () { location.reload(); });
+  if (door || (!token && !room && kept())) { enter(); return; }
   if (!token && !room) { fail("This link is incomplete. Open the whole link HR sent you."); return; }
   open();
 })();
