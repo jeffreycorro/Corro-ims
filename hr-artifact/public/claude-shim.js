@@ -1139,6 +1139,8 @@
     loadCompanion("/hr-contract-files.js", "data-hr-contract-files");
     /* after hr-approver.js: COE, notices, memos and contracts wait for Jeffrey */
     loadCompanion("/hr-doc-approval.js", "data-hr-doc-approval");
+    /* after hr-doc-approval.js: no print or PDF before Jeffrey signs (2027-01-02) */
+    loadCompanion("/hr-sign-first.js", "data-hr-sign-first");
     /* QR codes: the Phone Time Clock poster (and the iPad signing panel, with hr-doc-sign.js) */
     loadCompanion("/hr-qr.js", "data-hr-qr");
     /* Daily Manpower: times from the phone clock stay locked; changing one needs a reason (2026-12-09f) */

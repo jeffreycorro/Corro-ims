@@ -190,10 +190,89 @@
      own e-signature on it. Contracts (CON) already worked this way. Documents
      issued before this build keep printing as they always did. */
   /* Only forms with an Administrative Head and a CEO / President line that can
-     carry a picture. Notice of Decision, Written Warning, Written Reminder and
-     plain memos print from text templates without those lines: they stay as
-     they are until their forms get them. */
-  var APPROVAL_SERIES = { CON: "Contract", COE: "COE", NTE: "Notice to Explain", DM: "Disciplinary Memo", CM: "Company Memo", SIR: "Salary increase" };
+     carry a picture. Written Reminders have none and stay as they are. */
+  var APPROVAL_SERIES = { CON: "Contract", COE: "COE", NTE: "Notice to Explain", DM: "Disciplinary Memo", CM: "Company Memo", NOD: "Notice of Decision", WW: "Written Warning", SIR: "Salary increase" };
+
+  /* Jeffrey, 2 Jan 2027: "Goal is i should sign online before letting them
+     print". These do not print, save or download until he has signed
+     (hr-sign-first.js). Contracts keep their own signing order. */
+  var SIGN_FIRST = { COE: 1, NTE: 1, DM: 1, CM: 1, NOD: 1, WW: 1 };
+
+  function signsFirst(series) {
+    return Object.prototype.hasOwnProperty.call(SIGN_FIRST, str(series));
+  }
+
+  /* The record a paper is drawn from: the memo, the case, the memorandum or,
+     for a certificate on the company form, the person. A paper written in the
+     composer carries its own wording in rec.body. */
+  function sameDocNo(a, b) {
+    var n = function (x) { return str(x).toUpperCase().replace(/[\s.\u2013]/g, "").replace(/-0*(\d)/g, "-$1"); };
+    return !!str(a) && n(a) === n(b);
+  }
+  function sourceOf(S, rec) {
+    var coll = { CM: "memos", NTE: "nte", DM: "discipline" }[rec && rec.seriesKey];
+    if (!S || !rec) return null;
+    if (rec.seriesKey === "COE") return (S.employees && S.employees[rec.empId]) || null;
+    if (!coll || !S[coll]) return null;
+    return (rec.refId && S[coll][rec.refId]) || values(S[coll]).find(function (x) { return sameDocNo(x.no, rec.no); }) || null;
+  }
+  var PAPER_FIELDS = {
+    CM: ["subject", "body", "date", "audience", "audienceDetail"],
+    NTE: ["empId", "cat", "rule", "acts", "incident", "incidentTo", "incidentDays", "issued", "due"],
+    DM: ["empId", "date", "action", "offense", "details", "incidentDate", "rule", "nteNo", "ncrNo", "days", "from", "to", "effective"],
+    COE: ["name", "position", "dateHired", "separatedOn", "sex"],
+  };
+  /* A short key of what the paper says. Kept at Approve: if the wording is
+     changed after that, the signature is not put on the new wording. "" when
+     the source is not loaded here. */
+  function paperKey(S, rec, from) {
+    if (!rec || !signsFirst(rec.seriesKey)) return "";
+    var parts;
+    if (str(rec.body)) parts = [str(rec.body)];
+    else {
+      var src = from || sourceOf(S, rec);
+      if (!src) return "";
+      parts = PAPER_FIELDS[rec.seriesKey].map(function (f) {
+        var v = src[f];
+        return Array.isArray(v) ? v.join(",") : str(v).replace(/\r/g, "").trim();
+      });
+    }
+    var text = parts.join("\u0001");
+    var a = 5381, b = 52711;
+    for (var i = 0; i < text.length; i++) {
+      a = ((a * 33) ^ text.charCodeAt(i)) >>> 0;
+      b = ((b * 31) + text.charCodeAt(i)) >>> 0;
+    }
+    return "p" + text.length.toString(36) + "-" + a.toString(36) + "-" + b.toString(36);
+  }
+  function paperChanged(S, rec, from) {
+    if (!rec || !rec.paperKey) return false;
+    var now = paperKey(S, rec, from);
+    return !!now && now !== rec.paperKey;
+  }
+
+  /* A notice signed after the day it was written is issued on the day it was
+     signed, and the days to answer run from there. Returns the notice to save,
+     or null. */
+  function noticeDates(S, rec, on) {
+    if (!rec || rec.seriesKey !== "NTE" || !/^\d{4}-\d\d-\d\d/.test(str(on))) return null;
+    var n = sourceOf(S, rec);
+    var day = str(on).slice(0, 10);
+    if (!n || !n.issued || n.issued >= day || n.explainedOn || n.explanation) return null;
+    var span = Math.round((Date.parse(n.due) - Date.parse(n.issued)) / 86400000);
+    if (!(span > 0)) span = Number(S.settings && S.settings.explainDays) || 5;
+    var due = new Date(Date.parse(day) + span * 86400000).toISOString().slice(0, 10);
+    return Object.assign({}, n, { issued: day, due: due });
+  }
+
+  /* "2027-01-02T07:19:05+08:00" as it reads on a Philippine clock */
+  function whenText(iso) {
+    var m = str(iso).match(/^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d))?/);
+    if (!m) return "";
+    var mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][+m[2] - 1];
+    var t = m[1] && m[4] ? ", " + (+m[4] % 12 || 12) + ":" + m[5] + (+m[4] < 12 ? " AM" : " PM") : "";
+    return +m[3] + " " + mon + " " + m[1] + t;
+  }
 
   function isApprovalDoc(doc) {
     if (!doc || typeof doc !== "object") return false;
@@ -321,9 +400,11 @@
         return markEvaluated(next, S, "docreg");
       }
       var firstIssue =
-        next.status === "Issued" &&
+        (next.status === "Issued" || (next.status === "Acknowledged" && signsFirst(next.seriesKey))) &&
         (!prev || prev.status === "Draft" || !prev.status || prev.approverStatus === "Draft");
-      if (firstIssue && next.approverStatus !== "Rejected") {
+      /* a memo scanned from Drive was signed on paper */
+      var scan = signsFirst(next.seriesKey) && ((next.tags || []).indexOf("filed") >= 0 || /read from drive/i.test(str(next.notes)));
+      if (firstIssue && !scan && next.approverStatus !== "Rejected") {
         next.approverStatus = FOR_APPROVAL;
         return markEvaluated(next, S, "docreg");
       }
@@ -1001,7 +1082,9 @@
         detail: d.title || (APPROVAL_SERIES[d.seriesKey] || "Employment contract"),
         evaluator: d.evaluatedBy || evaluatorName(S, "docreg"),
         pdf: d.approvedPdfLink || d.signedLink || d.link || "",
-        when: d.evaluatedAt || d.date || "",
+        when: d.requestedAt || d.evaluatedAt || d.date || "",
+        requested: d.requestedAt || d.evaluatedAt || "",
+        requestedBy: d.requestedBy || "",
       });
     });
     rows.sort(function (a, b) {
@@ -1134,6 +1217,7 @@
           esc(r.employee || "—") +
           "</td><td>" +
           esc(r.detail || "—") +
+          (r.requested ? '<div class="lbl" style="text-transform:none;letter-spacing:0">Requested ' + esc(whenText(r.requested)) + (r.requestedBy ? " by " + esc(r.requestedBy) : "") + "</div>" : "") +
           "</td><td>" +
           esc(r.evaluator || "—") +
           '</td><td>' +
@@ -1236,6 +1320,7 @@
     if (!rec || !isApprovalDoc(rec)) return null;
     if (rec.status === "Void") return { approved: false };
     if (rec.approverStatus === "Approved" && rec.pdfIncludesSignature) {
+      if (paperChanged(S, rec, opts.source)) return { approved: false, changed: true };
       return {
         approved: true,
         signatory: str(rec.signatureStamp) || signatureSrc(S, rec),
@@ -1244,6 +1329,8 @@
       };
     }
     if (rec.approverStatus) return { approved: false, waiting: rec.approverStatus === FOR_APPROVAL };
+    /* numbered but never sent to Jeffrey */
+    if (signsFirst(rec.seriesKey) && (!rec.status || rec.status === "Draft")) return { approved: false, draft: true };
     /* issued before this build: printed with whatever the form drew then */
     return null;
   }
@@ -1255,15 +1342,18 @@
     var prev = host.__hrDocSigs;
     var prevW = host.__hrForApproval;
     var prevR = host.__hrDocRec;
+    var prevK = host.__hrDocSeries;
     try {
       var sigs = docSigsFor(bindStore(host), rec, opts);
       host.__hrDocSigs = sigs;
+      host.__hrDocSeries = (rec && rec.seriesKey) || (opts && opts.series) || "";
       host.__hrDocRec = rec || null;
       if (rec) host.__hrLastDocRec = rec;
       if (sigs && sigs.waiting) host.__hrForApproval = true;
       return fn();
     } finally {
       host.__hrDocSigs = prev;
+      host.__hrDocSeries = prevK;
       host.__hrForApproval = prevW;
       host.__hrDocRec = prevR;
     }
@@ -1445,6 +1535,15 @@
         return;
       }
     }
+    if (kind === "doc") {
+      var dated = noticeDates(S, found.rec, result.record.approvedOn);
+      if (dated) {
+        result.record.date = dated.issued;
+        if (typeof host.put === "function") await host.put("nte", dated.id, dated);
+        else S.nte[dated.id] = dated;
+      }
+      result.record.paperKey = paperKey(S, result.record);
+    }
     await commit(host, found.coll, id, result.record);
     /* a salary increase: the new rates go on the 201 files with this approval */
     if (result.record.raise && host.hrRaise && typeof host.hrRaise.finish === "function") {
@@ -1496,6 +1595,13 @@
         doReject(host, kind, id, note);
       };
     }
+  }
+
+  /* HR fixed a paper Jeffrey returned, or changed one he had signed. */
+  function sendAgain(rec) {
+    var next = Object.assign({}, rec, { approverStatus: FOR_APPROVAL, approvalLabel: LABEL_WAITING, evaluatedAt: isoNow(), requestedAt: isoNow(), pdfIncludesSignature: false });
+    ["approverNote", "rejectedAt", "rejectedBy", "approvedAt", "approvedOn", "approvedBy", "signatureStamp", "adminStamp", "adminBy", "paperKey"].forEach(function (k) { delete next[k]; });
+    return next;
   }
 
   async function doReject(host, kind, id, note) {
@@ -1837,6 +1943,16 @@
     stampEmployeeUpload: stampEmployeeUpload,
     stampBytes: stampBytes,
     approveItem: approveItem,
+    rejectItem: rejectItem,
+    commit: commit,
+    sendAgain: sendAgain,
+    SIGN_FIRST: SIGN_FIRST,
+    signsFirst: signsFirst,
+    sourceOf: sourceOf,
+    paperKey: paperKey,
+    paperChanged: paperChanged,
+    noticeDates: noticeDates,
+    whenText: whenText,
     officialUrl: officialUrl,
     isEmploymentContract: isEmploymentContract,
     isApprovalDoc: isApprovalDoc,

@@ -126,7 +126,7 @@
     var S = store(host);
     if (!d) return false;
     var e = S.employees && S.employees[d.empId];
-    if (d.seriesKey === "COE" && e && typeof host.printCOE === "function") {
+    if (d.seriesKey === "COE" && e && !d.body && typeof host.printCOE === "function") {
       host.printCOE(e, d.no, {});
       return true;
     }
@@ -174,7 +174,14 @@
     wrap(host, "printCompanyMemo", function (S, a) {
       var m = a[0] || {};
       var rec = regByNo(S, "CM", a[1] || m.no) || regByRef(S, "memo", m.id);
-      return rec ? { rec: rec } : { opts: { series: "CM" } };
+      /* source: what is on the screen, which may not be what he signed */
+      return rec ? { rec: rec, opts: { source: m } } : { opts: { series: "CM" } };
+    });
+    /* the memo editor's preview draws the same sheet */
+    wrap(host, "previewMemo", function (S, a) {
+      var m = a[0] || {};
+      var rec = regByRef(S, "memo", m.id) || regByNo(S, "CM", m.no);
+      return rec ? { rec: rec, opts: { source: m } } : { opts: { series: "CM" } };
     });
     wrap(host, "previewNTE", function (S, a) {
       var n = (S.nte && S.nte[a[0]]) || null;
@@ -182,13 +189,16 @@
       return { rec: regByNo(S, "NTE", n.no) || regByRef(S, "nte", n.id), opts: { series: "NTE" } };
     });
     wrap(host, "printDiscipline", function (S, a) {
-      return isDraft(a[2]) || !a[1] ? { opts: { series: "DM" } } : { rec: regByNo(S, "DM", a[1]), opts: { series: "DM" } };
+      return isDraft(a[2]) || !a[1] ? { opts: { series: "DM" } } : { rec: regByNo(S, "DM", a[1]), opts: { series: "DM", source: a[0] } };
     });
     wrap(host, "drawCompose", function (S) {
       var c = composeNow(host);
       if (!c || !c.entry) return null;
       if (c.draft || !c.entry.id) return { opts: { series: c.entry.seriesKey } };
-      return { rec: (S.docreg && S.docreg[c.entry.id]) || c.entry };
+      var kept = (S.docreg && S.docreg[c.entry.id]) || c.entry;
+      /* the composer shows wording that is not saved yet */
+      if (kept.body && typeof host.composeText === "function") kept = Object.assign({}, kept, { body: host.composeText() });
+      return { rec: kept };
     });
 
     /* The register's Open: the issued form, with its signature state. */
