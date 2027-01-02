@@ -45,6 +45,7 @@ function world() {
     upload: async (p) => "https://files.example.test/put/" + p, there: async (p) => w.there.has(p),
     doc, roles: async () => all("roles"), exams: async () => all("exams"), links: async () => copy(w.rows).map((r) => ({ ...r, by: r.payload.by, score: (r.result || {}).score })), linksOf: async (id) => copy(w.rows.filter((r) => r.ref_id === id)), link: byId,
     employees: async () => copy(w.employees), tombstones: async () => ({}), access: async () => ({ pin_hash: "x", pin_version: w.pin }), fileUrl: hs.fileUrl,
+    driveFile: async (id) => { if (w.driveAway) throw new Error("a secret of Google"); (w.read = w.read || []).push(id); return "JVBERg=="; },
   };
   const askAi = async (input, now) => { w.asked += 1; return review.clean({ verdict: "Recommend", comment: "Fits." }, input, now); };
   const handler = makeHandler({ store, secret: SECRET, askAi, now: () => new Date(w.at), session: () => w.hr, hire: (who) => hireFn.makeHandler({ store: hs, secret: SECRET, now: () => new Date(w.at), session: () => ({ email: who.name, name: who.name, role: "hr" }) }) });
@@ -384,4 +385,18 @@ test("dates, opinions still needed and reference calls", async () => {
   assert.equal((await w.post("background", { id: "a1", company: "ABC" })).status, 400);
   assert.equal((await w.post("background", { id: "a1", company: "ABC", result: "Good worker" })).status, 200); assert.equal(w.a("a1").background[0].company, "ABC");
   assert.ok(!(await w.post("list")).raw.includes("777123") && !(await w.post("one", { id: "a1" })).raw.includes("777123"), "no rate range");
+});
+
+test("a resume in Google Drive is read for the preview only when it is on this applicant", async () => {
+  const w = world(), id = "1AbCdEfGhIjKlMnOpQrStUvWx", url = "https://drive.google.com/file/d/" + id + "/view";
+  w.a("a1").resumeLink = url; w.a("a2").resumeLink = "https://drive.google.com/file/d/2AbCdEfGhIjKlMnOpQrStUvWx/view";
+  const of = async (a) => (await w.post("one", { id: a })).body.sheet.docs.find((d) => d.drive), mine = await of("a1"), other = await of("a2");
+  assert.ok(mine && mine.url === url && other);
+  const got = await w.post("drive", { id: "a1", ref: mine.drive });
+  assert.deepEqual([got.status, got.body.data, w.read], [200, "JVBERg==", [id]]);
+  assert.equal((await w.post("drive", { id: "a1", ref: other.drive })).status, 404);
+  assert.equal((await w.post("drive", { id: "a1", ref: id })).status, 404);
+  w.driveAway = true;
+  const no = await w.post("drive", { id: "a1", ref: mine.drive }); assert.equal(no.status, 502); assert.ok(!no.raw.includes("secret"));
+  assert.equal((await w.raw({ action: "drive", id: "a1", ref: mine.drive })).status, 401, "nobody reads it without signing in");
 });

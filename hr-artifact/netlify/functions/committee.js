@@ -40,6 +40,8 @@ const { recordHtml } = require("../lib/hire-record");
 const hireFn = require("./hire");
 const screenLib = require("../lib/screen");
 const files = require("./files");
+const googleDrive = require("../lib/google-drive");
+const { attachFunctionEvent } = require("../lib/google-sa");
 
 const DOCS = "/rest/v1/docs";
 const LINKS = "/rest/v1/hr_hire_links";
@@ -48,6 +50,7 @@ const FILE_SECONDS = 8 * 3600;
 
 function enc(v) { return encodeURIComponent(String(v == null ? "" : v)); }
 function str(v) { return v == null ? "" : String(v); }
+function driveId(url) { return (/^https:\/\/drive\.google\.com\/file\/d\/([\w-]{20,80})(?:[/?#]|$)/.exec(str(url)) || [])[1] || ""; }
 
 function defaultStore() {
   const get = function (path, query) { return supabase.rest({ method: "GET", path: path, query: query }); };
@@ -95,6 +98,7 @@ function defaultStore() {
     async upload(path) { return (await storage.signUpload(path)).uploadUrl; },
     async there(path) { return !!(await storage.statObject(path)); },
     async fileUrl(path) { return (await storage.signDownload(path, FILE_SECONDS)).signedUrl; },
+    async driveFile(id, event) { attachFunctionEvent(event); return (await googleDrive.downloadFile({ fileId: id })).payload.base64Content; },
   };
 }
 
@@ -208,7 +212,7 @@ function makeHandler(deps) {
     const mineDocs = a.hiredEmpId ? {} : lib.uploaded(a);
     const face = /^\/\.netlify\/functions\/files\?path=([^&#]+)$/.exec(sheet.photo);
     if (face) sheet.photo = await signed(hire.safePath(decodeURIComponent(face[1])));
-    await Promise.all(sheet.docs.map(async function (d) { if (d.path) { const u = "/.netlify/functions/files?path=" + encodeURIComponent(d.path); if (mineDocs[u]) { d.fix = lib.fileRef(u); d.row = mineDocs[u]; } d.pic = /\.(jpe?g|png|webp)$/i.test(d.path); d.url = await signed(d.path); delete d.path; } }));
+    await Promise.all(sheet.docs.map(async function (d) { if (d.path) { const u = "/.netlify/functions/files?path=" + encodeURIComponent(d.path); if (mineDocs[u]) { d.fix = lib.fileRef(u); d.row = mineDocs[u]; } d.pic = /\.(jpe?g|png|webp)$/i.test(d.path); d.file = !d.pic && !d.audio; d.url = await signed(d.path); delete d.path; } else if (driveId(d.url)) d.drive = lib.fileRef(d.url); }));
     const last = (a.interviews || []).slice(-1)[0] || {}, final = at.k === "final" || at.k === "decide", first = (final ? a.finalInterview : a.initialInterview) || {};
     return json(200, {
       ok: true, me: who.name, id: a.id, tile: at.tile, k: at.k, link: at.id || "", next: was ? lib.hiredText(was) : lib.NEXT[at.k],
@@ -247,6 +251,17 @@ function makeHandler(deps) {
     const row = hire.ID_RE.test(str(body.paper)) ? await store.link(body.paper) : null;
     if (!row || row.ref_id !== str(body.id) || row.status !== "Done" || row.kind === "onboard") return bad(404, "not_found", "That paper is not on file.");
     return json(200, { ok: true, html: recordHtml(row, "").replace(/<a href="[^"]*files\?path=[^"]*"[^>]*>([\s\S]*?)<\/a>/g, "$1") });
+  }
+
+  /* A resume HR keeps in Google Drive, read for the preview. Only a link that
+     is on this applicant's record, never an id sent by the page. */
+  async function drive(body, event) {
+    const got = await store.applicant(body.id);
+    if (!got) return gone();
+    const d = hire.sheetOf(got.a, await store.linksOf(got.a.id)).docs.filter(function (x) { return driveId(x.url) && lib.fileRef(x.url) === str(body.ref); })[0];
+    if (!d) return bad(404, "not_found", "That document is not on file any more.");
+    try { return json(200, { ok: true, data: await store.driveFile(driveId(d.url), event) }); }
+    catch (e) { return bad(502, "drive", "Google Drive did not give the file."); }
   }
 
   /* The AI's reading, kept on the applicant. */
@@ -311,6 +326,7 @@ function makeHandler(deps) {
     if (action === "add") return add(who, body);
     if (action === "one") return one(who, event, id);
     if (action === "paper") return paper(body);
+    if (action === "drive") return drive(body, event);
     if (action === "review") return read(who, body);
     if (action === "upload") return upload(body);
     if (action === "attach") return attachPaper(body, by);

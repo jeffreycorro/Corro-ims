@@ -63,7 +63,8 @@
   .qr{text-align:center}.qr svg{max-width:100%;height:auto}
   .over{position:fixed;inset:0;z-index:20;background:var(--ground);display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px)}
   .over .top{display:flex;justify-content:space-between;gap:12px;align-items:center;background:var(--brand);color:#fff;padding:8px 12px}.over .top b{overflow-wrap:anywhere}
-  .over .body{flex:1;overflow:auto;-webkit-overflow-scrolling:touch}.over iframe{border:0;width:100%;height:100%;display:block;background:#fff}.over img{max-width:100%;display:block;margin:0 auto}.over audio{display:block;width:calc(100% - 32px);margin:24px 16px}
+  .over .body{flex:1;overflow:auto;-webkit-overflow-scrolling:touch}.over iframe{border:0;width:100%;height:100%;display:block;background:#fff}.over iframe.rest{height:calc(100% - 64px)}.over .sheet{display:block;width:calc(100% - 20px);max-width:1000px;margin:10px auto;background:#fff;box-shadow:0 1px 4px rgba(20,28,42,.25)}.over .big .sheet{width:180%;max-width:none;margin:10px}.over .sheet canvas{display:block;width:100%;height:100%}.over .tools{display:flex;gap:6px;flex:0 0 auto}.over .tools button{min-width:44px}.over .top small{font-weight:500;opacity:.8;white-space:nowrap}.docs [aria-current]{text-decoration:underline}
+  @media (min-width:901px){.over{left:auto;width:min(66vw,1100px);box-shadow:-6px 0 24px rgba(20,28,42,.35)}}.over audio{display:block;width:calc(100% - 32px);margin:24px 16px}
   :focus-visible{outline:3px solid #6d8fd6;outline-offset:2px}
   @media (max-width:900px){.tiles{grid-template-columns:repeat(3,1fr)}.cols{grid-template-columns:1fr}}
   @media (max-width:560px){.tiles{grid-template-columns:repeat(2,1fr)}.tile{min-height:112px}.tile small{display:none}.find{grid-template-columns:1fr}.steps,.steps.five{grid-template-columns:repeat(3,1fr)}.next .pri{width:100%}}
@@ -75,6 +76,7 @@
 <dialog id="dlg"><div class="in"></div></dialog>
 <script src="/hr-qr.js"></script>
 <script src="/hr-screen.js"></script>
+<script src="/doc-view.js"></script>
 <script>
 /* The hiring committee's page (2027-01-02), on the second HR site only. Tiles
    say how many applicants wait at each step; an applicant's page has one Next
@@ -228,7 +230,7 @@
       + fact("Mobile", f.mobile ? '<a href="tel:' + esc(f.mobile.replace(/[^+\d]/g, "")) + '">' + esc(f.mobile) + "</a>" : "") + fact("Email", esc(f.email)) + fact("Address", esc(s.address)) + fact("Expected pay", esc(f.expected || s.expected)) + fact("Can start", esc(s.available)) + fact("Willing to go to any site", esc(s.sites)) + fact("Where they heard of us", esc(f.source)) + "</dl>"
       + (bio ? "<details><summary>Work, education and skills</summary><dl>" + s.work.map(function (w) { return fact(esc([w.from, w.to].filter(Boolean).join(" to ") || "Work"), esc([w.position, w.company, w.reason ? "Left: " + w.reason : ""].filter(Boolean).join("\n"))); }).join("") + fact("Education", esc(s.education)) + fact("Skills and licenses", esc(s.skills)) + fact("Languages", esc(s.languages)) + s.refs.map(function (r) { return fact("Reference", esc([r.name, r.relation, r.mobile].filter(Boolean).join("\n"))); }).join("") + "</dl></details>" : "")
       + (A.role && (A.role.purpose || A.role.competencies.length) ? "<details><summary>About this position</summary>" + (A.role.purpose ? '<p class="pre">' + esc(A.role.purpose) + "</p>" : "") + pts("Looking for", A.role.competencies) + pts("Qualifications", A.role.quals) + "</details>" : "") + "</section>"
-      + '<section class="card"><h2>Documents (' + s.docs.length + ')</h2>' + (A.papers ? mostly() : "") + '<ul class="docs">' + (s.docs.map(function (x, i) { return "<li>" + (x.id || x.pic || x.audio ? '<button type="button" data-doc="' + i + '">' : '<a target="_blank" rel="noopener noreferrer" href="' + esc(x.url) + '">') + esc(x.t) + (x.on ? "<small>" + esc(day(x.on)) + "</small>" : "") + (x.id || x.pic || x.audio ? "</button>" : "</a>") + (x.audio && (s.docs[i + 1] || {}).of !== x.of ? btn("unrec", "Delete this recording", "", x.of) : "") + (x.fix ? '<button type="button" class="fix" data-do="fix" data-of="' + i + '" aria-label="Wrong document: ' + esc(x.t) + '">Wrong?</button>' : "") + "</li>"; }).join("") || '<li class="hint">Nothing yet. Add the papers they gave.</li>') + "</ul>" + (A.papers ? btn("papers", "Upload documents") : "") + "</section>"
+      + '<section class="card"><h2>Documents (' + s.docs.length + ')</h2>' + (A.papers ? mostly() : "") + '<ul class="docs">' + (s.docs.map(function (x, i) { return "<li>" + (inPage(x) ? '<button type="button" data-doc="' + i + '">' : '<a target="_blank" rel="noopener noreferrer" href="' + esc(x.url) + '">') + esc(x.t) + (x.on ? "<small>" + esc(day(x.on)) + "</small>" : "") + (inPage(x) ? "</button>" : "</a>") + (x.audio && (s.docs[i + 1] || {}).of !== x.of ? btn("unrec", "Delete this recording", "", x.of) : "") + (x.fix ? '<button type="button" class="fix" data-do="fix" data-of="' + i + '" aria-label="Wrong document: ' + esc(x.t) + '">Wrong?</button>' : "") + "</li>"; }).join("") || '<li class="hint">Nothing yet. Add the papers they gave.</li>') + "</ul>" + (A.papers ? btn("papers", "Upload documents") : "") + "</section>"
       + (A.twins.length ? '<section class="card"><h2>Applied before?</h2><p class="hint">Same name, number or email.</p>' + A.twins.map(function (x) { return '<div class="who"><span class="n">' + esc(x.name) + "<small>" + esc([x.position, x.on ? day(x.on) : "", x.stage].filter(Boolean).join(" · ")) + '</small></span><a class="btn" href="#a=' + esc(x.id) + '">Open</a></div>'; }).join("") + "</section>" : "") + "</div>"
       + '<div><section class="card"><h2>What they say</h2><div class="says2"><div class="says" id="ai"></div><div class="says"><h3>HR recommendation</h3>' + (s.hr ? '<span class="v">' + esc(s.hr.verdict || "No verdict yet") + (s.hr.rating ? " · " + esc(s.hr.rating) + " / 5" : "") + "</span>" + (s.hr.notes ? '<p class="pre">' + esc(s.hr.notes) + "</p>" : "") + (s.hr.by ? '<small class="muted">' + esc(s.hr.by) + "</small>" : "") : '<p class="hint">Not written yet.</p>') + (A.steps.interview && !f.hired ? '<div style="margin-top:8px">' + btn("rec", s.hr ? "Change it" : "Write it") + "</div>" : "") + "</div></div>"
       + "<h3>Committee</h3>" + (A.said.map(function (x) { return '<div class="ex"><span><b>' + esc(x.by) + "</b>" + (x.note ? '<br><span class="pre">' + esc(x.note) + "</span>" : "") + '</span><b class="' + (x.say === "Hire" ? "good" : x.say === "Do not hire" ? "low" : "") + '" style="white-space:nowrap">' + esc(x.say) + "</b></div>"; }).join("") || '<p class="hint">No member has given an opinion yet.</p>')
@@ -342,18 +344,48 @@
     var w = window.open("", "_blank");
     return call(Object.assign({ action: "talk", id: A.id }, body)).then(function (j) { close(); if (!w) { location.href = j.url; return; } w.opener = null; w.location.replace(j.url); }, function (err) { if (w) w.close(); throw err; });
   }
+  /* A document opens in this page: beside the details on a wide screen, over
+     the page on a phone. Another one in the list takes its place. */
+  var shown1 = null;
+  function inPage(d) { return !!(d.id || d.pic || d.audio || d.file || d.drive); }
+  function shutDoc() { if (shown1) shown1(); }
   function showDoc(d) {
-    var from = document.activeElement, o = document.createElement("div");
-    o.className = "over"; o.setAttribute("role", "dialog"); o.setAttribute("aria-modal", "true"); o.setAttribute("aria-label", d.t);
-    o.innerHTML = '<div class="top"><b>' + esc(d.t) + '</b><button type="button">Close</button></div><div class="body"><p class="hint" style="padding:16px">Opening…</p></div>';
-    var shut = function () { o.remove(); document.body.style.overflow = ""; document.removeEventListener("keydown", key); if (from) from.focus(); };
-    var key = function (ev) { if (ev.key === "Escape") shut(); if (ev.key === "Tab" && !o.contains(document.activeElement)) { ev.preventDefault(); o.querySelector("button").focus(); } };
-    document.addEventListener("keydown", key); document.body.style.overflow = "hidden"; document.body.appendChild(o);
-    o.querySelector("button").onclick = shut; o.querySelector("button").focus();
-    var body = o.querySelector(".body");
-    if (d.pic) { body.innerHTML = '<img alt="' + esc(d.t) + '" src="' + esc(d.url) + '">'; return; }
+    var from = shown1 ? shown1.from : document.activeElement;
+    shutDoc();
+    var o = document.createElement("div"), list = A.sheet.docs.filter(inPage), at = list.indexOf(d), on = true, free = null, off = at < 0 || list.length < 2;
+    o.className = "over"; o.setAttribute("role", "dialog"); o.setAttribute("aria-label", d.t);
+    o.innerHTML = '<div class="top"><b>' + esc(d.t) + (off ? "" : " <small>" + (at + 1) + " of " + list.length + "</small>") + '</b><span class="tools">' + (off ? "" : '<button type="button" data-v="-1" aria-label="Previous document">‹</button><button type="button" data-v="1" aria-label="Next document">›</button>') + (d.pic || d.file || d.drive ? '<button type="button" data-v="big" aria-pressed="false">Bigger</button>' : "") + '<button type="button" data-v="shut">Close</button></span></div><div class="body"><p class="hint" style="padding:16px">Opening…</p></div>';
+    var body = o.querySelector(".body"), wide = window.matchMedia("(min-width:901px)").matches;
+    var shut = function () { on = false; if (free) free(); o.remove(); shown1 = null; document.body.style.overflow = ""; document.removeEventListener("keydown", key); document.querySelectorAll("[data-doc][aria-current]").forEach(function (x) { x.removeAttribute("aria-current"); }); if (from && from.isConnected) from.focus({ preventScroll: true }); };
+    var key = function (ev) { if (dlg.open) return; if (ev.key === "Escape") shut(); if (!wide && ev.key === "Tab" && !o.contains(document.activeElement)) { ev.preventDefault(); o.querySelector("button").focus(); } };
+    var fail = function (err) { if (on) body.innerHTML = '<div class="msg err" style="margin:16px">' + esc(err.message) + "</div>" + (d.url ? '<p style="margin:16px"><a class="btn" target="_blank" rel="noopener noreferrer" href="' + esc(d.url) + '">Open the file</a></p>' : ""); };
+    var draw = function (bytes) { if (!on) return; return window.DocView.show(body, bytes, d.t, function () { return on; }).then(function (f) { if (on) free = f || null; else if (f) f(); }); };
+    shown1 = shut; shown1.from = from;
+    document.addEventListener("keydown", key); if (!wide) { document.body.style.overflow = "hidden"; o.setAttribute("aria-modal", "true"); }
+    document.body.appendChild(o);
+    o.onclick = function (ev) {
+      var b = ev.target.closest("[data-v]"), v = b && b.dataset.v;
+      if (v === "shut") shut();
+      else if (v === "big") { var was = body.scrollTop / body.scrollHeight; b.setAttribute("aria-pressed", String(body.classList.toggle("big"))); b.textContent = body.classList.contains("big") ? "Smaller" : "Bigger"; body.scrollTop = was * body.scrollHeight; }
+      else if (v) showDoc(list[(at + Number(v) + list.length) % list.length]);
+    };
+    o.querySelector('[data-v="shut"]').focus({ preventScroll: true });
+    var mark = document.querySelector('[data-doc="' + A.sheet.docs.indexOf(d) + '"]'); if (mark) mark.setAttribute("aria-current", "true");
+    if (d.pic) { body.innerHTML = '<img class="sheet" alt="' + esc(d.t) + '" src="' + esc(d.url) + '">'; body.firstChild.onerror = function () { fail(new Error("The photo did not open. Close this page and open the applicant again.")); }; return; }
     if (d.audio) { body.innerHTML = '<audio controls preload="metadata" src="' + esc(d.url) + '"></audio>'; return; }
-    call({ action: "paper", id: A.id, paper: d.id }).then(function (j) { var f = document.createElement("iframe"); f.setAttribute("sandbox", ""); f.title = d.t; f.srcdoc = j.html; body.innerHTML = ""; body.appendChild(f); }, function (err) { body.innerHTML = '<div class="msg err" style="margin:16px">' + esc(err.message) + "</div>"; });
+    if (d.file) {
+      fetch(d.url, { referrerPolicy: "no-referrer" }).then(function (r) { if (!r.ok) throw 0; return r.arrayBuffer(); }).then(function (b) { return new Uint8Array(b); }, function () { throw new Error("The file did not open. Open the applicant again and try once more."); }).then(draw).catch(fail);
+      return;
+    }
+    if (d.drive) {
+      /* HR keeps many resumes in Google Drive. When the portal can't read one, Google's own preview is shown. */
+      call({ action: "drive", id: A.id, ref: d.drive }).then(function (j) { var t = atob(j.data), b = new Uint8Array(t.length); for (var i = 0; i < t.length; i += 1) b[i] = t.charCodeAt(i); return draw(b); }).catch(function () {
+        if (!on) return;
+        body.innerHTML = '<p class="hint" style="margin:0;padding:10px 16px">This one is in Google Drive. If it stays blank or asks you to sign in, <a target="_blank" rel="noopener noreferrer" href="' + esc(d.url) + '">open it in Drive</a>.</p><iframe class="rest" title="' + esc(d.t) + '" referrerpolicy="no-referrer" src="' + esc(d.url.replace(/\/(view|edit)?([?#].*)?$/, "") + "/preview") + '"></iframe>';
+      });
+      return;
+    }
+    call({ action: "paper", id: A.id, paper: d.id }).then(function (j) { if (!on) return; var f = document.createElement("iframe"); f.setAttribute("sandbox", ""); f.title = d.t; f.srcdoc = j.html; body.innerHTML = ""; body.appendChild(f); }, fail);
   }
 
   /* ---- what each button does ---- */
@@ -500,6 +532,7 @@
   document.addEventListener("visibilitychange", function () { if (document.visibilityState !== "visible" || dlg.open || !pass || ($("say-more") && !$("say-more").hidden) || document.querySelector(".over") || document.activeElement === $("find")) return; if (A) open(A.id, true); else if (L) home(true); });
 
   function route() {
+    shutDoc();
     var h = new URLSearchParams(location.hash.slice(1)), door = h.get("d");
     if (door) {
       var to = h.get("a") ? "#a=" + encodeURIComponent(h.get("a")) : h.get("add") ? "#add=1" : "#";
