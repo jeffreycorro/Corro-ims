@@ -442,3 +442,4 @@ function makeHandler(deps) {
 
 exports.handler = require("../lib/claude-view").guard(makeHandler(), { get: true, reads: ["list", "get"] });
 exports.makeHandler = makeHandler;
+exports.originOf = originOf;
