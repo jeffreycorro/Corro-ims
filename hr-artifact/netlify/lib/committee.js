@@ -22,7 +22,7 @@ const page = require("../../public/hr-hire.js");
 
 const MEMBERS = "hiringCommittee"; /* docs meta/hiringCommittee {ids} */
 const STAGES = ["Applied", "Screening", "Shortlisted", "On Hold", "Written Exam", "Interview", "Background Check", "Final Interview", "Offer", "Hired", "Rejected"];
-const SOURCES = ["Walk-in", "Email", "Referral", "Facebook / Online", "JobStreet", "PESO / LGU", "School", "Agency"]; /* appEditor in index.html */
+const SOURCES = ["Walk-in", "Email", "Referral", "Facebook / Online", "JobStreet", "PESO / LGU", "School", "Agency", "Mynimo"]; /* appEditor in index.html */
 const TILES = [
   { k: "papers", t: "Add their papers", d: "HR adds the valid ID and other papers" },
   { k: "send", t: "Send the link", d: "Bio-data and exam in one link" },
@@ -101,9 +101,22 @@ function placeOf(a, links, now) {
   return { tile: tile, k: k, id: n.id };
 }
 
-function rowOf(a, links, now) {
-  const p = placeOf(a, links, now), first = a.initialInterview || {};
-  return { id: a.id, name: line(a.name, 160) || "No name yet", position: line(a.position, 120), stage: line(a.stage, 40) || "Applied", on: str(a.appliedOn).slice(0, 10), tile: p.tile, next: NEXT[p.k][0],
+/* Who shows on the list: each person once, at the step furthest along, with
+   their other applications on the same row. Already hired comes before every
+   step (indexOf gives -1), so one 201 takes all their records off the steps. */
+const AHEAD = ["offer", "decide", "final", "rec", "interview", "answer", "follow", "hold", "send", "papers", "old"];
+function oncePerPerson(rows) {
+  const open = rows.filter(function (r) { return r.tile !== "closed" || r.hired; }).sort(function (x, y) { return AHEAD.indexOf(x.tile) - AHEAD.indexOf(y.tile) || (x.on < y.on ? 1 : x.on > y.on ? -1 : 0); });
+  return page.onePerPerson(open.map(function (r) { return { name: r.name === NO_NAME ? "" : r.name, mobile: r.digits, r: r }; })).map(function (g) {
+    return Object.assign({}, g.a.r, g.also.length ? { also: g.also.map(function (x) { return { position: x.r.position, on: x.r.on }; }) } : {});
+  }).concat(rows.filter(function (r) { return r.tile === "closed" && !r.hired; }));
+}
+function hiredText(e) { return ["Already hired", "This person already has a 201" + (e.empNo ? ", employee No. " + str(e.empNo) : "") + (e.dateHired ? ", hired " + str(e.dateHired).slice(0, 10) : "") + ". There is nothing to do here."]; }
+
+const NO_NAME = "No name yet";
+function rowOf(a, links, now, staff) {
+  const e = staff ? page.hiredAs(a, staff) : null, p = e ? { tile: "closed", k: "none" } : placeOf(a, links, now), first = a.initialInterview || {};
+  return { id: a.id, name: line(a.name, 160) || NO_NAME, position: line(a.position, 120), stage: line(a.stage, 40) || "Applied", on: str(a.appliedOn).slice(0, 10), tile: p.tile, next: NEXT[p.k][0], hired: e ? hiredText(e)[0] + (e.empNo ? ", No. " + str(e.empNo) : "") : "",
     meet: /^(scheduled|rescheduled)$/i.test(str(first.status)) && Date.parse(str(first.at)) > now.getTime() - 86400000 ? str(first.at).slice(0, 16) : "", hr: line(a.hrVerdict, 80), ai: line(a.aiVerdict, 80), digits: str(a.mobile).replace(/\D/g, "").slice(-10) };
 }
 
@@ -279,4 +292,4 @@ function choicesFor(a, role, all) {
   return { exams: all.filter(sittable).map(name).sort(abc), exam: examFor(a, role, all), own: ((role || {}).examIds || []).some(function (id) { return all.some(function (x) { return x.id === id && sittable(x); }); }), guides: guides.map(name).sort(abc), guide: page.guideFor(a, role || {}, guides), test: role ? (a.examWaived ? "waived" : testNeeded(role) ? "needed" : "no") : "" };
 }
 
-module.exports = { CLOSE, MEMBERS, closePatch, reopenPatch, NEXT, OPINIONS, PAPERS, attachPatch, SOURCES, STAGES, STEPS, TILES, choicesFor, decidePatch, editPatch, finalGuide, isMember, keep, meetPatch, newPass, noPapersPatch, placeOf, readPass, recPatch, rowOf, sayPatch, setMember, stamp, twins };
+module.exports = { CLOSE, MEMBERS, closePatch, reopenPatch, NEXT, OPINIONS, PAPERS, attachPatch, SOURCES, STAGES, STEPS, TILES, choicesFor, decidePatch, editPatch, finalGuide, isMember, keep, meetPatch, newPass, noPapersPatch, placeOf, readPass, recPatch, oncePerPerson, hiredText, rowOf, sayPatch, setMember, stamp, twins };

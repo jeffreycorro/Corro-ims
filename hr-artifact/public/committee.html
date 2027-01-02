@@ -129,7 +129,7 @@
     if (L) drawHome(); else if (!quiet) app.innerHTML = '<p class="muted">Opening…</p>';
     return call({ action: "list" }).then(function (j) { if (t !== turn) return; L = j; $("me").textContent = j.me; drawHome(); }, function (err) { if (t === turn) oops(err); });
   }
-  function list(k) { return L.rows.filter(function (r) { return r.tile === k && (!role || r.position === role); }); }
+  function list(k) { return L.rows.filter(function (r) { return r.tile === k && (!role || r.position === role || (r.also || []).some(function (x) { return x.position === role; })); }); }
   function drawHome() {
     if (!tile) tile = ["decide", "final", "rec", "interview", "answer", "send", "papers"].filter(function (k) { return list(k).length; })[0] || "papers";
     var btn = function (x, i) {
@@ -151,7 +151,7 @@
     $("rows").innerHTML = "<h2>" + (q ? "Found " + rows.length : esc(x.t) + " (" + rows.length + ")") + "</h2>" + (q ? "" : '<p class="hint">' + esc(x.d) + ".</p>")
       + (rows.slice(0, shown).map(function (r) {
         var says = [r.hr ? "HR: " + r.hr : "", r.ai ? "AI: " + r.ai : ""].filter(Boolean).join(" · ");
-        return '<div class="who"><span class="n">' + esc(r.name) + "<small>" + esc([r.position, r.on ? "applied " + day(r.on) : "", q ? r.stage : ""].filter(Boolean).join(" · ")) + "</small>" + (r.meet ? '<small class="meet">Interview ' + esc(day(r.meet, 1)) + "</small>" : "") + (says ? "<small>" + esc(says) + "</small>" : "") + '</span><a class="btn' + (r.tile === "closed" || r.tile === "old" ? "" : " pri") + '" href="#a=' + esc(r.id) + '">' + (r.tile === "closed" ? "Open" : esc(r.next)) + "</a></div>";
+        return '<div class="who"><span class="n">' + esc(r.name) + "<small>" + esc([r.position, r.on ? "applied " + day(r.on) : "", r.hired || (q ? r.stage : "")].filter(Boolean).join(" · ")) + "</small>" + (r.also ? "<small>Also applied: " + esc(r.also.map(function (x) { return [x.position, x.on ? day(x.on) : ""].filter(Boolean).join(", "); }).join("; ")) + "</small>" : "") + (r.meet ? '<small class="meet">Interview ' + esc(day(r.meet, 1)) + "</small>" : "") + (says ? "<small>" + esc(says) + "</small>" : "") + '</span><a class="btn' + (r.tile === "closed" || r.tile === "old" ? "" : " pri") + '" href="#a=' + esc(r.id) + '">' + (r.tile === "closed" ? "Open" : esc(r.next)) + "</a></div>";
       }).join("") || "<p>Nobody here now.</p>") + (rows.length > shown ? '<button type="button" data-do="more">Show more</button>' : "");
   }
 
@@ -373,7 +373,7 @@
       if (!val("n-role")) return need("Choose the position applied for.");
       return call({ action: "add", key: addKey, name: val("n-name"), roleId: val("n-role"), mobile: val("n-mobile"), email: val("n-email"), source: val("n-src"), anyway: !!$("anyway") }).then(function (j) { L = null; close(); turn += 1; history.pushState(null, "", "#a=" + j.id); return open(j.id).then(function () { if (A) papersWin(); }); }, function (err) {
         if (err.code !== "twin") throw err;
-        $("twins").innerHTML = '<div class="msg err" id="anyway" role="alert">This person may already be on file. Open the record, or press Add again if it is somebody else.</div>' + err.twins.map(function (x) { return '<div class="who"><span class="n">' + esc(x.name) + "<small>" + esc([x.position, x.on ? day(x.on) : "", x.stage].filter(Boolean).join(" · ")) + '</small></span><a class="btn" href="#a=' + esc(x.id) + '">Open</a></div>'; }).join("");
+        $("twins").innerHTML = '<div class="msg err" id="anyway" role="alert">This person may already be on file. Open the record, or press Add again if it is somebody else.</div>' + err.twins.map(function (x) { return '<div class="who"><span class="n">' + esc(x.name) + "<small>" + esc([x.position, x.on ? day(x.on) : "", x.stage].filter(Boolean).join(" · ")) + '</small></span>' + (x.id ? '<a class="btn" href="#a=' + esc(x.id) + '">Open</a>' : "") + "</div>"; }).join("");
       });
     },
     edit: editWin,

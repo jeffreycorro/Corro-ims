@@ -87,7 +87,7 @@ function defaultStore() {
     async linksOf(id) { return (await get(LINKS, "ref_id=eq." + enc(id) + "&select=*&order=created_at.asc&limit=100")) || []; },
     async link(id) { return ((await get(LINKS, "id=eq." + enc(id) + "&select=*")) || [])[0] || null; },
     async employees() {
-      const f = ["name", "empNo", "status", "separatedOn", "rehireDate", "dateHired", "project", "deleted", "dept", "position"];
+      const f = ["name", "empNo", "status", "separatedOn", "rehireDate", "dateHired", "project", "deleted", "dept", "position", "mobile"];
       return (await get(DOCS, "collection=eq.employees&select=id," + f.map(function (x) { return x + ":data->>" + x; }).join(","))) || [];
     },
     async tombstones() { const r = await supabase.getDoc("meta", "employeeTombstones"); return (r && r.data && r.data.byId) || {}; },
@@ -186,11 +186,11 @@ function makeHandler(deps) {
   }
 
   async function list(who, event) {
-    let got = await Promise.all([store.applicants(), store.links(), store.roles()]);
-    if (await fileAll(who, event, got[1])) got = (await Promise.all([store.applicants(), store.links()])).concat([got[2]]);
+    let got = await Promise.all([store.applicants(), store.links(), store.roles(), store.employees()]);
+    if (await fileAll(who, event, got[1])) got = (await Promise.all([store.applicants(), store.links()])).concat([got[2], got[3]]);
     const by = {};
     got[1].forEach(function (r) { if (r.ref_id) (by[r.ref_id] = by[r.ref_id] || []).push(brief(r, event)); });
-    const rows = got[0].map(function (a) { return lib.rowOf(a, (by[a.id] || []).concat(by[a.hiredEmpId] || []), now()); }).sort(function (x, y) { return x.on < y.on ? 1 : x.on > y.on ? -1 : x.name.localeCompare(y.name); });
+    const rows = lib.oncePerPerson(got[0].map(function (a) { return lib.rowOf(a, (by[a.id] || []).concat(by[a.hiredEmpId] || []), now(), got[3]); })).sort(function (x, y) { return x.on < y.on ? 1 : x.on > y.on ? -1 : x.name.localeCompare(y.name); });
     return json(200, { ok: true, me: who.name, tiles: lib.TILES, rows: rows, roles: rolesOf(got[2]), sources: lib.SOURCES });
   }
   function rolesOf(all) { return all.filter(function (r) { return str(r.title).trim(); }).map(function (r) { return { id: r.id, title: str(r.title) }; }).sort(function (x, y) { return x.title.localeCompare(y.title); }); }
@@ -198,11 +198,11 @@ function makeHandler(deps) {
   async function one(who, event, id) {
     let rows = await store.linksOf(id);
     if (await fileAll(who, event, rows)) rows = await store.linksOf(id);
-    const got = await Promise.all([store.applicant(id), store.applicants(), store.roles(), store.exams()]);
+    const got = await Promise.all([store.applicant(id), store.applicants(), store.roles(), store.exams(), store.employees()]);
     if (!got[0]) return gone();
     const a = got[0].a, role = got[2].filter(function (r) { return r.id === a.roleId; })[0] || null;
     const mine = a.hiredEmpId ? (await store.linksOf(a.hiredEmpId)).map(function (r) { return brief(r, event); }) : [];
-    const ls = rows.map(function (r) { return brief(r, event); }), at = lib.placeOf(a, ls.concat(mine), now()), p = page.progressOf(a, ls);
+    const ls = rows.map(function (r) { return brief(r, event); }), was = page.hiredAmong(a, got[1], got[4]), at = was ? { tile: "closed", k: "none" } : lib.placeOf(a, ls.concat(mine), now()), p = page.progressOf(a, ls);
     const sheet = hire.sheetOf(a, rows), input = review.inputOf(a, rows, role);
     const signed = async function (path) { try { return await store.fileUrl(path); } catch (e) { return ""; } };
     const face = /^\/\.netlify\/functions\/files\?path=([^&#]+)$/.exec(sheet.photo);
@@ -210,7 +210,7 @@ function makeHandler(deps) {
     await Promise.all(sheet.docs.map(async function (d) { if (d.path) { d.pic = /\.(jpe?g|png|webp)$/i.test(d.path); d.url = await signed(d.path); delete d.path; } }));
     const last = (a.interviews || []).slice(-1)[0] || {}, first = a.initialInterview || {};
     return json(200, {
-      ok: true, me: who.name, id: a.id, tile: at.tile, k: at.k, link: at.id || "", next: lib.NEXT[at.k],
+      ok: true, me: who.name, id: a.id, tile: at.tile, k: at.k, link: at.id || "", next: was ? lib.hiredText(was) : lib.NEXT[at.k],
       missing: a.hiredEmpId ? [] : page.missingPapers(a), needs: ["govid"].concat(/driver|operator/i.test(str(a.position)) ? ["license"] : []),
       steps: { papers: page.papersIn(a), send: !!(p.apply.done || p.talked || p.judged), answer: !!((p.apply.done && (p.exam.done || p.examined) && !p.mark) || p.talked || p.judged), interview: p.talked, rec: p.judged, final: p.finished, decide: /^(offer|hired|rejected)$/i.test(str(a.stage)) },
       board: at.tile === "offer" ? at.k : a.hiredEmpId && (a.decision || {}).how === "hire" ? page.boardStep(a, mine).k : "",
@@ -235,7 +235,8 @@ function makeHandler(deps) {
     const out = lib.editPatch(base, Object.assign({ name: "" }, set), await store.roles());
     if (out.status !== 200) return no(out);
     if (!out.next.roleId) return bad(400, "bad_request", "Choose the position applied for.");
-    const like = lib.twins(out.next, await store.applicants());
+    const like = lib.twins(out.next, await store.applicants()).concat((await store.employees()).filter(function (e) { return !e.deleted && page.samePerson(out.next, e); }).slice(0, 3)
+      .map(function (e) { return { id: "", name: str(e.name), position: str(e.position), stage: "Has a 201, employee No. " + str(e.empNo), on: str(e.dateHired).slice(0, 10) }; }));
     if (like.length && body.anyway !== true) return json(409, { code: "twin", error: "This person may already be on file.", twins: like });
     await store.add(lib.stamp(base, out.next, who.name, now()));
     return json(200, { ok: true, id: id });
