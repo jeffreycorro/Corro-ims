@@ -291,11 +291,11 @@ test("HR adds the papers first; the applicant's page asks for none and uses a ph
   a.noPapers = "";
   for (const b of [{ action: "packet", refId: "a1", apply: true }, { action: "create", kind: "apply", refId: "a1" }]) assert.equal((await w.post(b)).body.code, "papers_first");
   assert.equal(w.rows.length, 0);
-  Object.assign(a, { resumeLink: "https://drive.google.com/cv", docs: { tor: { s: "on", links: [{ url: "https://drive.google.com/tor" }] } } });
+  Object.assign(a, { resumeLink: "https://drive.google.com/cv", docs: { tor: { s: "on", links: [{ url: "https://drive.google.com/tor" }] }, govid: { link: "https://drive.google.com/id" } } });
   const l = await w.make({ kind: "apply", refId: "a1" });
   const seen = (await w.post({ action: "view", token: l.token })).body;
   assert.deepEqual(seen.uploads.map((u) => u.k), ["photo"]);
-  assert.deepEqual(seen.onFile, { papers: ["Resume or biodata", "TOR or diploma"], photo: false });
+  assert.deepEqual(seen.onFile, { papers: ["Resume or biodata", "TOR or diploma", "Valid ID"], photo: false });
   const send = () => w.post({ action: "submit", token: l.token, draft: { form: { lastName: "Reyes", firstName: "Ana", mobile: "0917", address: "Lahug", position: "Mason" } }, signedName: "Ana Reyes", signature: SIG, agree: true, privacy: true });
   assert.match((await send()).body.error, /photo/);
   a.docs.photo = { link: "/.netlify/functions/files?path=x.jpg" };
@@ -483,8 +483,9 @@ test("HR is told one next step at a time", () => {
   const k = (a, links) => page.nextStep(a, links || []).k;
   const done = (kind, by) => ({ kind, by, status: "Done" });
   assert.equal(k({ stage: "Applied" }), "papers");
-  assert.equal(k({ stage: "Applied", docs: { initint: { link: "u" }, tor: { s: "on", links: [] } } }), "papers", "HR's own papers, or a tick without a file, do not count");
-  for (const a of [{ resumeLink: "u" }, { noPapers: "HR" }, { docs: { tor: { links: [{ url: "u" }] } } }]) assert.equal(k({ stage: "Applied", ...a }), "send");
+  const on = (...keys) => ({ docs: Object.fromEntries(keys.map((x) => [x, { links: [{ url: "u" }] }])) });
+  for (const a of [{ resumeLink: "u" }, on("tor", "initint"), { docs: { govid: { s: "on", links: [] } } }, { position: "Driver", ...on("govid") }]) assert.equal(k({ stage: "Applied", ...a }), "papers");
+  for (const a of [{ noPapers: "HR" }, on("govid"), on("license"), { position: "Backhoe Operator", ...on("license") }]) assert.equal(k({ stage: "Applied", ...a }), "send");
   assert.equal(k({ stage: "Applied", initialInterview: { status: "Scheduled" } }, [{ kind: "apply", status: "Open", url: "u", id: "h" }]), "wait");
   assert.equal(k({ stage: "Applied" }, [{ ...done("exam"), toMark: true, id: "h" }]), "mark");
   assert.equal(k({ stage: "Applied" }, [done("apply")]), "talk");
@@ -494,7 +495,7 @@ test("HR is told one next step at a time", () => {
   assert.equal(k({ stage: "Rejected" }), "none");
   assert.equal(k({ stage: "Interview", initialInterview: { status: "Failed" } }), "decide");
   assert.equal(k({ stage: "Interview", initialInterview: { status: "No-show" } }), "decide");
-  assert.equal(k({ stage: "Interview", initialInterview: { status: "Rescheduled" }, resumeLink: "u" }), "send");
+  assert.equal(k({ stage: "Interview", initialInterview: { status: "Rescheduled" }, noPapers: "HR" }), "send");
 });
 
 test("an exam filed on the applicant counts once, also when its link id was lost; a retake still shows", () => {
