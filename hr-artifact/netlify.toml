@@ -179,6 +179,12 @@
   to = "/notice.html"
   status = 200
 
+# One signature on the signing tablet, for HR's own window: corcondev-hr.netlify.app/pad#t=<token>
+[[redirects]]
+  from = "/pad"
+  to = "/pad.html"
+  status = 200
+
 # Contract signing in order (employee, president, witness): corcondev-hr.netlify.app/contract#c=<id>&t=<token>
 [[redirects]]
   from = "/contract"
