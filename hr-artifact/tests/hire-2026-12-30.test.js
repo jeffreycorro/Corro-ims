@@ -358,7 +358,7 @@ test("the interview view on the second site opens one interview, for a limited t
 test("the second site holds only its own pages and pictures", () => {
   const site = path.join(__dirname, "../applicant-site");
   require("node:child_process").execFileSync(process.execPath, [path.join(site, "build.js")]);
-  assert.deepEqual(fs.readdirSync(path.join(site, "dist")).sort(), ["_redirects", "ask-poster.html", "ask.html", "committee.html", "desk.html", "exam-art", "favicon.svg", "hire.html", "hr-qr.js", "index.html", "present.html", "presentations.html", "robots.txt", "slides-draw.js", "slides-mark.png", "slides-room.js", "staff.html"]);
+  assert.deepEqual(fs.readdirSync(path.join(site, "dist")).sort(), ["_redirects", "ask-poster.html", "ask.html", "committee.html", "desk.html", "exam-art", "favicon.svg", "hire.html", "hr-qr.js", "hr-screen.js", "index.html", "present.html", "presentations.html", "robots.txt", "slides-draw.js", "slides-mark.png", "slides-room.js", "staff.html"]);
   const html = fs.readFileSync(path.join(site, "dist/hire.html"), "utf8");
   assert.match(html, /fetch\("\/api\/hire"/);
   assert.match(fs.readFileSync(path.join(site, "netlify.toml"), "utf8"), /from = "\/api\/hire"\s+to = "https:\/\/corcondev-hr\.netlify\.app\/\.netlify\/functions\/hire"/);

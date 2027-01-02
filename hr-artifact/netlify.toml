@@ -69,6 +69,10 @@
 [functions.hire]
   timeout = 26
 
+# Send to screen (2027-01-02)
+[functions.screen]
+  timeout = 20
+
 # The hiring committee's page on the second site (2027-01-02)
 [functions.committee]
   timeout = 26
@@ -150,7 +154,8 @@
   for = "/*"
   [headers.values]
     X-Robots-Tag = "noindex, nofollow"
-    X-Frame-Options = "DENY"
+    # The signing tablet (/screen) shows this site's own pages in a frame (2027-01-02).
+    X-Frame-Options = "SAMEORIGIN"
     Referrer-Policy = "no-referrer"
     X-Content-Type-Options = "nosniff"
     Cache-Control = "no-store"
@@ -165,6 +170,12 @@
 [[redirects]]
   from = "/report"
   to = "/report.html"
+  status = 200
+
+# Send to screen, the office tablet: corcondev-hr.netlify.app/screen (paired with a code).
+[[redirects]]
+  from = "/screen"
+  to = "/screen.html"
   status = 200
 
 # Employee signing page: corcondev-hr.netlify.app/sign#t=<token> (no login).

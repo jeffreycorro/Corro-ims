@@ -41,6 +41,7 @@
   .steps{list-style:none;display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:12px 0;padding:0}
   .steps li{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-weight:600;font-size:14px;color:var(--muted)}.steps li b{display:block;font-size:12px}
   .steps li.done{color:var(--ok);background:#f1f9f4;border-color:#bfe0cb}.steps li.here{color:#fff;background:var(--brand);border-color:var(--brand)}
+  .steps.five{grid-template-columns:repeat(5,1fr)}
   .next{border:2px solid var(--brand)}.next h2{font-size:19px}.next .pri{font-size:18px;min-height:54px;padding:12px 24px}
   .cols{display:grid;grid-template-columns:minmax(290px,360px) minmax(0,1fr);gap:14px;align-items:start}
   .head{display:flex;gap:14px;align-items:center}.head img{width:92px;height:92px;object-fit:cover;border-radius:12px;border:1px solid var(--line);flex:0 0 auto}
@@ -61,7 +62,7 @@
   .over .body{flex:1;overflow:auto;-webkit-overflow-scrolling:touch}.over iframe{border:0;width:100%;height:100%;display:block;background:#fff}.over img{max-width:100%;display:block;margin:0 auto}.over audio{display:block;width:calc(100% - 32px);margin:24px 16px}
   :focus-visible{outline:3px solid #6d8fd6;outline-offset:2px}
   @media (max-width:900px){.tiles{grid-template-columns:repeat(3,1fr)}.cols{grid-template-columns:1fr}}
-  @media (max-width:560px){.tiles{grid-template-columns:repeat(2,1fr)}.tile{min-height:112px}.tile small{display:none}.find{grid-template-columns:1fr}.steps{grid-template-columns:repeat(3,1fr)}.next .pri{width:100%}}
+  @media (max-width:560px){.tiles{grid-template-columns:repeat(2,1fr)}.tile{min-height:112px}.tile small{display:none}.find{grid-template-columns:1fr}.steps,.steps.five{grid-template-columns:repeat(3,1fr)}.next .pri{width:100%}}
 </style>
 </head>
 <body>
@@ -69,6 +70,7 @@
 <main id="app"><p class="muted">Opening…</p></main>
 <dialog id="dlg"><div class="in"></div></dialog>
 <script src="/hr-qr.js"></script>
+<script src="/hr-screen.js"></script>
 <script>
 /* The hiring committee's page (2027-01-02), on the second HR site only. Tiles
    say how many applicants wait at each step; an applicant's page has one Next
@@ -107,7 +109,7 @@
   function wall(err) {
     $("me").textContent = "";
     var mine = err.code === "not_granted";
-    app.innerHTML = '<section class="card"><h1>' + (mine ? "For the hiring committee" : "Please sign in") + "</h1><p>" + (mine ? esc(err.message) : "Sign in on the staff page with your employee number and PIN, then press Open hiring.") + '</p><p class="hint">HR can also open this page from the HR portal, under Paperless Hiring.</p><a class="btn pri" style="display:inline-block" href="/staff">Open the staff page</a></section>';
+    app.innerHTML = '<section class="card"><h1>' + (mine ? "For the hiring committee" : "Please sign in") + "</h1><p>" + (mine ? esc(err.message) : "Committee members sign in with their employee number and PIN, then press Open hiring. The owner and HR use their HR portal email.") + '</p><div class="row"><a class="btn pri" href="/staff">Sign in with a PIN</a><a class="btn" href="https://corcondev-hr.netlify.app/go.html?to=hiring" rel="noreferrer">Owner or HR: sign in with email</a></div></section>';
   }
   function oops(err) {
     if (err.code === "signed_out" || err.code === "needs_reauth" || err.code === "not_granted") { close(); wall(err); return; }
@@ -163,13 +165,21 @@
     }, function (err) { if (t === turn) oops(err); });
   }
   function doneNow() { return { send: A.steps.send, answer: A.steps.answer, interview: A.steps.interview, rec: A.steps.rec, final: A.steps.final, decide: A.steps.decide }; }
+  /* from the go signal to the signed papers; the HR portal does these */
+  var BOARD = [["go", "Go signal"], ["make", "201 made"], ["start", "Onboarding sent"], ["sign", "New hire signs"], ["check", "Filed in the 201"]];
+  function boardRow() {
+    if (!A.board) return "";
+    var at = BOARD.map(function (x) { return x[0]; }).indexOf(A.board);
+    if (at < 0) at = BOARD.length;
+    return '<h3>Onboarding</h3><ol class="steps five">' + BOARD.map(function (x, i) { return '<li class="' + (i < at ? "done" : i === at ? "here" : "") + '"' + (i === at ? ' aria-current="step"' : "") + "><b>" + (i < at ? "✓ Done" : i === at ? "Now" : "Step " + (i + 1)) + "</b>" + x[1] + "</li>"; }).join("") + "</ol>";
+  }
   function qa(l) { return l.map(function (a) { return '<p><b class="pre">' + esc(a.q) + "</b>" + (a.r ? " <small>(" + esc(a.r) + " / 5)</small>" : "") + '<br><span class="pre">' + esc(a.a || "Nothing written") + "</span></p>"; }).join(""); }
   function pts(t, l) { return l && l.length ? "<b>" + t + '</b><ul class="pts">' + l.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>" : ""; }
-  function btn(act, text, cls) { return '<button type="button" class="' + (cls || "") + '" data-do="' + act + '">' + text + "</button>"; }
+  function btn(act, text, cls, of) { return '<button type="button" class="' + (cls || "") + '" data-do="' + act + '"' + (of ? ' data-of="' + esc(of) + '"' : "") + ">" + text + "</button>"; }
   function nextCard() {
     var k = A.k, main = { send: "send", wait: "show", mark: "mark", talk: "talk", enter: "enter", rec: "rec", final: "final", decide: "decide", follow: "meet", hold: "back" }[k];
-    var extra = { wait: btn("talk", "Interview now"), send: btn("talk", "Interview without it"), follow: btn("decide", "Close or keep for later"), hold: btn("decide", "Decide"), talk: A.steps.send ? "" : btn("send", "Send the link again") }[k] || "";
-    return '<section class="card next"><h2>' + (main ? "Next: " : "") + esc(A.next[0]) + '</h2><p>' + esc(A.next[1]) + "</p>" + (A.decision && k !== "decide" ? '<p class="hint pre">' + esc({ hire: "Hire", hold: "Keep for later", no: "Not hired" }[A.decision.how] + ", decided by " + A.decision.by + " on " + day(A.decision.on) + (A.decision.why ? ": " + A.decision.why : "")) + "</p>" : "")
+    var extra = { wait: btn("talk", "Interview now"), send: btn("talk", "Interview without it"), follow: btn("decide", "Close or keep for later"), final: btn("decide", "Decide without it"), make: btn("decide", "Change the decision"), hold: btn("decide", "Decide"), talk: A.steps.send ? "" : btn("send", "Send the link again") }[k] || "";
+    return '<section class="card next"><h2>' + (main ? "Next: " : "") + esc(A.next[0]) + '</h2><p>' + esc(A.next[1]) + "</p>" + (A.decision && k !== "decide" ? '<p class="hint pre">' + esc({ hire: "Go signal", hold: "Keep for later", no: "Not hired" }[A.decision.how] + " by " + A.decision.by + " on " + day(A.decision.on) + (A.decision.why ? ": " + A.decision.why : "")) + "</p>" : "")
       + '<div class="row">' + (main ? btn(main, k === "follow" ? "Set a new date" : esc(A.next[0]), "pri") : "") + extra + "</div></section>";
   }
   function drawOne() {
@@ -186,13 +196,13 @@
     app.innerHTML = '<div id="msg"></div><div class="row" style="margin-bottom:12px"><a class="btn" href="#">Back to all applicants</a></div>'
       + '<section class="card"><div class="head">' + (s.photo ? '<img alt="Photo of the applicant" src="' + esc(s.photo) + '">' : "") + "<div><h1>" + esc(f.name || "No name yet") + '</h1><p class="muted" style="margin:0">' + esc([f.position || "No position yet", f.appliedOn ? "applied " + day(f.appliedOn) : "", f.stage].filter(Boolean).join(" · ")) + "</p>"
       + (A.meet.at && /sched/i.test(A.meet.status) ? '<p style="margin:4px 0 0"><b>Interview ' + esc(day(A.meet.at, 1)) + "</b></p>" : "") + "</div></div></section>"
-      + '<ol class="steps">' + STEP.map(function (x, i) { return '<li class="' + (i === here ? "here" : d[x[0]] ? "done" : "") + '"' + (i === here ? ' aria-current="step"' : "") + "><b>" + (i === here ? "Now" : d[x[0]] ? "✓ Done" : "Step " + (i + 1)) + "</b>" + x[1] + "</li>"; }).join("") + "</ol>"
+      + '<ol class="steps">' + STEP.map(function (x, i) { return '<li class="' + (i === here ? "here" : d[x[0]] ? "done" : "") + '"' + (i === here ? ' aria-current="step"' : "") + "><b>" + (i === here ? "Now" : d[x[0]] ? "✓ Done" : A.board ? "Skipped" : "Step " + (i + 1)) + "</b>" + x[1] + "</li>"; }).join("") + "</ol>" + boardRow()
       + nextCard()
       + '<div class="cols"><div><section class="card"><div class="row" style="justify-content:space-between"><h2>Details</h2>' + (f.hired ? "" : btn("edit", "Change")) + "</div><dl>"
       + fact("Mobile", f.mobile ? '<a href="tel:' + esc(f.mobile.replace(/[^+\d]/g, "")) + '">' + esc(f.mobile) + "</a>" : "") + fact("Email", esc(f.email)) + fact("Address", esc(s.address)) + fact("Expected pay", esc(f.expected || s.expected)) + fact("Can start", esc(s.available)) + fact("Willing to go to any site", esc(s.sites)) + fact("Where they heard of us", esc(f.source)) + "</dl>"
       + (bio ? "<details><summary>Work, education and skills</summary><dl>" + s.work.map(function (w) { return fact(esc([w.from, w.to].filter(Boolean).join(" to ") || "Work"), esc([w.position, w.company, w.reason ? "Left: " + w.reason : ""].filter(Boolean).join("\n"))); }).join("") + fact("Education", esc(s.education)) + fact("Skills and licenses", esc(s.skills)) + fact("Languages", esc(s.languages)) + s.refs.map(function (r) { return fact("Reference", esc([r.name, r.relation, r.mobile].filter(Boolean).join("\n"))); }).join("") + "</dl></details>" : "")
       + (A.role && (A.role.purpose || A.role.competencies.length) ? "<details><summary>About this position</summary>" + (A.role.purpose ? '<p class="pre">' + esc(A.role.purpose) + "</p>" : "") + pts("Looking for", A.role.competencies) + pts("Qualifications", A.role.quals) + "</details>" : "") + "</section>"
-      + '<section class="card"><h2>Documents (' + s.docs.length + ')</h2><ul class="docs">' + (s.docs.map(function (x, i) { return "<li>" + (x.id || x.pic || x.audio ? '<button type="button" data-doc="' + i + '">' : '<a target="_blank" rel="noopener noreferrer" href="' + esc(x.url) + '">') + esc(x.t) + (x.on ? "<small>" + esc(day(x.on)) + "</small>" : "") + (x.id || x.pic || x.audio ? "</button>" : "</a>") + "</li>"; }).join("") || '<li class="hint">Nothing yet. Files the applicant sends show here.</li>') + "</ul></section>"
+      + '<section class="card"><h2>Documents (' + s.docs.length + ')</h2><ul class="docs">' + (s.docs.map(function (x, i) { return "<li>" + (x.id || x.pic || x.audio ? '<button type="button" data-doc="' + i + '">' : '<a target="_blank" rel="noopener noreferrer" href="' + esc(x.url) + '">') + esc(x.t) + (x.on ? "<small>" + esc(day(x.on)) + "</small>" : "") + (x.id || x.pic || x.audio ? "</button>" : "</a>") + (x.audio && (s.docs[i + 1] || {}).of !== x.of ? btn("unrec", "Delete this recording", "", x.of) : "") + "</li>"; }).join("") || '<li class="hint">Nothing yet. Files the applicant sends show here.</li>') + "</ul></section>"
       + (A.twins.length ? '<section class="card"><h2>Applied before?</h2><p class="hint">Same name, number or email.</p>' + A.twins.map(function (x) { return '<div class="who"><span class="n">' + esc(x.name) + "<small>" + esc([x.position, x.on ? day(x.on) : "", x.stage].filter(Boolean).join(" · ")) + '</small></span><a class="btn" href="#a=' + esc(x.id) + '">Open</a></div>'; }).join("") + "</section>" : "") + "</div>"
       + '<div><section class="card"><h2>What they say</h2><div class="says2"><div class="says" id="ai"></div><div class="says"><h3>HR recommendation</h3>' + (s.hr ? '<span class="v">' + esc(s.hr.verdict || "No verdict yet") + (s.hr.rating ? " · " + esc(s.hr.rating) + " / 5" : "") + "</span>" + (s.hr.notes ? '<p class="pre">' + esc(s.hr.notes) + "</p>" : "") + (s.hr.by ? '<small class="muted">' + esc(s.hr.by) + "</small>" : "") : '<p class="hint">Not written yet.</p>') + (A.steps.interview && !f.hired ? '<div style="margin-top:8px">' + btn("rec", s.hr ? "Change it" : "Write it") + "</div>" : "") + "</div></div>"
       + "<h3>Committee</h3>" + (A.said.map(function (x) { return '<div class="ex"><span><b>' + esc(x.by) + "</b>" + (x.note ? '<br><span class="pre">' + esc(x.note) + "</span>" : "") + '</span><b class="' + (x.say === "Hire" ? "good" : x.say === "Do not hire" ? "low" : "") + '" style="white-space:nowrap">' + esc(x.say) + "</b></div>"; }).join("") || '<p class="hint">No member has given an opinion yet.</p>')
@@ -253,11 +263,12 @@
       + t("exam", "Exam", p.exam, !p.exam && (c.test === "needed" || (c.own && c.test !== "waived")), '<select id="p-examId" aria-label="Which exam">' + opts(c.exams, c.exam, "Which exam…") + "</select>" + (c.test === "no" && !c.own ? '<small class="muted">This position does not need a written test. Tick it to give one anyway.</small>' : c.test === "waived" ? '<small class="muted">HR waived the written test. Tick it to give one anyway.</small>' : ""))
       + t("ask", "Interview questions", p.ask, !p.ask, '<select id="p-guideId" aria-label="Questions for which job">' + opts(c.guides, c.guide, "Questions for which job…") + "</select>"), btn("send-go", "Make the link", "pri"));
   }
+  hrScreen.via = function (does, job, screen) { return call({ action: "screen", id: job.of, link: job.link, does: does, screen: screen }); };
   function showWin(links) {
     var l = links[0], part = links.map(function (x) { return { apply: "fill in your bio-data with a photo", exam: "take your exam", interview: "answer the interview questions" }[x.kind]; }).join(", then ");
     var msg = "CORCONDEV HR: please open this link to " + part + ": " + l.url, here = l.url.replace("#t=", "#p=1&t="), qr = "";
     try { qr = window.hrQr.svg(here, { px: 220, title: "QR code for the office iPad" }); } catch (e) { qr = ""; }
-    ask("The link for " + A.f.name, '<p><b>1.</b> Send it: copy the message and paste it in a text, Messenger or email.</p><div class="f"><textarea id="link-msg" readonly aria-label="Message to send">' + esc(msg) + '</textarea></div><div class="row">' + btn("copy", "Copy the message", "pri") + (A.f.mobile ? '<a class="btn" href="sms:' + esc(A.f.mobile.replace(/[^+\d]/g, "")) + "?&body=" + encodeURIComponent(msg) + '">Text it from this phone</a>' : "") + '</div><p style="margin-top:16px"><b>2.</b> Or, if they are here, scan this with the office iPad.</p><div class="qr">' + qr + "</div>", "", "Done");
+    ask("The link for " + A.f.name, '<p><b>1.</b> Send it: copy the message and paste it in a text, Messenger or email.</p><div class="f"><textarea id="link-msg" readonly aria-label="Message to send">' + esc(msg) + '</textarea></div><div class="row">' + btn("copy", "Copy the message", "pri") + (A.f.mobile ? '<a class="btn" href="sms:' + esc(A.f.mobile.replace(/[^+\d]/g, "")) + "?&body=" + encodeURIComponent(msg) + '">Text it from this phone</a>' : "") + '</div><p style="margin-top:16px"><b>2.</b> Or, if they are here, scan this with the office iPad.</p><div class="qr">' + qr + "</div>" + hrScreen.slot({ link: l.id, of: A.id }), "", "Done");
   }
   function recWin() {
     var r = A.rec;
@@ -267,7 +278,7 @@
   function decideWin() {
     how = "";
     var s = A.sheet;
-    ask("Decide on " + A.f.name, '<p class="hint">' + esc([s.hr && s.hr.verdict ? "HR: " + s.hr.verdict : "", A.review ? "AI: " + A.review.verdict : "", A.said.length ? "Committee: " + A.said.map(function (x) { return x.by + ", " + x.say.toLowerCase(); }).join("; ") : ""].filter(Boolean).join(" · ") || "No recommendation is on file yet.") + '</p><div class="pick" id="how">' + [["hire", "Hire"], ["hold", "Keep for later"], ["no", "Do not hire"]].map(function (x) { return '<button type="button" data-how="' + x[0] + '" aria-pressed="false">' + x[1] + "</button>"; }).join("") + '</div><p id="how-say" class="hint" aria-live="polite"></p>' + box("d-why", "Why", '<textarea id="d-why"></textarea>') + '<p class="hint">Nothing is sent to the applicant. Your name is kept with the decision.</p>', btn("decide-go", "Save the decision", "pri"));
+    ask("Decide on " + A.f.name, '<p class="hint">' + esc([s.hr && s.hr.verdict ? "HR: " + s.hr.verdict : "", A.review ? "AI: " + A.review.verdict : "", A.said.length ? "Committee: " + A.said.map(function (x) { return x.by + ", " + x.say.toLowerCase(); }).join("; ") : ""].filter(Boolean).join(" · ") || "No recommendation is on file yet.") + '</p><div class="pick" id="how">' + [["hire", "Go, hire"], ["hold", "Keep for later"], ["no", "Do not hire"]].map(function (x) { return '<button type="button" data-how="' + x[0] + '" aria-pressed="false">' + x[1] + "</button>"; }).join("") + '</div><p id="how-say" class="hint" aria-live="polite"></p>' + box("d-why", "Why", '<textarea id="d-why"></textarea>') + '<p class="hint">Nothing is sent to the applicant. Your name is kept with the decision.</p>', btn("decide-go", "Save the decision", "pri"));
   }
   function meetWin() {
     ask("Set the interview date", inp("m-at", "Date and time", "", 'type="datetime-local"') + inp("m-why", "Reason, if it was moved", ""), btn("meet-go", "Save the date", "pri"));
@@ -346,12 +357,17 @@
     "rec-save": function () { return sendRec(false); },
     "rec-go": function () { return sendRec(true); },
     decide: decideWin,
-    "decide-go": function () { return how ? call({ action: "decide", id: A.id, how: how, why: val("d-why") }).then(saved({ hire: "Saved. HR makes the 201 next, in the HR portal.", hold: "Saved under On hold.", no: "Saved under Closed." }[how])) : need("Choose one of the three."); },
+    "decide-go": function () { return how ? call({ action: "decide", id: A.id, how: how, why: val("d-why") }).then(saved({ hire: "Go signal given. HR sees it on the HR Dashboard and starts the onboarding.", hold: "Saved under On hold.", no: "Saved under Closed." }[how])) : need("Choose one of the three."); },
     back: function () { return call({ action: "decide", id: A.id, how: "back" }).then(saved("Back in the process.")); },
     meet: meetWin,
     "meet-go": function () { return call({ action: "meet", id: A.id, at: val("m-at"), reason: val("m-why") }).then(saved("The new date is saved. Tell the applicant.")); },
     say: function () { return call({ action: "say", id: A.id, say: document.querySelector("[data-say][aria-pressed=true]").dataset.say, note: val("say-note") }).then(saved("Your opinion is saved.")); },
     ai: function () { review(true); },
+    unrec: function (b) {
+      var of = b.dataset.of, n = A.sheet.docs.filter(function (x) { return x.audio && x.of === of; }).length;
+      ask("Delete this recording?", "<p>" + (n > 1 ? "All " + n + " parts of it" : "It") + " will be deleted for good. Nobody can bring it back. The written answers and ratings stay, and the paper will say who deleted the recording and when.</p>", btn("unrec-go", "Delete it for good", "pri", of), "Keep it");
+    },
+    "unrec-go": function (b) { return call({ action: "unrecord", id: A.id, link: b.dataset.of }).then(saved("The recording is deleted.")); },
   };
   function sendRec(go) { return call({ action: "rec", id: A.id, verdict: val("r-v"), rating: val("r-r"), why: val("r-why"), go: go }).then(saved(go ? "Saved. Ready for the final interview." : "Saved.")); }
   function press(group, b) { document.querySelectorAll(group).forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); }); }
@@ -364,7 +380,7 @@
     if (d.tile) { tile = d.tile; find = ""; shown = 40; drawHome(); $("rows").scrollIntoView({ block: "nearest" }); }
     else if (d.doc) showDoc(A.sheet.docs[+d.doc]);
     else if (d.say) { press("[data-say]", b); $("say-more").hidden = false; }
-    else if (d.how) { how = d.how; $("dmsg").innerHTML = ""; press("[data-how]", b); $("how-say").textContent = { hire: "HR will see this applicant under To hire and make the 201.", hold: "The applicant stays on file under On hold.", no: "The applicant moves to Closed. Write why." }[how]; }
+    else if (d.how) { how = d.how; $("dmsg").innerHTML = ""; press("[data-how]", b); $("how-say").textContent = { hire: "HR gets the go signal and moves this applicant to onboarding.", hold: "The applicant stays on file under On hold.", no: "The applicant moves to Closed. Write why." }[how]; }
     else if (d.stop || d.do) {
       var run = d.stop ? function () {
         if (b.dataset.sure) return call({ action: "stop", id: A.id, link: A.links[+d.stop].id }).then(saved("That link no longer opens."));

@@ -30,7 +30,7 @@ const TILES = [
   { k: "rec", t: "Recommend", d: "Interviewed. Write the recommendation" },
   { k: "final", t: "Final interview", d: "Recommended. Ready for the final" },
   { k: "decide", t: "Decide", d: "Final interview done. Hire or not" },
-  { k: "offer", t: "To hire", d: "Accepted. HR makes the 201" },
+  { k: "offer", t: "Go signal: onboarding", d: "Somebody said go. HR is bringing them in" },
   { k: "follow", t: "Follow up", d: "Did not come, or did not pass" },
   { k: "hold", t: "On hold", d: "Kept for later" },
   { k: "old", t: "Older applicants", d: "No movement for 60 days" },
@@ -44,9 +44,12 @@ const NEXT = {
   enter: ["Continue the interview", "An interview was started. Go back to it. What was typed is saved."],
   rec: ["Write the recommendation", "The interview is done. What the interviewer said is filled in for you."],
   final: ["Start the final interview", "Everything is ready. Press this when the applicant is in front of the one who decides."],
-  decide: ["Decide", "The final interview is finished. Hire, keep for later, or do not hire."],
+  decide: ["Decide", "The final interview is finished. Give the go signal, keep for later, or do not hire."],
   follow: ["Interview again or close", "The applicant did not come to the interview, or did not pass it."],
-  offer: ["Waiting for HR", "HR opens this applicant in the HR portal and presses Hire and create the 201."],
+  make: ["HR makes the 201", "HR sees the go signal on the HR Dashboard and makes the 201 from there."],
+  start: ["HR starts the onboarding", "The 201 is made. HR sends one link for the details, requirements and company documents."],
+  sign: ["The new hire signs", "The onboarding link is out. The new hire answers and signs it."],
+  check: ["HR checks and files", "The new hire signed. HR checks it and files it to the 201."],
   hold: ["Put back in the process", "This applicant is kept for later."],
   none: ["Closed", "There is nothing to do."],
 };
@@ -85,8 +88,8 @@ function setMember(doc, empId, on) {
 
 function placeOf(a, links, now) {
   const stage = str(a.stage).trim();
+  if (page.onBoard(a, links, now.getTime())) return { tile: "offer", k: page.boardStep(a, links).k };
   if (/^(hired|rejected|archived)$/i.test(stage)) return { tile: "closed", k: "none" };
-  if (/^offer$/i.test(stage)) return { tile: "offer", k: "offer" };
   if (/^on hold$/i.test(stage)) return { tile: "hold", k: "hold" };
   const n = page.nextStep(a, links);
   const k = n.k === "decide" && !page.progressOf(a, links).finished ? "follow" : n.k;
