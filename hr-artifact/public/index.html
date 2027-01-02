@@ -20890,7 +20890,7 @@ async function appEditor(id){
             +' · Script: '+(guide?(guide.items||[]).length+" questions":"<b>not written yet</b>")+'</div>':"")
         + '<div class="grid3">'
         + '<div class="f"><label>Applied on</label><input id="a-date" type="date" value="'+esc(a.appliedOn)+'"></div>'
-        + '<div class="f"><label>Source</label><select id="a-src">'+["Walk-in","Email","Referral","Facebook / Online","JobStreet","PESO / LGU","School","Agency"].map(x=>'<option'+(a.source===x?" selected":"")+'>'+x+'</option>').join("")+'</select></div>'
+        + '<div class="f"><label>Source</label><select id="a-src">'+["Walk-in","Mynimo","Email","Referral","Facebook / Online","JobStreet","PESO / LGU","School","Agency"].map(x=>'<option'+(a.source===x?" selected":"")+'>'+x+'</option>').join("")+'</select></div>'
         + '<div class="f"><label>Expected pay</label><input id="a-exp" value="'+esc(a.expected)+'" placeholder="e.g. ₱18,000/mo"></div>'
         + '</div>'
         + '<div class="grid3">'
