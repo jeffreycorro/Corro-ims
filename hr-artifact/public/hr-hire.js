@@ -74,6 +74,8 @@
 
   /* ---- what comes back, put on the applicant ---- */
 
+  var DECIDED = { hire: "Offer", hold: "On Hold", no: "Rejected" };
+
   function fullName(f) { return str(f.lastName) + ", " + str(f.firstName) + (f.middleName ? " " + f.middleName : ""); }
 
   function moveTo(a, stage, from) { if (!a.stage || from.indexOf(a.stage) >= 0) a.stage = stage; }
@@ -88,6 +90,12 @@
     if (!n.resumeLink && cv && cv.length) n.resumeLink = "/.netlify/functions/files?path=" + encodeURIComponent(cv[cv.length - 1].path);
     var face = (got.result.uploads || {}).photo;
     if (face && face.length) n.photoLink = "/.netlify/functions/files?path=" + encodeURIComponent(face[face.length - 1].path);
+    /* kept by the 201's own row, so they follow the person there when hired */
+    var certs = ((got.result.uploads || {}).certs || []).map(function (f, i) { return { url: "/.netlify/functions/files?path=" + encodeURIComponent(f.path), title: "Certificate " + (i + 1), on: got.result.on }; });
+    if (certs.length) {
+      var had = (n.docs || {}).certs || {}, old = Array.isArray(had.links) ? had.links : [], more = certs.filter(function (x) { return !old.some(function (y) { return y && y.url === x.url; }); });
+      n.docs = Object.assign({}, n.docs, { certs: Object.assign({ expiry: "" }, had, { s: "on", link: had.link || certs[0].url, filed: had.filed || got.result.on, links: old.concat(more) }) });
+    }
     n.application = { linkId: got.id, on: got.result.on, address: f.address };
     return n;
   }
@@ -106,6 +114,8 @@
     var rec = { type: r.type || got.info.type, interviewer: r.interviewer, date: r.on, roleId: got.info.roleId, guideId: got.info.guideId, answers: r.answers, overall: r.overall, verdict: r.verdict, notes: r.notes, signed: true, linkId: got.id };
     n.interviews = (n.interviews || []).filter(function (x) { return x.linkId !== got.id; }).concat([rec]);
     moveTo(n, "Interview", ["Applied", "Screening", "Written Exam"]);
+    /* decided at the end of the final interview */
+    if (DECIDED[r.go] && !CLOSED.test(str(a.stage))) { n.stage = DECIDED[r.go]; n.decision = { how: r.go, why: str(r.notes), by: r.interviewer, on: r.on }; }
     return n;
   }
   /* The applicant's own typed answers. Not an interview: nobody rated them. */
@@ -261,14 +271,23 @@
   }
   function errorNote() { return st.error ? '<div class="note" style="border-left-color:var(--danger)">' + esc(st.error) + "</div>" : ""; }
 
+  /* Go signals where HR is the one to move; a signed one is counted below. */
+  function goWaiting() { return goList().filter(function (r) { return r.k === "make" || r.k === "start"; }); }
+  function goTable() {
+    var rows = goList();
+    return rows.length ? '<div class="tw"><table><thead><tr><th>Name</th><th>Position</th><th>Go signal</th><th>Next</th></tr></thead><tbody>' + rows.map(function (r) {
+      return '<tr><td class="nm">' + esc(r.name) + "</td><td>" + esc(r.position || "—") + "</td><td>" + esc(r.go) + '</td><td><button type="button" class="btn sm' + (r.k === "sign" ? "" : " pri") + '" data-hh="board" data-ref="' + esc(r.id) + '">' + esc(r.t) + "</button></td></tr>";
+    }).join("") + "</tbody></table></div>" : "";
+  }
   function waiting() { return st.links.filter(function (l) { return l.status === "Done" && !l.filedAt && (l.kind === "onboard" || l.toMark || l.orphan); }); }
 
   function viewHtml() {
     var w = waiting(), live = st.links.filter(function (l) { return l.url; }), old = st.links.filter(function (l) { return !l.url && w.indexOf(l) < 0; }).slice(0, 60);
     var sec = function (t, h) { return '<div class="sect-h"><h2>' + t + '</h2><span class="rule"></span></div>' + h; };
     var card = function (h, none) { return '<div class="card">' + (h || '<div class="empty">' + none + "</div>") + "</div>"; };
-    return errorNote() + '<div class="row" style="margin-bottom:14px"><button type="button" class="btn pri" data-hh="new-apply">New applicant: send the bio-data</button><button type="button" class="btn" data-hh="committee">Open the hiring page</button><button type="button" class="btn" data-hh="reload">Refresh</button></div>'
+    return errorNote() + '<div class="row" style="margin-bottom:14px"><button type="button" class="btn pri" data-hh="new-apply">New applicant: send the bio-data</button><button type="button" class="btn" data-hh="committee">Open the hiring page</button><button type="button" class="btn" data-hh="screens">Screens</button><button type="button" class="btn" data-hh="reload">Refresh</button></div>'
       + '<div class="note">Send a form as a link, or show its QR and scan it with the office iPad. Everything else for an applicant starts from the <b>Next</b> button on their row under Recruitment, Initial interviews. Onboarding starts from the employee’s 201, Onboarding tab.</div>'
+      + sec("Go signal: start the onboarding", card(goTable(), "Nobody has a go signal waiting."))
       + sec("For final interview", card(finals(), "Nobody is waiting for a final interview.")) + sec("Needs you", card(table(w, true), st.loaded ? "Nothing to check." : "Loading…")) + sec("Sent, not finished", card(table(live, true), "No open links.")) + sec("Finished and closed", card(table(old, true), "None yet."));
   }
 
@@ -319,9 +338,44 @@
       finished: (a.interviews || []).some(function (x) { return x && /^final/i.test(str(x.type)); }),
     };
   }
+  /* After the go signal, up to the signed papers in the 201. links holds the
+     ones of the new 201 too. */
+  var BOARD = [
+    ["go", "Go signal", ""],
+    ["make", "Make the 201", "Give the start date, rate and project. The system gives the employee number."],
+    ["start", "Start the onboarding", "Make one link. The new hire gives their details and requirements, reads the company documents and signs once, on a phone or the office iPad."],
+    ["sign", "Show the onboarding link", "The new hire has not finished yet. Show the QR again, or send the link."],
+    ["check", "Check and file", "The new hire signed. Look at each picture, then file it to the 201."],
+  ];
+  function boardStep(a, links) {
+    if (!a.hiredEmpId) return { k: "make" };
+    var on = links.filter(function (l) { return l.kind === "onboard" && l.refId === a.hiredEmpId; });
+    var find = function (f) { return on.filter(f)[0]; };
+    var got = find(function (l) { return l.status === "Done" && !l.filedAt; }), out = find(function (l) { return !!l.url; });
+    if (got) return { k: "check", id: got.id };
+    if (out) return { k: "sign", id: out.id };
+    return { k: find(function (l) { return !!l.filedAt; }) ? "done" : "start" };
+  }
+  /* Somebody said go and the onboarding is not finished. Sixty days after the
+     201 was made it is left to People starting on the Dashboard. */
+  function onBoard(a, links, now) {
+    if (/^offer$/i.test(str(a.stage).trim())) return true;
+    return /^hired$/i.test(str(a.stage).trim()) && !!a.hiredEmpId && (a.decision || {}).how === "hire" && (Date.parse(str(a.hiredOn)) || 0) > now - 60 * 86400000 && boardStep(a, links).k !== "done";
+  }
+  function goneApplicant(a) { return !!(a.removed || a.deleted || a.archived || a.removedOn || a.removedAt || a.archivedOn || a.archivedAt); }
+  function goBy(a) { var d = a.decision || {}; return d.how === "hire" ? "Go by " + (d.by || "the hiring committee") + (d.on ? ", " + d.on : "") : "Stage set to Offer"; }
+  function goList() {
+    if (typeof S === "undefined" || !S.applicants) return [];
+    return Object.values(S.applicants).filter(function (a) { return a && !goneApplicant(a) && onBoard(a, st.links, Date.now()); }).map(function (a) {
+      var k = boardStep(a, st.links).k;
+      return { id: a.id, name: str(a.name) || "(no name)", position: str(a.position), go: goBy(a), k: k, t: BOARD.filter(function (b) { return b[0] === k; })[0][1] };
+    }).sort(function (x, y) { return x.name.localeCompare(y.name); });
+  }
+
   /* The one thing HR does now. */
   function nextStep(a, links) {
     var p = progressOf(a, links), out = p.apply.open || p.exam.open || p.asked.open;
+    if (/^offer$/i.test(str(a.stage).trim())) return { k: "go", t: "Start the onboarding", say: goBy(a) + ". Make the 201, then start the onboarding." };
     if (CLOSED.test(str(a.stage))) return { k: "none", t: "Open", say: "This applicant is " + str(a.stage).toLowerCase() + ". There is nothing to do." };
     if (p.mark) return { k: "mark", id: p.mark.id, t: "Mark the exam", say: "The applicant typed some exam answers. Give each one its points." };
     if (p.finished) return { k: "decide", t: "Decide", say: "The final interview is finished. Open the applicant to hire, or to change the stage." };
@@ -351,7 +405,35 @@
     }).join("") + "</tbody></table></div>" : "";
   }
 
+  /* From the go signal to the signed papers, one button at a time. */
+  function boardModal(a) {
+    var s = boardStep(a, st.links), e = S.employees[a.hiredEmpId], at = BOARD.map(function (b) { return b[0]; }).indexOf(s.k);
+    if (at < 0) at = BOARD.length;
+    if (a.hiredEmpId && !e) { toast("The 201 of this person is no longer on file.", "err"); return; }
+    var d = a.decision || {};
+    openModal({
+      title: "Go signal: " + a.name + (a.position ? " — " + a.position : ""), wide: true,
+      body: '<div class="stack"><div class="note"><b>' + esc(goBy(a)) + ".</b>" + (d.how === "hire" && d.why ? " " + esc(d.why) : "") + "</div><div>" + BOARD.map(function (b, i) {
+        var done = i < at, here = i === at;
+        return '<div style="display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--line2,#ddd)"><span class="pill ' + (done ? "ok" : here ? "acc" : "mut") + '" style="align-self:flex-start;min-width:30px;text-align:center">' + (done ? "✓" : i + 1) + '</span><div style="flex:1;min-width:0"><b>' + b[1] + "</b>"
+          + (b[0] === "make" && e ? '<div class="hint">' + esc([e.empNo, e.dateHired && "starts " + e.dateHired].filter(Boolean).join(" · ")) + "</div>" : "")
+          + (here ? '<div class="hint">' + b[2] + '</div><div class="row" style="margin-top:8px"><button type="button" class="btn pri" id="hh-board">' + b[1] + "</button></div>" : "") + "</div></div>";
+      }).join("") + "</div>" + (at === BOARD.length ? '<div class="note">Finished. The signed onboarding is in the 201.</div>' : "") + "</div>",
+      foot: (e ? '<button type="button" class="btn" id="hh-emp">Open the 201</button>' : '<button type="button" class="btn" id="hh-app">Open the applicant</button>') + '<button type="button" class="btn" id="hh-cancel">Close</button>',
+    });
+    el("hh-cancel").onclick = function () { closeModal(); redraw(); };
+    if (e) el("hh-emp").onclick = function () { closeModal(); window.go("employees", e.id, "onboard"); }; else el("hh-app").onclick = function () { window.appEditor(a.id); };
+    if (el("hh-board")) el("hh-board").onclick = function () {
+      var l = st.links.filter(function (x) { return x.id === s.id; })[0];
+      if (s.k === "make") { st.hiring = a.id; window.hireApplicant(a.id); }
+      else if (s.k === "start") onboardModal(e);
+      else if (s.k === "sign") showLink(l, function () { boardModal(S.applicants[a.id]); });
+      else if (s.k === "check") checkModal(l);
+    };
+  }
+
   function talkModal(a) {
+    if (onBoard(a, st.links, Date.now())) { boardModal(a); return; }
     var links = linksFor(a.id), p = progressOf(a, links), n = nextStep(a, links), id = 'data-ref="' + esc(a.id) + '"';
     var btn = function (k, t, lid) { return '<button type="button" class="btn' + (n.k === k ? " pri" : "") + '" data-hh="' + { send: "packet", wait: "show", talk: "room", enter: "enter", rec: "rec", final: "final", mark: "mark", decide: "openapp" }[k] + '" ' + (lid ? 'data-id="' + esc(lid) + '"' : id) + ">" + t + "</button>"; };
     var step = function (i, done, here, title, body) {
@@ -449,7 +531,7 @@
       else nav.appendChild(btn);
       btn.onclick = function () { window.go(VIEW); };
     }
-    var n = waiting().length;
+    var n = waiting().length + goWaiting().length;
     btn.className = "nav-i" + (S.ui.view === VIEW ? " on" : "");
     btn.innerHTML = '<svg><use href="#i-check"/></svg><span>Paperless Hiring</span>' + (n ? '<span class="cnt">' + n + "</span>" : "");
   }
@@ -469,7 +551,7 @@
     openModal({
       title: (parts && parts.length > 1 ? "One link" : kindOf(l)) + (l.name ? " — " + l.name : ""),
       body: (parts && parts.length > 1 ? '<div class="note">This one link opens ' + parts.map(function (x) { return "<b>" + esc(kindOf(x)) + "</b>"; }).join(", then ") + ". After each part the page shows a Next button.</div>" : "") + '<div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center">' + (qr ? '<div style="background:#fff;padding:6px;border:1px solid var(--line2,#ccc);border-radius:6px;line-height:0">' + qr + "</div>" : "")
-        + '<div style="flex:1;min-width:220px"><b>At the office</b><div class="hint" style="margin:4px 0 8px">Scan this with the iPad camera, or open it on this device.</div><a class="btn" href="' + esc(here) + '" target="_blank" rel="noopener">Open here</a></div></div>'
+        + '<div style="flex:1;min-width:220px"><b>At the office</b><div class="hint" style="margin:4px 0 8px">Scan this with the iPad camera, or open it on this device.</div><a class="btn" href="' + esc(here) + '" target="_blank" rel="noopener">Open here</a>' + (window.hrScreen && !(l.kind === "interview" && !typed(l)) ? window.hrScreen.slot({ link: l.id, person: l.name }) : "") + "</div></div>"
         + '<div class="sect-h" style="margin:16px 0 6px"><h2 style="font-size:12.5px">Or send it</h2><span class="rule"></span></div><input id="hh-url" aria-label="Link" readonly value="' + esc(l.url) + '" style="width:100%;font-family:var(--f-mono);font-size:12px">'
         + '<div class="row" style="margin-top:8px;flex-wrap:wrap"><button type="button" class="btn" id="hh-copy">Copy the message</button>'
         + (to.mobile ? '<a class="btn" href="sms:' + esc(str(to.mobile).replace(/[^\d+]/g, "")) + "?&body=" + esc(encodeURIComponent(msg)) + '">Text ' + esc(to.mobile) + "</a>" : "")
@@ -778,12 +860,14 @@
     else if (a === "openapp") window.appEditor(ref);
     else if ((a === "interview" || a === "room") && !el("hh-guide").value) toast("Pick which job's questions to ask first.", "err");
     else if (a === "room") interviewNow(ref, el("hh-guide").value, t, back);
+    else if (a === "board") boardModal(S.applicants[ref]);
     else if (a === "talk") talkModal(S.applicants[ref]);
     else if (a === "enter") enterRoom(function () { return Promise.resolve(l.id); }, t);
     else if (a === "interview") interviewModal(ref, el("hh-guide").value);
     else if (a === "onboard") onboardModal(S.employees[ref]);
     else if (a === "questions") questionsModal(t.dataset.id);
     else if (a === "resfile") resourceFile(t.dataset.id);
+    else if (a === "screens") window.hrScreen.manage();
     else if (a === "show") showLink(l);
     else if (a === "check") checkModal(l);
     else if (a === "mark") markModal(l);
@@ -799,6 +883,13 @@
     host.__hrHireAttached = true;
     var nav = host.renderNav;
     if (typeof nav === "function") host.renderNav = function () { var out = nav.apply(this, arguments); ensureNav(); return out; };
+    /* the 201 was just made from the go signal: back to the next step */
+    var open = host.go;
+    if (typeof open === "function") host.go = function (view, id) {
+      var out = open.apply(this, arguments), a = st.hiring && typeof S !== "undefined" && S.applicants[st.hiring];
+      if (a && view === "employees" && id && a.hiredEmpId === id && !modalOpen()) { st.hiring = ""; boardModal(a); }
+      return out;
+    };
     var draw = host.render;
     if (typeof draw === "function") host.render = function () {
       if (typeof S !== "undefined" && S.ready && S.ui.view === VIEW) {
@@ -822,8 +913,8 @@
   }
 
   var api = {
-    VIEW: VIEW, applicantPanel: applicantPanel, attach: attach, blankApplicant: blankApplicant, employeePanel: employeePanel, examButton: examButton, examProblem: examProblem, guideFor: guideFor,
-    fileApplication: fileApplication, fileExam: fileExam, fileInterview: fileInterview, fileReview: fileReview, nextStep: nextStep, progressOf: progressOf, reviewText: reviewText, fileWritten: fileWritten, interviewCell: interviewCell, onboardDiff: onboardDiff, onboardLinks: onboardLinks, resourceButton: resourceButton, sameAs: sameAs, state: st,
+    VIEW: VIEW, applicantPanel: applicantPanel, attach: attach, boardStep: boardStep, goList: goList, onBoard: onBoard, blankApplicant: blankApplicant, employeePanel: employeePanel, examButton: examButton, examProblem: examProblem, guideFor: guideFor,
+    store: store, fileApplication: fileApplication, fileExam: fileExam, fileInterview: fileInterview, fileReview: fileReview, nextStep: nextStep, progressOf: progressOf, reviewText: reviewText, fileWritten: fileWritten, interviewCell: interviewCell, onboardDiff: onboardDiff, onboardLinks: onboardLinks, resourceButton: resourceButton, sameAs: sameAs, state: st,
   };
   return api;
 });

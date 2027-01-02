@@ -20,7 +20,7 @@
     { n: "Dashboard", k: ["dash", "tasks", "insights", "assistant"] },
     { n: "Staff Messages", k: ["desk"] },
     { n: "Approver", k: ["approver"] },
-    { n: "201 Files", k: ["employees", "evals", "gaps", "faces", "contracts"] },
+    { n: "201 Files", k: ["employees", "dropbox", "evals", "gaps", "faces", "contracts"] },
     { n: "Attendance & OT", k: ["daily", "timeclock", "sitereports", "attendance", "otfile", "otplan", "otrep", "otreq"] },
     { n: "Payroll", k: ["payrun", "paymaker", "thirteenth", "salaries", "raises", "contrib", "payroll"] },
     { n: "Leave & Cash Advance", k: ["staffasks", "leave", "cashadv"] },

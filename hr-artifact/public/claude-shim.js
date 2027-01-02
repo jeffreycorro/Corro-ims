@@ -1143,6 +1143,8 @@
     loadCompanion("/hr-sign-first.js", "data-hr-sign-first");
     /* QR codes: the Phone Time Clock poster (and the iPad signing panel, with hr-doc-sign.js) */
     loadCompanion("/hr-qr.js", "data-hr-qr");
+    /* Send to screen: a paper opens by itself on the office tablet (2027-01-02) */
+    loadCompanion("/hr-screen.js", "data-hr-screen");
     /* Daily Manpower: times from the phone clock stay locked; changing one needs a reason (2026-12-09f) */
     loadCompanion("/hr-dm-lock.js", "data-hr-dm-lock");
     /* Daily Manpower: the first print locks the day; later edits need a reason (2026-12-11d) */
@@ -1164,6 +1166,8 @@
     loadCompanion("/hr-notice-admin.js", "data-hr-notice-admin");
     /* Paperless hiring: application form, exam, interview and onboarding links (2026-12-30) */
     loadCompanion("/hr-hire.js", "data-hr-hire");
+    /* after hr-hire.js: drop many papers, pick whose and what, file them on the 201 (2027-01-02) */
+    loadCompanion("/hr-dropbox.js", "data-hr-dropbox");
     /* Dashboard: HR's day above the 201 findings (2026-12-30) */
     loadCompanion("/hr-home.js", "data-hr-home");
     /* Staff Messages: requests, concerns, ideas and complaints from /desk (2026-12-30) */

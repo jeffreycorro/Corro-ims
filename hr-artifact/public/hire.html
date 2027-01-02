@@ -425,12 +425,14 @@
     call({ action: "upload", key: key, remove: true }).then(function (out) { files = out.files; redrawUpload(key); }, function (err) { redrawUpload(key, err.message); });
   }
 
+  /* on HR's tablet this page sits in a frame, which only this site's pages can fill */
+  function stay(u) { return parent !== window && u.indexOf("#") > 0 ? location.pathname + u.slice(u.indexOf("#")) : u; }
   /* The applicant's own steps. No scores and no remarks reach this page. */
   function stepsHtml(list) {
     if (!list || !list.length) return "";
     return '<ol class="steps" aria-label="Your steps">' + list.map(function (s) {
       var what = s.status === "Done" ? "Done" : s.here ? "You are here" : s.url ? "" : s.kind === "interview" ? "HR will message you the schedule" : "HR will tell you";
-      var go = s.url ? '<a class="btn" data-step href="' + esc(s.url + (inPerson ? "&p=1" : "")) + '">Open</a>' : "";
+      var go = s.url ? '<a class="btn" data-step href="' + esc(stay(s.url) + (inPerson ? "&p=1" : "")) + '">Open</a>' : "";
       return '<li class="' + (s.status === "Done" ? "done" : s.here ? "here" : "") + '"' + (s.here ? ' aria-current="step"' : "") + "><span>" + esc(s.title) + (what ? "<br><small>" + what + "</small>" : "") + "</span>" + go + "</li>";
     }).join("") + "</ol>";
   }
@@ -443,7 +445,7 @@
       var go = v.steps.filter(function (s) { return s.url; })[0], bye = document.getElementById("bye");
       if (go) {
         bye.innerHTML = "";
-        box.innerHTML = '<p><b>One more part:</b> ' + esc(go.title) + "." + ceb("Naa pa kay sunod nga bahin.") + '</p><a class="btn go" href="' + esc(go.url + (inPerson ? "&p=1" : "")) + '">Next: ' + esc(go.title) + "</a>" + stepsHtml(v.steps);
+        box.innerHTML = '<p><b>One more part:</b> ' + esc(go.title) + "." + ceb("Naa pa kay sunod nga bahin.") + '</p><a class="btn go" href="' + esc(stay(go.url) + (inPerson ? "&p=1" : "")) + '">Next: ' + esc(go.title) + "</a>" + stepsHtml(v.steps);
       } else box.innerHTML = "<h2>Your steps</h2>" + stepsHtml(v.steps) + (inPerson ? "" : '<p class="hint">Keep this link. When HR sends the next step, it shows here.' + ceb("Ayaw iwala kini nga link. Mogawas diri ang sunod nga lakang.") + "</p>");
     }, function () {});
   }
@@ -743,7 +745,7 @@
     var s = V.draft || {};
     var typed = (V.typed && V.typed.beside) || {};
     if (room) main.className = "room";
-    D = { type: s.type || V.type || "", interviewer: s.interviewer || V.interviewer || "", overall: s.overall || "", verdict: s.verdict || "", notes: s.notes || "", answers: V.items.map(function (it, i) { var a = (s.answers || [])[i] || {}; return { a: a.a || "", r: a.r || "" }; }) };
+    D = { type: s.type || V.type || "", interviewer: s.interviewer || V.interviewer || "", overall: s.overall || "", verdict: s.verdict || "", go: s.go || "", notes: s.notes || "", answers: V.items.map(function (it, i) { var a = (s.answers || [])[i] || {}; return { a: a.a || "", r: a.r || "" }; }) };
     app.innerHTML = "<h1>Interview: " + esc(V.name) + '</h1><p class="meta">' + esc([V.position, room ? "" : V.type, V.title].filter(Boolean).join(" · ")) + "</p>"
       + (room && V.sheet ? '<div class="cols">' + sheetHtml(V.sheet) + "<div>" + lookHtml(V.sheet) + recCard() : "")
       + (room ? '<div class="bar"><span id="rated"></span><span class="saved" id="saved" aria-live="polite"></span></div><div class="f"><label for="type">Which interview</label><select id="type" data-iv="type">' + V.types.map(function (x) { return "<option" + (x === D.type ? " selected" : "") + ">" + esc(x) + "</option>"; }).join("") + "</select></div>" : "")
@@ -754,7 +756,8 @@
       }).join("")
       + '<section class="card"><h2>Overall</h2><p></p>' + rates(function (r) { return 'data-overall="' + r + '"'; }, D.overall)
       + '<div class="f"><label for="verdict">Your recommendation</label><select id="verdict" data-iv="verdict"><option value=""></option>' + V.verdicts.map(function (x) { return "<option" + (x === D.verdict ? " selected" : "") + ">" + esc(x) + "</option>"; }).join("") + "</select></div>"
-      + '<div class="f"><label for="notes">Remarks</label><textarea id="notes" data-iv="notes">' + esc(D.notes) + "</textarea></div></section>"
+      + '<div class="f"><label for="notes">Remarks</label><textarea id="notes" data-iv="notes">' + esc(D.notes) + "</textarea></div>"
+      + (V.type === "Final" ? '<div class="f"><label for="godo">Your decision</label><select id="godo" data-iv="go">' + [["", "Not yet, decide later"], ["hire", "Go, hire this person"], ["hold", "Keep for later"], ["no", "Do not hire"]].map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === D.go ? " selected" : "") + ">" + x[1] + "</option>"; }).join("") + '</select><p class="hint">Go tells HR to start the onboarding. Nothing is sent to the applicant.</p></div>' : "") + "</section>"
       + signCard("Interviewer's full name", "Ngalan sa nag-interview", "This is my own assessment of the applicant.", "Kini ang akong kaugalingong pagtimbang-timbang.", room ? "Finish the interview" : "Sign and send to HR") + (room && V.sheet ? "</div></div>" : "");
     if (room) { var two = document.querySelectorAll("#saved"); if (two[1]) two[1].remove(); }
     wireCommon();
@@ -766,7 +769,7 @@
       if (V.review && !V.review.fresh) makeReview();
     }
     document.getElementById("nm").value = D.interviewer;
-    document.getElementById("go").onclick = function () { submit({}, function () { done(room ? "Interview finished." : "Sent. HR has your interview.", room ? "It goes on the applicant in the HR portal by itself. You do not need to type it again." : "Thank you.", ""); }); };
+    document.getElementById("go").onclick = function () { submit({}, function () { done(room ? (D.go === "hire" && D.type === "Final" ? "Go signal given." : "Interview finished.") : "Sent. HR has your interview.", room ? (D.go === "hire" && D.type === "Final" ? "HR sees it on the Dashboard and starts the onboarding. " : "") + "It goes on the applicant in the HR portal by itself. You do not need to type it again." : "Thank you.", ""); }); };
   }
 
   /* ---- exam ---- */

@@ -19042,7 +19042,7 @@ async function hireApplicant(appId){
         + '</td></tr>'
         + '<tr><td><b>Recruitment record</b></td><td>Filed into the new folder as one document, so the basis '
         + 'of the hire is on the 201 file'+(S.mcpReady?"":" (needs Drive)")+'</td></tr>'
-        + '<tr><td><b>201 checklist</b></td><td>Started blank — the pre-employment requirements become due '
+        + '<tr><td><b>201 checklist</b></td><td>Started with the papers already on the applicant\u2019s record. The rest become due '
         + 'from the date engaged</td></tr>'
         + '</tbody></table></div>'
         + '<div id="hr-log"></div>'
@@ -19066,6 +19066,8 @@ async function hireApplicant(appId){
         e.linkedDocs=[{title:"CV / application documents", url:a.resumeLink, added:TODAY,
                        note:"carried over from the recruitment record"}];
       }
+      /* the applicant's papers go to their rows on the new 201 */
+      if(window.hrDropbox) hrDropbox.carry(a,e);
       say("Creating the 201 record…");
       const saved=await put("employees",e.id,e);
       const no=e.empNo;

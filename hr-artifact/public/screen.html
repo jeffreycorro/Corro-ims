@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#1f2a3c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>CORCONDEV screen</title>
+<link rel="icon" href="/favicon.svg">
+<!-- The office tablet (2027-01-02). Paired once with a code; a paper HR sends opens
+     here by itself. netlify/lib/screen.js has the rules. -->
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#eef1f5;color:#1d2430;font:18px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  body{display:flex;flex-direction:column;height:100dvh}
+  #mid{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;background:#1f2a3c;color:#f4f1ea}
+  #mid h1{font-size:34px;margin:0 0 8px}#mid p{margin:4px 0 12px;max-width:34em}
+  #mid i{display:block;opacity:.8;font-size:.9em}
+  #mid small{opacity:.7;margin-top:28px}
+  #top{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#1f2a3c;color:#f4f1ea;padding:calc(6px + env(safe-area-inset-top,0px)) 14px 6px;font-size:15px}
+  iframe{flex:1;border:0;width:100%;background:#eef1f5}
+  button{font:inherit;font-weight:650;min-height:48px;padding:10px 20px;border-radius:10px;border:1px solid #b9c1cc;background:#fff;color:#1d2430;cursor:pointer}
+  #top button{background:transparent;color:#f4f1ea;border-color:#8d97a8;font-size:15px}
+  input{font:inherit;font-size:34px;letter-spacing:.14em;text-align:center;width:100%;max-width:320px;padding:12px;border:1px solid #b9c1cc;border-radius:10px;margin:0 0 12px;color:#1d2430;background:#fff}
+  label{display:block;font-weight:600;margin:0 0 8px}
+  dialog{border:0;border-radius:14px;padding:24px;max-width:420px;width:calc(100% - 32px);text-align:center}
+  dialog::backdrop{background:rgba(20,27,39,.6)}
+  dialog .row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:16px}
+  .pri{background:#1f2a3c;color:#fff;border-color:#1f2a3c}
+  :focus-visible{outline:3px solid #e0a030;outline-offset:2px}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="top" hidden><span>CORCONDEV</span><button type="button" id="leave">Not mine, or I am finished · <span lang="ceb">Dili akoa, o human na</span></button></div>
+<main id="mid" aria-live="polite"><p>Opening…</p></main>
+<dialog id="dlg" aria-labelledby="dq"><p id="dq"></p><div class="row"><button type="button" id="no"></button><button type="button" class="pri" id="yes"></button></div></dialog>
+<script>
+(function () {
+  "use strict";
+  var API = "/.netlify/functions/screen";
+  var $ = function (id) { return document.getElementById(id); }, mid = $("mid"), dlg = $("dlg");
+  var open = null, frame = null, left = 0, timer = null, mode = "", thanksTill = 0, touched = Date.now(), lock = null;
+  var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
+  function ceb(t) { return '<i lang="ceb">' + t + "</i>"; }
+  function post(body) {
+    return fetch(API, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then(function (r) {
+      return r.json().then(function (j) { if (!r.ok) throw Object.assign(new Error(j.error || "Try again."), { said: true }); return j; });
+    });
+  }
+  function awake() {
+    if (navigator.wakeLock && !document.hidden) navigator.wakeLock.request("screen").then(function (l) { lock = l; }, function () {});
+  }
+  function say(k, html) { if (mode === k) return; mode = k; mid.innerHTML = html; }
+  function pairing() {
+    say("pair", '<h1>Pair this tablet</h1><p>In the HR portal: Hiring, Paperless Hiring, Screens. Add a screen, then type its code here.</p><form id="pf"><label for="code">8-digit code</label><input id="code" inputmode="numeric" autocomplete="off" maxlength="10"><div><button>Pair</button></div><p id="pe" role="alert"></p></form>');
+    $("pf").onsubmit = function (e) {
+      e.preventDefault();
+      post({ action: "pair", code: $("code").value }).then(function (j) { if (j.state === "signed-in") { signedIn(); return; } mode = ""; ask(); }, function (x) { $("pe").textContent = x.said ? x.message : "No connection. Try again."; });
+    };
+  }
+  function signedIn() { say("in", "<h1>Sign out first</h1><p>This browser is signed in to the HR portal. People sign on this tablet, so it must not hold an open HR portal. Sign out there, then load this page again.</p>"); }
+  function close() {
+    open = null; if (frame) frame.remove(); frame = null;
+    if (dlg.open) dlg.close();
+    $("top").hidden = true; mid.hidden = false; mode = "";
+  }
+  function touch() { touched = Date.now(); if (idle) { idle = false; if (dlg.open) dlg.close(); } }
+  function part(url) { return url.slice(url.indexOf("#")).replace("#p=1&", "#"); }
+  function show(j) {
+    if (open && open.n !== j.n) close();
+    /* the person may already be on the next part by pressing Next */
+    var same = false;
+    try { same = !!frame && part(frame.contentWindow.location.href).split("&p=1")[0] === part(j.url); } catch (e) { same = false; }
+    if (open && (open.url === j.url || same)) { open.url = j.url; return; }
+    open = { n: j.n, url: j.url };
+    if (frame) frame.remove();
+    frame = document.createElement("iframe");
+    frame.title = "The paper to fill in or sign"; frame.setAttribute("allow", "camera; microphone; fullscreen"); frame.src = j.url;
+    frame.onload = function () {
+      touch();
+      try { ["pointerdown", "keydown", "input", "scroll"].forEach(function (k) { frame.contentWindow.addEventListener(k, touch, { capture: true, passive: true }); }); } catch (e) { /* left open until the longest time */ }
+    };
+    mid.hidden = true; $("top").hidden = false; document.body.appendChild(frame);
+    touch(); awake();
+  }
+  function ask() {
+    clearTimeout(timer);
+    var sent = left;
+    return post({ action: "ask", left: sent || undefined }).then(function (j) {
+      if (left === sent) left = 0;
+      if (j.state === "show" && j.n !== sent) show(j);
+      else {
+        if (open) { var n = open.n; close(); if (j.last && j.last.n === n && j.last.how === "signed") thanksTill = Date.now() + 8000; }
+        if (j.state === "unpaired") pairing();
+        else if (j.state === "signed-in") signedIn();
+        else if (Date.now() < thanksTill) say("thanks", "<h1>Thank you</h1><p>It is saved. Please hand the tablet back to HR." + ceb("Salamat. Na-save na. Palihug iuli ang tablet sa HR.") + "</p>");
+        else say("wait" + j.name, "<h1>CORCONDEV</h1><p>Your form will open here by itself." + ceb("Mogawas ra diri ang imong pormas.") + "</p><small>" + esc(j.name) + "</small>");
+      }
+      return j.state === "unpaired" || j.state === "signed-in" ? 30000 : thanksTill > Date.now() ? 3000 : j.wait;
+    }, function () { if (!open && mode !== "pair") say("off", "<h1>No connection</h1><p>Check the Wi-Fi. This page tries again by itself." + ceb("Walay koneksyon. Mosulay kini pag-usab.") + "</p>"); return 5000; })
+      .then(function (ms) { clearTimeout(timer); timer = setTimeout(ask, ms || 5000); });
+  }
+
+  /* ---- closing it ---- */
+  var idle = false, then = null;
+  function question(text, no, yes, f) { $("dq").innerHTML = text; $("no").innerHTML = no; $("yes").innerHTML = yes; then = f; if (!dlg.open) dlg.showModal(); }
+  function leave() { if (!open) return; left = open.n; close(); ask(); }
+  $("leave").onclick = function () { question("<b>Close this paper?</b><br>What was not sent may be lost." + ceb("Isirado kini? Mahimong mawala ang wala pa mapadala."), "Close it", "Go back", function (yes) { if (!yes) leave(); }); };
+  $("no").onclick = function () { dlg.close(); if (then) then(false); };
+  $("yes").onclick = function () { dlg.close(); if (then) then(true); };
+  setInterval(function () {
+    if (!open) return;
+    /* hiring forms take thinking; a paper to sign does not */
+    var most = /^\/hire/.test(open.url) ? 15 * 60000 : 120000, quiet = Date.now() - touched;
+    if (quiet > most + 30000) { idle = false; leave(); } else if (quiet > most && !idle) { idle = true; question("<b>Are you still there?</b>" + ceb("Naa pa ka diha?"), "Close it", "Yes, I am here", function (yes) { idle = false; if (yes) touched = Date.now(); else leave(); }); }
+  }, 1000);
+  document.addEventListener("pointerdown", touch);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) { awake(); ask(); } });
+  awake(); ask();
+})();
+</script>
+</body>
+</html>

@@ -377,7 +377,7 @@ function docsOf(a, done) {
   papers.forEach(function (r) {
     const on = str(r.result.on);
     out.push({ t: r.kind === "apply" ? "Bio-data, signed" : r.kind === "exam" ? "Exam: " + line(r.title) : isWritten(r) ? "Typed answers: " + line(r.title) : line(r.result.type, 60) + " by " + line(r.result.interviewer, 120), on: on, id: r.id });
-    (r.result.audio || []).forEach(function (x, i) { file("Recording, " + line(r.result.type, 60) + ", part " + (i + 1), on, x.path, { audio: true }); });
+    (r.result.audio || []).forEach(function (x, i) { file("Recording, " + line(r.result.type, 60) + ", part " + (i + 1), on, x.path, { audio: true, of: r.id }); });
   });
   papers.filter(function (r) { return r.kind === "apply"; }).forEach(function (r) {
     APPLY_UPLOADS.forEach(function (u) {
@@ -463,11 +463,14 @@ function cleanForm(kind, d) {
   return out;
 }
 
+/* What the person in the final interview may decide there. */
+const GO = { hire: "Go, hire this person", hold: "Keep for later", no: "Do not hire" };
 function cleanInterview(row, d) {
   const src = d || {};
   if (isWritten(row)) return { answers: row.payload.items.map(function (it, i) { return { q: it.q, a: block(((Array.isArray(src.answers) && src.answers[i]) || {}).a, 4000) }; }) };
-  return {
-    type: TYPES.indexOf(str(src.type)) >= 0 ? str(src.type) : str(row.payload.type),
+  const type = TYPES.indexOf(str(src.type)) >= 0 ? str(src.type) : str(row.payload.type);
+  return Object.assign({
+    type: type,
     interviewer: line(src.interviewer, 120),
     answers: row.payload.items.map(function (it, i) {
       const g = (Array.isArray(src.answers) && src.answers[i]) || {};
@@ -476,7 +479,7 @@ function cleanInterview(row, d) {
     overall: /^[1-5]$/.test(str(src.overall)) ? str(src.overall) : "",
     verdict: VERDICTS.indexOf(str(src.verdict)) >= 0 ? str(src.verdict) : "",
     notes: block(src.notes, 4000),
-  };
+  }, type === "Final" && Object.prototype.hasOwnProperty.call(GO, str(src.go)) ? { go: str(src.go) } : {});
 }
 
 function cleanDraft(row, d) {
@@ -548,6 +551,16 @@ function soundOf(buf) {
   if (buf.length > 4 && buf.subarray(0, 4).toString("latin1") === "OggS") return { mime: "audio/ogg", ext: "ogg" };
   return null;
 }
+/* Jeffrey: "have option to delete recording in the hiring page" (2027-01-02).
+   The paper keeps who deleted it and when, never the sound. */
+function unrecordPatch(row, by, now) {
+  const list = row && row.status === "Done" && row.kind === "interview" ? (row.result || {}).audio || [] : [];
+  if (!list.length) return fail(404, "not_found", "That interview has no recording.");
+  const result = Object.assign({}, row.result, { audioGone: { by: line(by, 120), at: now.toISOString(), parts: list.length } });
+  delete result.audio;
+  return { status: 200, files: list.map(function (x) { return x.path; }), patch: { result: result } };
+}
+
 function audioPatch(row, body, now) {
   const no = closed(row, now);
   if (no) return no;
@@ -638,6 +651,8 @@ function submitPatch(row, body, meta, now) {
     if (((row.progress || {}).audio || []).length) Object.assign(result, { audio: row.progress.audio, recordingAgreed: row.progress.recordingAgreed });
     if (!d.answers.some(function (x) { return x.a || x.r; })) return fail(400, "empty", "Rate or write at least one answer first.");
     if (!d.overall || !d.verdict) return fail(400, "empty", "Give the overall rating and your recommendation.");
+    if (d.go === "hire" && !/^Recommend/.test(d.verdict)) return fail(400, "bad_request", "You chose \u201cGo, hire this person\u201d but your recommendation says \u201c" + d.verdict + "\u201d. Change one of them.");
+    if (d.go === "no" && !d.notes) return fail(400, "empty", "Write why in Remarks, in one sentence. Only HR and the committee see it.");
   } else {
     const miss = needed(d.form, row.kind === "apply" ? APPLY_NEED : ONBOARD_NEED);
     if (miss) return fail(400, "missing", miss);
@@ -683,6 +698,6 @@ function summary(row, origin, secret, now) {
 }
 
 module.exports = {
-  APPLICANT_SITE, FINAL_GUIDE, GRACE_MS, ID_RE, KINDS, LIST_COLUMNS, MAX_FILE, PRIVACY, UPLOADS, VERDICTS,
-  audioPatch, createRow, examPayload, expirePatch, isWritten, linkOf, markPatch, newPass, readPass, rowForDoc, safePath, savePatch, sha256, sheetOf, signatureError, sniff, startPatch, stepsOf, submitPatch, summary, tokenHash, typedOf, uploadPatch, viewOf,
+  APPLICANT_SITE, FINAL_GUIDE, GO, GRACE_MS, ID_RE, KINDS, LIST_COLUMNS, MAX_FILE, PRIVACY, UPLOADS, VERDICTS,
+  audioPatch, createRow, examPayload, expirePatch, isWritten, linkOf, markPatch, newPass, readPass, rowForDoc, safePath, savePatch, sha256, sheetOf, signatureError, sniff, startPatch, stepsOf, submitPatch, summary, tokenHash, typedOf, unrecordPatch, uploadPatch, viewOf,
 };

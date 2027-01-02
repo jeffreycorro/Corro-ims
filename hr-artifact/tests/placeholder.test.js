@@ -146,7 +146,7 @@ describe("placeholder and privacy", () => {
     assert.match(toml, /GOOGLE_SERVICE_ACCOUNT_BLOB/);
     assert.match(toml, /publish = "public"/);
     assert.match(toml, /X-Robots-Tag = "noindex, nofollow"/);
-    assert.match(toml, /X-Frame-Options = "DENY"/);
+    assert.match(toml, /X-Frame-Options = "SAMEORIGIN"/);
     assert.match(toml, /Referrer-Policy = "no-referrer"/);
     assert.match(toml, /\[context\.deploy-preview\]/);
     assert.match(toml, /ignore = "exit 0"/);
