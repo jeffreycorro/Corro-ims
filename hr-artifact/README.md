@@ -372,6 +372,7 @@ Jeffrey asked for the Applicant window's data and choices on the second HR site,
 `/staff` on the applicants' site (`public/staff.html`, `netlify/functions/staff.js`, `netlify/lib/staff.js`). HR's side is **Staff Training** in the menu (`public/hr-staff.js`).
 
 - What staff get is the `staff` part of a library document or exam: who, positions, batch (`round`), finish date, sign, quiz. A new batch, or a new file on a signed module, asks again. A signed module needs a file, because a link can change.
+- A library document with `draft: true` links to a Word draft on the Drive. It cannot be given to staff. **Upload file** with the finished PDF takes the draft mark off and replaces the link.
 - An exam with `audience: "staff"` stays out of the applicants' exam list. With `ready: false` staff do not see it.
 - Sign-in is the employee number and a PIN each person sets with a one-time card. The `hr_staff` cookie is signed with its own key and is sent only to `/api/staff`, so it never opens the HR portal. A new card with a new PIN ends the old sign-ins.
 - Answer keys and the `why` lines never go to the staff page; `why` shows on HR's paper.

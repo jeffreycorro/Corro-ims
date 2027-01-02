@@ -610,7 +610,9 @@
         var r = Object.assign({}, S.resources[id], { file: Object.assign({ name: file.name, on: TODAY }, out.file), updated: TODAY });
         /* the Open link on the library and on every checklist */
         var old = S.resources[id].file;
-        if (!r.link || (old && r.link.indexOf(encodeURIComponent(old.path)) >= 0)) r.link = "/.netlify/functions/files?path=" + encodeURIComponent(path);
+        if (!r.link || r.draft || (old && r.link.indexOf(encodeURIComponent(old.path)) >= 0)) r.link = "/.netlify/functions/files?path=" + encodeURIComponent(path);
+        /* the finished file takes the place of the Word draft */
+        if (r.draft) { delete r.draft; if (/^DRAFT\b/.test(r.notes || "")) r.notes = ""; }
         return put("resources", id, r);
       }).then(function () { toast("Uploaded. New hires can now read it on screen.", "ok"); redraw(); }).catch(function (err) { toast(err.message, "err"); });
     });
