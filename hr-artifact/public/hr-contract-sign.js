@@ -112,7 +112,10 @@
           + (svg ? '<div style="background:#fff;padding:4px;border-radius:6px;line-height:0">' + svg + "</div>" : "")
           + '<div style="flex:1;min-width:180px"><b>Next: ' + esc(signing.turn.name) + '</b><div class="hint" style="margin-top:4px">Scan with the iPad\'s camera, or open it here if this is the iPad.'
           + (signing.turn.key === "company" ? " This step needs the president's own portal sign-in on that device." : "") + "</div>"
-          + '<a class="btn" style="margin-top:8px" href="' + esc(signing.turn.url) + '" target="_blank" rel="noopener">Open on this device</a></div></div>';
+          + '<a class="btn" style="margin-top:8px" href="' + esc(signing.turn.url) + '" target="_blank" rel="noopener">Open on this device</a></div></div>'
+          /* the president signs with his own sign-in, which the tablet does not hold */
+          + (host.hrScreen && signing.turn.key !== "company" ? host.hrScreen.slot({ ref: "contract:" + signing.id + ":" + signing.turn.key, url: signing.turn.url, person: signing.turn.name, what: "Contract " + str(rec.no),
+            onSigned: function () { if (host.document.querySelector("#cs-panel")) load(host, rec); } }) : "");
       } else if (signing.status === "Expired") {
         h += '<div class="hint" style="margin-top:6px">This signing expired. Stop it and start again.</div>';
       }

@@ -99,6 +99,7 @@ function makeHandler(deps) {
   const now = deps.now || function () { return new Date(); };
   const session = deps.session || readSession;
   const secret = deps.secret;
+  const ended = deps.ended || require("../lib/screen").ended;
 
   async function load(body) {
     const id = String(body.id || "").trim();
@@ -157,7 +158,9 @@ function makeHandler(deps) {
     if (out.status !== 200) return json(out.status, out.error);
     const saved = await store.patchRow(row.id, row.rev, out.patch);
     if (!saved) return json(409, { code: "conflict", error: "This contract changed while you were signing. Open the link again." });
-    const next = lib.currentSigner(saved);
+    const next = lib.currentSigner(saved), key = lib.signerFor(row, body.token).key;
+    /* the signing tablet: the employee stays for the photo, the others are done */
+    if (key !== "employee") await ended("contract:" + row.id + ":" + key);
     return json(200, { ok: true, status: saved.status, next: next ? next.name : "" });
   }
 
@@ -172,6 +175,7 @@ function makeHandler(deps) {
       if (out.bytes) await store.dropPhoto(out.patch.photo.path);
       return json(409, { code: "conflict", error: "This contract changed meanwhile. Open the link again." });
     }
+    await ended("contract:" + row.id + ":employee");
     return json(200, { ok: true, photo: out.bytes ? "taken" : "declined" });
   }
 

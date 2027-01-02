@@ -325,7 +325,9 @@ describe("the notice-sign function", () => {
   it("saves a draft, signs one person, then the other, then locks", async () => {
     const store = memoryStore();
     let clock = NOW;
+    const ended = [];
     const handler = fn.makeHandler({
+      ended: async (ref) => { ended.push(ref); },
       store: store,
       now: () => clock,
       secret: SECRET,
@@ -364,6 +366,7 @@ describe("the notice-sign function", () => {
     assert.equal(first.statusCode, 200);
     const partial = JSON.parse(first.body).notice;
     assert.equal(partial.status, "partially_signed");
+    assert.deepEqual(ended, []);
     assert.ok(partial.signers[0].signed_at);
     assert.equal(partial.signers[1].signature_png, "");
     assert.equal(partial.signers[0].ip, undefined);
@@ -378,6 +381,7 @@ describe("the notice-sign function", () => {
     assert.equal(second.statusCode, 200);
     const done = JSON.parse(second.body).notice;
     assert.equal(done.status, "completed");
+    assert.deepEqual(ended, ["notice:" + store.rows[0].id], "the signing tablet closes the paper");
     assert.equal(done.locked, true);
     assert.equal(done.signers[0].signature_png, SIG);
     assert.equal(done.signers[1].signature_png, REAL_PNG);

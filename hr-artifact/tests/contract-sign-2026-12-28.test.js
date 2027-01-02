@@ -63,7 +63,7 @@ function drawn(skip) {
 
 function setup(opts) {
   opts = opts || {};
-  const rows = [], photos = {};
+  const rows = [], photos = {}, ended = [];
   const state = { session: { email: "staff@example.com", role: "hr" }, now: NOW };
   const store = {
     async regDoc(id) { return id === "r1" ? opts.reg || reg() : null; },
@@ -79,7 +79,7 @@ function setup(opts) {
     async dropPhoto(p) { delete photos[p]; },
     async photoUrl(p) { return "https://files.example/" + p; },
   };
-  const handler = fn.makeHandler({ store, secret: SECRET, now: () => state.now, session: () => state.session });
+  const handler = fn.makeHandler({ store, ended: async (ref) => { ended.push(ref); }, secret: SECRET, now: () => state.now, session: () => state.session });
   async function post(body) {
     const res = await handler({ httpMethod: "POST", headers: { host: "corcondev-hr.netlify.app", "x-nf-client-connection-ip": "203.0.113.9" }, body: JSON.stringify(body) });
     return Object.assign({ http: res.statusCode }, JSON.parse(res.body));
@@ -91,7 +91,7 @@ function setup(opts) {
     return { id: u.get("c"), token: u.get("t") };
   };
   const sign = (l, name, c) => post(Object.assign({ action: "sign", name, signature: SIG(c), agree: true }, l));
-  return { rows, photos, state, post, create, link, sign };
+  return { rows, photos, ended, state, post, create, link, sign };
 }
 
 describe("2026-12-28 drawing the contract for signing", () => {
@@ -256,7 +256,9 @@ describe("2026-12-28 the photo attachment", () => {
     assert.equal((await t.post(photo(e, { agree: false }))).code, "not_agreed");
     assert.equal((await t.post(photo(e, { witnessAgree: false }))).code, "not_agreed");
     assert.equal(Object.keys(t.photos).length, 0);
+    assert.deepEqual(t.ended, [], "the signing tablet stays open for the photo");
     assert.equal((await t.post(photo(e))).photo, "taken");
+    assert.deepEqual(t.ended, ["contract:" + e.id + ":employee"]);
     assert.equal((await t.post(photo(e))).code, "have_photo");
   });
   it("leaves the contract's own pages and fingerprint unchanged", async () => {

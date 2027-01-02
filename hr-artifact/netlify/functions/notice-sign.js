@@ -76,6 +76,7 @@ function makeHandler(deps) {
   const store = deps.store || defaultStore();
   const now = deps.now || function () { return new Date(); };
   const session = deps.session || readSession;
+  const ended = deps.ended || require("../lib/screen").ended;
   const secret = deps.secret;
 
   async function loadByToken(token) {
@@ -130,7 +131,10 @@ function makeHandler(deps) {
       if (out.status !== 200) return json(out.status, out.error);
       const filter = "id=eq." + enc(row.id) + "&updated_at=eq." + enc(row.updated_at) + "&status=neq.completed";
       const done = await store.patchRows(filter, out.patch);
-      if (done.length) return json(200, { ok: true, notice: notice.publicView(done[0]) });
+      if (done.length) {
+        if (done[0].status === "completed") await ended("notice:" + done[0].id);
+        return json(200, { ok: true, notice: notice.publicView(done[0]) });
+      }
     }
     return json(409, { code: "conflict", error: "This notice changed. Reload it and try again." });
   }
