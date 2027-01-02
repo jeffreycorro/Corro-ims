@@ -3726,10 +3726,10 @@
       interviewDetailsButton(a) +
       (interviewDetailsButton(a) ? " " : "") +
       rowFileButtons(a) +
-      (root.hrHire && typeof root.hrHire.interviewCell === "function" ? root.hrHire.interviewCell(a) : "") +
-      '<button class="btn sm" type="button" data-open-app="' +
-      esc(a.id) +
-      '">Open</button>'
+      /* one button a row (2027-01-02): the name opens the record */
+      (root.hrHire && typeof root.hrHire.interviewCell === "function"
+        ? root.hrHire.interviewCell(a)
+        : '<button class="btn sm" type="button" data-open-app="' + esc(a.id) + '">Open</button>')
     );
   }
 
@@ -3845,6 +3845,9 @@
             esc(stageText(a.stage)) +
             "</td><td>" +
             openCellHtml(a) +
+            ' <button class="btn sm" type="button" data-hr-iv-open="' +
+            esc(a.id) +
+            '">Schedule</button>' +
             "</td></tr>";
           return;
         }
@@ -4555,7 +4558,8 @@
     var buttons = document.querySelectorAll("[data-open-app]");
     Array.prototype.forEach.call(buttons || [], function (openBtn) {
       if (!openBtn || !openBtn.getAttribute || !openBtn.parentNode) return;
-      if (openBtn.closest && openBtn.closest("#hr-initial-interviews")) return;
+      /* these lists draw their own Schedule or Reschedule */
+      if (openBtn.closest && openBtn.closest("#hr-initial-interviews, #hr-pipe-iv-list, #hr-iv-day-list")) return;
       var id = openBtn.getAttribute("data-open-app");
       if (!id) return;
       var inDayCard = openBtn.closest && openBtn.closest("#hr-pipeline-iv-day");
@@ -4593,6 +4597,8 @@
         if (rs.style) rs.style.marginLeft = "6px";
         openBtn.parentNode.appendChild(rs);
       }
+      /* Reschedule is there already: a second Schedule only confuses (2027-01-02) */
+      if (iv && openBtn.parentNode.querySelector && openBtn.parentNode.querySelector('[data-hr-rs-open="' + id + '"]')) return;
       if (openBtn.parentNode.querySelector && openBtn.parentNode.querySelector('[data-hr-iv-open="' + id + '"]')) return;
       var btn = document.createElement("button");
       btn.type = "button";

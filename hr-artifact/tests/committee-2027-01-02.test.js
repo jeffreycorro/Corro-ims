@@ -114,15 +114,13 @@ test("each applicant is on the tile of the next step", () => {
 test("a finished form is filed without the HR portal, and the exam waits for its marks", async () => {
   const w = world();
   const sent = await w.post("send", { id: "a1", apply: true, examId: "x1", guideId: "g1" });
-  assert.equal(sent.body.links.length, 3, sent.raw);
+  assert.deepEqual(sent.body.links.map((l) => l.kind), ["apply", "exam"], "never the interview questions");
   const done = (kind, result) => { const r = w.rows.find((x) => x.kind === kind); Object.assign(r, { status: "Done", done_at: w.at.toISOString(), result }); return r; };
   done("apply", { on: "2027-01-02", form: { lastName: "Reyes", firstName: "Ana", email: "ana@example.test" }, uploads: { photo: [{ path: "hire/p.jpg" }] } });
   const exam = done("exam", { on: "2027-01-02", right: 1, score: null, max: 6, passing: 1, byCat: {}, answers: [1], written: [{ q: "Why?", a: "Because", pts: 5, mark: null }] });
-  done("interview", { on: "2027-01-02", answers: [{ q: "Tell me", a: "Ten years" }] });
   const one = (await w.post("one", { id: "a1" })).body;
   assert.equal(one.k, "mark");
   assert.equal(w.a("a1").email, "ana@example.test");
-  assert.equal(w.a("a1").written[0].answers[0].a, "Ten years");
   assert.match(one.sheet.photo, /files\.example\.test/);
   assert.doesNotMatch(JSON.stringify(one), /777|rateMin/, "the pay range of the role stays in the HR portal");
   assert.equal((await w.post("mark", { id: "a2", link: exam.id, marks: [3] })).status, 404, "another person's exam");

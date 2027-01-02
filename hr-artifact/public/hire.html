@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#1f2a3c">
-<title>CORCONDEV HR</title>
+<title>Applicant Page</title>
 <link rel="icon" href="/favicon.svg">
 <style>
   :root{--ink:#1d2430;--muted:#5d6675;--line:#d6dbe3;--ground:#eef1f5;--brand:#1f2a3c;--ok:#1d6b3a;--err:#9c3131;--pen:#13245f}
@@ -70,7 +70,6 @@
   .doc .row{justify-content:space-between;margin-bottom:8px}
   .pic{max-width:100%;border:1px solid var(--line);border-radius:8px;margin:8px 0}
   .q{font-weight:600;margin:0 0 10px;white-space:pre-wrap}
-  .typed{background:var(--ground);border-radius:8px;padding:10px 12px;margin:0 0 12px;white-space:pre-wrap;overflow-wrap:anywhere}
   .saved{color:var(--muted);font-size:13px}
   .steps{list-style:none;display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px;padding:0}
   .steps li{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-weight:600;font-size:14px}
@@ -109,13 +108,13 @@
 </style>
 </head>
 <body>
-<header>CORCONDEV HR<small>Corro Const. Development and Trade Corporation</small></header>
+<header><span id="page">Applicant Page</span><small>Corro Const. Development and Trade Corporation</small></header>
 <main id="app"><p class="muted">Opening…</p></main>
 <script>
 /* One page for the four hiring links (2026-12-30): bio-data, exam,
    interview and onboarding. Applicants open it on their own site
    (applicant-site/). The interview view has the applicant's sheet beside the
-   questions: #d=<door> from the HR portal opens it there on a pass for that one
+   questions: #d=<door> from the Hiring Committee page opens it there on a pass for that one
    interview, #room=<id> opens it on the HR site for HR signed in. The token stays in the fragment. Drafts are kept
    on the server only, so nothing personal is left on a shared iPad. */
 (function () {
@@ -128,6 +127,8 @@
   var room = params.get("room") || "";
   var door = params.get("d") || "";
   var pass = "";
+  function pageName(t) { document.title = t; document.getElementById("page").textContent = t; }
+  if (room || door || /interview/.test(location.pathname)) pageName("Hiring Committee");
   var KEEP = "hr-interview";
   var inPerson = params.get("p") === "1";
   var V = null;      /* what the server sent */
@@ -568,7 +569,6 @@
   /* Every assessment so far, before the questions. */
   function qa(list) { return list.map(function (a) { return '<p style="margin:8px 0"><b>' + esc(ask(a.q)) + "</b>" + (a.r ? " <small>(" + esc(a.r) + " / 5)</small>" : "") + '<br><span style="white-space:pre-wrap;overflow-wrap:anywhere">' + esc(a.a || "Nothing written") + "</span></p>"; }).join(""); }
   function lookHtml(x) {
-    var typed = (V.typed && V.typed.others) || [];
     var exams = x.exams.length ? x.exams.map(function (e) {
       var ok = e.score != null && e.passing != null ? (e.score >= e.passing ? "good" : "low") : "";
       return '<div class="ex" style="display:flex;justify-content:space-between;gap:12px;padding:6px 0"><span><b>' + esc(e.title) + "</b>" + (e.byCat.length || e.on ? '<br><small class="muted">' + esc([e.on].concat(e.byCat).filter(Boolean).join(" · ")) + "</small>" : "") + '</span><b class="' + ok + '" style="white-space:nowrap;text-align:right">' + (e.score == null ? "To be marked" : esc(e.score) + (e.max ? " / " + esc(e.max) : "") + (ok ? "<br><small>" + (ok === "good" ? "Passed" : "Below " + esc(e.passing)) + "</small>" : "")) + "</b></div>";
@@ -580,7 +580,6 @@
       + (V.type !== "Final" ? "" : '<div class="says"><h3>HR recommendation</h3>' + (x.hr ? '<span class="v">' + esc(x.hr.verdict || "No verdict yet") + (x.hr.rating ? " · " + esc(x.hr.rating) + " / 5" : "") + "</span>" + (x.hr.notes ? "<p>" + esc(x.hr.notes) + "</p>" : "") + (x.hr.by ? '<small class="muted">' + esc(x.hr.by) + "</small>" : "") : '<p class="hint">HR has not written one yet.</p>') + (x.finalNote ? "<p>" + esc(x.finalNote) + "</p>" : "") + "</div>"
         + ((x.committee || []).length ? '<div class="says"><h3>Hiring committee</h3>' + x.committee.map(function (c) { return "<p><b>" + esc(c.by) + ": " + esc(c.say) + "</b>" + (c.note ? "<br>" + esc(c.note) : "") + "</p>"; }).join("") + "</div>" : ""))
       + "</div><h3>Exam scores</h3>" + exams + "<h3>Interviews before this</h3>" + (talks || '<p class="hint">None on file.</p>')
-      + typed.map(function (t) { return "<details><summary>Typed by the applicant: " + esc(t.title) + "</summary>" + qa(t.answers) + "</details>"; }).join("")
       + (x.background.length ? "<h3>Background check</h3>" + x.background.map(function (b) { return '<p style="margin:6px 0"><b>' + esc(b.company) + "</b><br>" + esc(b.result) + (b.leaving ? '<br><span class="hint">Left: ' + esc(b.leaving) + "</span>" : "") + "</p>"; }).join("") : "") + "</section>";
   }
   function pts(title, list) { return list && list.length ? "<b>" + title + '</b><ul class="pts">' + list.map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ul>" : ""; }
@@ -714,36 +713,8 @@
     if (c) c.textContent = D.answers.filter(function (a) { return a.r || a.a.trim(); }).length + " of " + V.items.length + " questions answered";
   }
 
-  /* The applicant reads the questions and types the answers. Nothing here says
-     who will interview or how answers are rated. */
-  function drawWritten() {
-    var s = V.draft || {}, sure = false;
-    D = { answers: V.items.map(function (it, i) { return { a: ((s.answers || [])[i] || {}).a || "" }; }) };
-    app.innerHTML = stepsHtml(V.steps) + "<h1>Interview questions</h1>" + '<p class="meta">' + esc(["for " + V.name, V.position].filter(Boolean).join(" · ")) + "</p>"
-      + "<p>Read each question and type your answer. You may answer in English, Cebuano or Tagalog. There is no time limit, and it is saved as you type." + ceb("Basaha ang matag pangutana ug i-type ang imong tubag. Pwede English, Binisaya o Tagalog. Walay oras, ug ma-save kini samtang nag-type ka.") + "</p>"
-      + privacyCard()
-      + '<div class="bar"><span id="rated"></span><span class="saved" id="saved" aria-live="polite"></span></div>'
-      + V.items.map(function (it, i) {
-        return '<section class="card"><label class="q" for="ia-' + i + '">' + (i + 1) + ". " + esc(ask(it.q)) + '</label><textarea id="ia-' + i + '" data-ia="' + i + '" maxlength="4000" placeholder="Type your answer">' + esc(D.answers[i].a) + "</textarea></section>";
-      }).join("")
-      + signCard("Your full name", "I-type ang imong tibuok ngalan", "These are my own answers and they are true.", "Ako kining kaugalingong tubag ug tinuod kini.", "Send my answers");
-    var two = document.querySelectorAll("#saved");
-    if (two[1]) two[1].remove();
-    wireCommon();
-    rated();
-    document.getElementById("go").onclick = function () {
-      var open = D.answers.filter(function (a) { return !a.a.trim(); }).length;
-      if (open && open < V.items.length && !sure) {
-        sure = true;
-        document.getElementById("form-msg").innerHTML = '<div class="msg err" role="alert">' + open + (open === 1 ? " question has" : " questions have") + " no answer. Press Send again to send it anyway." + ceb("Naay wala pa matubagi. Pinduta og usab kung ipadala na.") + "</div>";
-        return;
-      }
-      submit({ privacy: document.getElementById("privacy").checked }, function () { done("Thank you. HR has your answers.", "HR will contact you about the interview.", "Kontakon ka sa HR para sa interview."); });
-    };
-  }
   function drawInterview() {
     var s = V.draft || {};
-    var typed = (V.typed && V.typed.beside) || {};
     if (room) main.className = "room";
     D = { type: s.type || V.type || "", interviewer: s.interviewer || V.interviewer || "", overall: s.overall || "", verdict: s.verdict || "", go: s.go || "", notes: s.notes || "", answers: V.items.map(function (it, i) { var a = (s.answers || [])[i] || {}; return { a: a.a || "", r: a.r || "" }; }) };
     app.innerHTML = "<h1>Interview: " + esc(V.name) + '</h1><p class="meta">' + esc([V.position, room ? "" : V.type, V.title].filter(Boolean).join(" · ")) + "</p>"
@@ -751,8 +722,8 @@
       + (room ? '<div class="bar"><span id="rated"></span><span class="saved" id="saved" aria-live="polite"></span></div><div class="f"><label for="type">Which interview</label><select id="type" data-iv="type">' + V.types.map(function (x) { return "<option" + (x === D.type ? " selected" : "") + ">" + esc(x) + "</option>"; }).join("") + "</select></div>" : "")
       + '<p class="hint">Read each question, rate the answer, and write what they said in their own words. It is saved as you go.</p>'
       + V.items.map(function (it, i) {
-        return '<section class="card"><p class="q">' + (i + 1) + ". " + esc(ask(it.q)) + "</p>" + (typed[i] ? '<div class="typed"><b>The applicant typed:</b><br>' + esc(typed[i]) + "</div>" : "") + rates(function (r) { return 'data-r="' + i + "." + r + '"'; }, D.answers[i].r)
-          + '<textarea data-ia="' + i + '" aria-label="What they said" placeholder="' + (typed[i] ? "What they added when you asked" : "What they said") + '">' + esc(D.answers[i].a) + "</textarea></section>";
+        return '<section class="card"><p class="q">' + (i + 1) + ". " + esc(ask(it.q)) + "</p>" + rates(function (r) { return 'data-r="' + i + "." + r + '"'; }, D.answers[i].r)
+          + '<textarea data-ia="' + i + '" aria-label="What they said" placeholder="What they said">' + esc(D.answers[i].a) + "</textarea></section>";
       }).join("")
       + '<section class="card"><h2>Overall</h2><p></p>' + rates(function (r) { return 'data-overall="' + r + '"'; }, D.overall)
       + '<div class="f"><label for="verdict">Your recommendation</label><select id="verdict" data-iv="verdict"><option value=""></option>' + V.verdicts.map(function (x) { return "<option" + (x === D.verdict ? " selected" : "") + ">" + esc(x) + "</option>"; }).join("") + "</select></div>"
@@ -854,16 +825,16 @@
   function draw() {
     if (V.status === "Done") { done("This is finished.", "HR already has it.", "Naa na kini sa HR."); return; }
     files = V.files || {};
-    document.title = V.title + " · CORCONDEV HR";
+    document.title = V.title + " · " + document.getElementById("page").textContent;
     if (V.kind === "apply") drawApply();
     else if (V.kind === "onboard") drawOnboard();
-    else if (V.kind === "interview") (V.written ? drawWritten : drawInterview)();
+    else if (V.kind === "interview") drawInterview();
     else drawExam();
   }
 
   document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") flush(); });
 
-  function open() { call({ action: "view" }).then(function (v) { V = v; draw(); }, function (err) { fail(err.message); }); }
+  function open() { call({ action: "view" }).then(function (v) { V = v; if (v.kind === "onboard") pageName("Onboarding"); draw(); }, function (err) { fail(err.message); }); }
 
   /* Kept for this tab only, so a reload stays in the interview. */
   function enter() {

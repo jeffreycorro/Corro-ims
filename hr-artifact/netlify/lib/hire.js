@@ -9,10 +9,11 @@
  * One link, four kinds:
  *   apply      the applicant fills in and signs the bio-data, with a photo of them
  *   exam       a timed test, marked here: the answer key never leaves the server
- *   interview  the interviewer rates each answer and signs: HR in the interview
- *              view (signed in), or a department head on a link. With
- *              by: "applicant" it is the other side: the applicant reads the
- *              same questions and types the answers before they meet
+ *   interview  the interviewer rates each answer and signs, in the interview
+ *              view only, opened from the Hiring Committee page. Its token
+ *              opens nothing: Jeffrey, 2 Jan 2027: "i saw in the link that
+ *              applicants can see the interview questions. that should not be
+ *              the case". Rows with by: "applicant" are from before that
  *   onboard    a new hire gives their details, uploads requirements, reads the
  *              company documents, confirms the PPE received, and signs once
  *
@@ -30,7 +31,7 @@
  * "So that they read and type there etc same as the final interview"; "the link
  * before interview i want applicant to answer the bio-data , take a picture
  * etc", "And exam", "So that when i open for final interview i can see all
- * assessments": one link goes from the bio-data to the exam to the questions. The
+ * assessments": one link goes from the bio-data to the exam. The
  * interview view opens there too, on a pass HR's portal gives for one link.
  */
 
@@ -39,6 +40,7 @@ const notice = require("./notice-sign");
 const { formatManilaDate } = require("./manila");
 const { sessionSecret, signSession, verifySession } = require("./session");
 
+const INTERVIEW_ONLY = "Interview questions open only on the Hiring Committee page. Applicants: HR will message you the interview schedule.";
 const KINDS = Object.freeze({
   apply: { title: "Bio-data", days: 14 },
   exam: { title: "Exam", days: 7 },
@@ -86,10 +88,6 @@ const PRIVACY = Object.freeze({
   exam: {
     version: "2027-01-02",
     text: "Corro Construction Development and Trade Corporation keeps your answers, your score and the time you took, to consider you for a job. Only HR and the management who decide on hiring can see them. An AI tool may help them sum up your results, without your name; people decide, not the tool. You may ask HR to see or correct your data (Republic Act 10173, Data Privacy Act of 2012).",
-  },
-  written: {
-    version: "2027-01-02b",
-    text: "Corro Construction Development and Trade Corporation keeps the answers you type here to prepare for your interview and consider you for a job. Only HR, your interviewer and the management who decide on hiring can see them. An AI tool may help them sum up your answers, without your name; people decide, not the tool. You may ask HR to see or correct your data (Republic Act 10173, Data Privacy Act of 2012).",
   },
   onboard: {
     version: "2026-12-30",
@@ -181,11 +179,11 @@ function payloadFor(kind, input, src) {
     return examPayload(src.exam);
   }
   if (kind === "interview") {
-    if (!src.applicant) return { error: "Save the applicant first, then send the interview." };
+    if (input.room !== true) return { error: INTERVIEW_ONLY };
+    if (!src.applicant) return { error: "Save the applicant first, then start the interview." };
     const items = ((src.guide && src.guide.items) || []).filter(function (it) { return it && it.q; });
     if (!items.length) return { error: "Choose an interview script that has questions." };
     const script = items.slice(0, 60).map(function (it) { return { q: str(it.q), c: str(it.c) || "General" }; });
-    if (input.by === "applicant") return { payload: { by: "applicant", guideId: str(src.guide.id), guideTitle: line(src.guide.title), position: line(src.applicant.position, 120), items: script, notice: PRIVACY.written } };
     return {
       payload: {
         guideId: str(src.guide.id), guideTitle: line(src.guide.title), roleId: str(src.applicant.roleId), position: line(src.applicant.position, 120),
@@ -247,7 +245,7 @@ function createRow(input, src, session, now, secret) {
   return { status: 200, row: row };
 }
 
-/* The applicant types the answers, no rating and no interviewer. */
+/* Questions sent to an applicant before 2 Jan 2027. None are made any more. */
 function isWritten(row) { return !!row && row.kind === "interview" && (row.payload || {}).by === "applicant"; }
 
 function linkOf(row, origin, secret) {
@@ -283,8 +281,7 @@ function viewOf(row, now, steps) {
   const body = { kind: row.kind, status: row.status, title: str(row.title), name: str(row.person_name), draft: g.draft || {}, files: publicFiles(g.uploads), steps: steps || [] };
   if (row.kind === "apply") Object.assign(body, { prefill: p.prefill || {}, notice: p.notice, uploads: APPLY_UPLOADS });
   if (row.kind === "onboard") Object.assign(body, { empNo: p.empNo, position: p.position, prefill: p.prefill || {}, notice: p.notice, presentation: str(p.presentation), ppe: p.ppe || [], uploads: p.uploads || [], docs: (p.docs || []).map(function (d) { return { id: d.id, title: d.title, version: d.version, path: d.path, mime: d.mime }; }) });
-  if (isWritten(row)) Object.assign(body, { written: true, position: p.position, notice: p.notice, items: p.items.map(function (it) { return { q: it.q }; }) });
-  else if (row.kind === "interview") Object.assign(body, { position: p.position, type: p.type, interviewer: p.interviewer, items: p.items, verdicts: VERDICTS, types: TYPES });
+  if (row.kind === "interview") Object.assign(body, { position: p.position, type: p.type, interviewer: p.interviewer, items: p.items, verdicts: VERDICTS, types: TYPES });
   if (row.kind === "exam") {
     Object.assign(body, { minutes: p.minutes, notice: p.notice || PRIVACY.exam, count: (p.items || []).length, writtenCount: (p.written || []).length });
     if (row.status === "Started") {
@@ -303,14 +300,14 @@ function stepsOf(rows, row, now, linkFor) {
   const of = function (kind) { return rows.filter(function (r) { return r.kind === kind && (r.id === row.id || r.status === "Done" || open(r)); }).sort(function (a, b) { return str(a.created_at) < str(b.created_at) ? -1 : 1; }); };
   const step = function (r) {
     const here = r.id === row.id;
-    return { kind: r.kind, title: r.kind === "exam" ? line(r.title) : isWritten(r) ? "Interview questions" : KINDS[r.kind].title, status: r.status === "Done" ? "Done" : "Open", here: here, url: !here && open(r) ? linkFor(r) : "" };
+    return { kind: r.kind, title: r.kind === "exam" ? line(r.title) : KINDS[r.kind].title, status: r.status === "Done" ? "Done" : "Open", here: here, url: !here && open(r) ? linkFor(r) : "" };
   };
   const later = function (kind) { return [{ kind: kind, title: KINDS[kind].title, status: "Later", here: false, url: "" }]; };
-  const apply = of("apply"), exams = of("exam"), asked = of("interview").filter(isWritten), talks = of("interview").filter(function (r) { return !isWritten(r); }), start = of("onboard");
-  if (row.kind === "onboard" || (row.kind === "interview" && !isWritten(row))) return [];
+  const apply = of("apply"), exams = of("exam"), talks = of("interview").filter(function (r) { return !isWritten(r); }), start = of("onboard");
+  if (row.kind === "onboard") return [];
   const talk = Object.assign(later("interview")[0], talks.some(function (r) { return r.status === "Done"; }) ? { status: "Done" } : {});
   return (apply.length ? [step(apply.filter(function (r) { return r.id === row.id; })[0] || apply[apply.length - 1])] : [])
-    .concat(exams.length ? exams.map(step) : later("exam")).concat(asked.map(step)).concat([talk]).concat(start.slice(-1).map(step));
+    .concat(exams.length ? exams.map(step) : later("exam")).concat([talk]).concat(start.slice(-1).map(step));
 }
 
 function cats(c) { return Object.keys(c || {}).map(function (k) { return line(k, 60) + " " + c[k].right + "/" + c[k].total; }); }
@@ -343,7 +340,7 @@ function sheetOf(applicant, rows) {
   /* every earlier interview, the ones not filed yet too */
   const talks = {};
   const interviews = (a.interviews || []).filter(Boolean).map(function (x) { if (x.linkId) talks[x.linkId] = true; return talkOf(x, x.date); })
-    .concat(done.filter(function (r) { return r.kind === "interview" && !isWritten(r) && !talks[r.id]; }).map(function (r) { return talkOf(r.result, r.result.on); }));
+    .concat(done.filter(function (r) { return r.kind === "interview" && !talks[r.id]; }).map(function (r) { return talkOf(r.result, r.result.on); }));
   const first = a.initialInterview && typeof a.initialInterview === "object" ? a.initialInterview : {};
   return {
     photo: last("photo", a.photoLink), languages: line(f.languages, 160), certs: (sent.certs || []).length, interviews: interviews,
@@ -372,11 +369,11 @@ function docsOf(a, done) {
     if (path) file(t, on, path);
     else if (/^https:\/\/[^\s"<>]+$/.test(str(url)) && !seen[url]) { seen[url] = true; out.push({ t: t, on: str(on).slice(0, 10), url: str(url) }); }
   };
-  const place = function (r) { return r.kind === "apply" ? 1 : r.kind === "exam" ? 2 : isWritten(r) ? 3 : r.kind === "interview" ? 4 : 0; };
+  const place = function (r) { return r.kind === "apply" ? 1 : r.kind === "exam" ? 2 : r.kind === "interview" ? 3 : 0; };
   const papers = done.filter(place).sort(function (x, y) { return place(x) - place(y) || (str(x.done_at) < str(y.done_at) ? -1 : 1); });
   papers.forEach(function (r) {
     const on = str(r.result.on);
-    out.push({ t: r.kind === "apply" ? "Bio-data, signed" : r.kind === "exam" ? "Exam: " + line(r.title) : isWritten(r) ? "Typed answers: " + line(r.title) : line(r.result.type, 60) + " by " + line(r.result.interviewer, 120), on: on, id: r.id });
+    out.push({ t: r.kind === "apply" ? "Bio-data, signed" : r.kind === "exam" ? "Exam: " + line(r.title) : line(r.result.type, 60) + " by " + line(r.result.interviewer, 120), on: on, id: r.id });
     (r.result.audio || []).forEach(function (x, i) { file("Recording, " + line(r.result.type, 60) + ", part " + (i + 1), on, x.path, { audio: true, of: r.id }); });
   });
   papers.filter(function (r) { return r.kind === "apply"; }).forEach(function (r) {
@@ -392,21 +389,6 @@ function docsOf(a, done) {
   const kept = a.docs && typeof a.docs === "object" ? a.docs : {};
   Object.keys(kept).forEach(function (k) { const v = kept[k] || {}, t = OLD_DOCS[k] || UPLOADS[k] || "Document"; (Array.isArray(v.links) ? v.links : []).forEach(function (x) { more(t, x); }); if (v.link) link(t, v.filed, v.link); });
   return out.slice(0, 120);
-}
-
-/* What the applicant typed beforehand: beside the same question when this is
-   the same script, and on its own when it was another one. */
-function typedOf(row, rows) {
-  const out = { beside: {}, on: "", others: [] };
-  const mine = {};
-  ((row.payload || {}).items || []).forEach(function (it, i) { mine[it.q] = i; });
-  rows.filter(function (r) { return isWritten(r) && r.status === "Done"; }).sort(function (a, b) { return str(a.done_at) < str(b.done_at) ? -1 : 1; }).forEach(function (r) {
-    const said = r.result.answers.filter(function (a) { return a.a; });
-    if (r.payload.guideId !== row.payload.guideId) { out.others.push({ title: str(r.title), on: str(r.result.on), answers: said }); return; }
-    out.on = str(r.result.on);
-    said.forEach(function (a) { if (mine[a.q] != null) out.beside[mine[a.q]] = a.a; else out.others.push({ title: str(r.title), on: str(r.result.on), answers: [a] }); });
-  });
-  return out;
 }
 
 /* The way into the interview view on the second site, which has no HR
@@ -467,7 +449,6 @@ function cleanForm(kind, d) {
 const GO = { hire: "Go, hire this person", hold: "Keep for later", no: "Do not hire" };
 function cleanInterview(row, d) {
   const src = d || {};
-  if (isWritten(row)) return { answers: row.payload.items.map(function (it, i) { return { q: it.q, a: block(((Array.isArray(src.answers) && src.answers[i]) || {}).a, 4000) }; }) };
   const type = TYPES.indexOf(str(src.type)) >= 0 ? str(src.type) : str(row.payload.type);
   return Object.assign({
     type: type,
@@ -641,11 +622,7 @@ function submitPatch(row, body, meta, now) {
   const d = cleanDraft(row, body.draft);
   const result = Object.assign({}, d, { signedName: name, signature: str(body.signature), via: via, on: formatManilaDate(now) });
   const p = row.payload;
-  if (isWritten(row)) {
-    if (!d.answers.some(function (x) { return x.a; })) return fail(400, "empty", "Type at least one answer first.");
-    if (body.privacy !== true) return fail(400, "no_consent", "Read and accept the data privacy notice first.");
-    result.privacy = p.notice;
-  } else if (row.kind === "interview") {
+  if (row.kind === "interview") {
     result.interviewer = name;
     if (meta && meta.hr) result.signedInAs = line(meta.hr, 160);
     if (((row.progress || {}).audio || []).length) Object.assign(result, { audio: row.progress.audio, recordingAgreed: row.progress.recordingAgreed });
@@ -688,16 +665,17 @@ function markPatch(row, body, session) {
 const LIST_COLUMNS = ["id", "kind", "ref_id", "person_name", "title", "status", "rev", "created_at", "expires_at", "opened_at", "started_at", "deadline_at", "done_at", "filed_at", "token_cipher", "by:payload->>by"];
 
 function summary(row, origin, secret, now) {
-  const live = row.status === "Started" || (row.status === "Open" && Date.parse(row.expires_at) > now.getTime());
+  const old = row.kind === "interview" && str(row.by || (row.payload || {}).by) === "applicant" && row.status !== "Done";
+  const live = !old && (row.status === "Started" || (row.status === "Open" && Date.parse(row.expires_at) > now.getTime()));
   return {
     id: row.id, kind: row.kind, by: str(row.by || (row.payload || {}).by), refId: str(row.ref_id), name: str(row.person_name), title: str(row.title),
-    status: row.status === "Open" && !live ? "Expired" : row.status,
+    status: old ? "Stopped" : row.status === "Open" && !live ? "Expired" : row.status,
     createdAt: str(row.created_at), openedAt: str(row.opened_at), startedAt: str(row.started_at), doneAt: str(row.done_at), filedAt: str(row.filed_at),
     url: live ? linkOf(row, origin, secret) : "",
   };
 }
 
 module.exports = {
-  APPLICANT_SITE, FINAL_GUIDE, GO, GRACE_MS, ID_RE, KINDS, LIST_COLUMNS, MAX_FILE, PRIVACY, UPLOADS, VERDICTS,
-  audioPatch, createRow, examPayload, expirePatch, isWritten, linkOf, markPatch, newPass, readPass, rowForDoc, safePath, savePatch, sha256, sheetOf, signatureError, sniff, startPatch, stepsOf, submitPatch, summary, tokenHash, typedOf, unrecordPatch, uploadPatch, viewOf,
+  APPLICANT_SITE, FINAL_GUIDE, GO, GRACE_MS, ID_RE, INTERVIEW_ONLY, KINDS, LIST_COLUMNS, MAX_FILE, PRIVACY, UPLOADS, VERDICTS,
+  audioPatch, createRow, examPayload, expirePatch, isWritten, linkOf, markPatch, newPass, readPass, rowForDoc, safePath, savePatch, sha256, sheetOf, signatureError, sniff, startPatch, stepsOf, submitPatch, summary, tokenHash, unrecordPatch, uploadPatch, viewOf,
 };

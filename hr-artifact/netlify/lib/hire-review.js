@@ -26,12 +26,10 @@ function list(v, max) { return (Array.isArray(v) ? v : []).map(function (x) { re
 /* What is on file about the work, as text. Empty when there is nothing to read. */
 function inputOf(applicant, rows, role) {
   const s = hire.sheetOf(applicant, rows);
-  const typed = rows.filter(function (r) { return hire.isWritten(r) && r.status === "Done"; }).sort(function (a, b) { return str(a.done_at) < str(b.done_at) ? -1 : 1; });
   const out = [];
   const add = function (title, lines) { const l = lines.filter(Boolean); if (l.length) out.push(title + "\n" + l.join("\n")); };
   const said = function (n, v) { return v ? n + ": " + str(v).replace(/\n/g, " ") : ""; };
   add("EXAMS", s.exams.map(function (e) { return "- " + e.title + ": " + (e.score == null ? "typed answers not marked yet" : e.score + (e.max ? "/" + e.max : "") + (e.passing == null ? "" : ", passing mark " + e.passing)) + (e.byCat.length ? " (" + e.byCat.join(", ") + ")" : ""); }));
-  typed.forEach(function (r) { add("ANSWERS THE APPLICANT TYPED, " + str(r.title), r.result.answers.map(function (a) { return "Q: " + a.q + "\nA: " + (a.a || "(no answer)"); })); });
   s.interviews.forEach(function (n) {
     add("INTERVIEW, " + n.type + (n.on ? ", " + n.on : ""), [n.overall ? "Overall rating " + n.overall + "/5" : "", said("Interviewer's remarks", n.notes)].concat(n.answers.map(function (a) { return "Q: " + a.q + "\nWhat they said" + (a.r ? " (rated " + a.r + "/5)" : "") + ": " + (a.a || "(nothing written)"); })));
   });

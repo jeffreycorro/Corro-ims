@@ -178,9 +178,9 @@ test("the paper shows typed text as text, not as HTML", async () => {
 
 test("an interview is rated and signed by the interviewer", async () => {
   const w = world();
-  const l = await w.make({ kind: "interview", refId: "a1", guideId: "g1", interviewer: "R. Santos", type: "Technical" });
+  const l = await w.make({ kind: "interview", refId: "a1", guideId: "g1", interviewer: "R. Santos", type: "Technical", room: true });
   const draft = { answers: [{ a: "Ten years", r: "4" }], overall: "4", verdict: "Recommend", notes: "Good" };
-  const send = (d) => w.post({ action: "submit", token: l.token, draft: d, signedName: "R. Santos", signature: SIG, agree: true });
+  const send = (d) => w.post({ action: "room-submit", id: l.id, draft: d, signedName: "R. Santos", signature: SIG, agree: true });
   assert.equal((await send({ ...draft, verdict: "" })).status, 400);
   assert.equal((await send(draft)).status, 200);
   const got = (await w.post({ action: "get", id: l.id })).body;
@@ -243,7 +243,7 @@ test("an applicant sees their own next steps, and no score, remark or other pers
   await w.post({ action: "start", token: first.token, privacy: true });
   await w.post({ action: "submit", token: first.token, draft: { answers: { 0: 1 } } });
   const next = await w.make({ kind: "exam", refId: "a1", examId: "x1" });
-  const talk = await w.make({ kind: "interview", refId: "a1", guideId: "g1" });
+  const talk = await w.make({ kind: "interview", refId: "a1", guideId: "g1", room: true });
   const other = await w.make({ kind: "onboard", refId: "e1", resources: [] });
   const seen = await w.post({ action: "view", token: first.token });
   const steps = seen.body.steps;
@@ -260,10 +260,9 @@ test("the interview view: HR signed in sees the scores, and the result is filed 
   const x = await w.make({ kind: "exam", refId: "a1", examId: "x3" });
   await w.post({ action: "start", token: x.token, privacy: true });
   await w.post({ action: "submit", token: x.token, draft: { answers: { 0: 1 } } });
-  const l = await w.make({ kind: "interview", refId: "a1", guideId: "g1" });
+  const l = await w.make({ kind: "interview", refId: "a1", guideId: "g1", room: true });
   const room = await w.post({ action: "room", id: l.id });
   assert.deepEqual([room.body.sheet.exams[0].score, room.body.sheet.exams[0].max], [1, 1]);
-  assert.equal((await w.post({ action: "view", token: l.token })).body.sheet, undefined, "a link without sign-in shows no scores");
   assert.equal((await w.post({ action: "room", id: x.id })).status, 404, "only an interview opens this way");
   const draft = { type: "Final", answers: [{ a: "Ten years", r: "4" }], overall: "4", verdict: "Recommend" };
   assert.equal((await w.post({ action: "room-save", id: l.id, draft })).status, 200);
@@ -281,60 +280,44 @@ test("live links all open on the second HR site, the interviews too", async () =
   process.env.URL = "https://corcondev-hr.netlify.app";
   try {
     const w = world();
-    for (const b of [{ kind: "apply" }, { kind: "interview", refId: "a1", guideId: "g1" }, { kind: "interview", by: "applicant", refId: "a1", guideId: "g1" }]) {
-      const r = await w.post({ action: "create", ...b });
-      assert.match(r.body.link.url, /^https:\/\/corcondev-applicants\.netlify\.app\/hire#t=/);
-      if (b.guideId && !b.by) assert.match((await w.post({ action: "room-door", id: r.body.link.id })).body.url, /^https:\/\/corcondev-applicants\.netlify\.app\/interview#d=/);
-    }
+    assert.match((await w.post({ action: "create", kind: "apply" })).body.link.url, /^https:\/\/corcondev-applicants\.netlify\.app\/hire#t=/);
+    const l = await w.make({ kind: "interview", refId: "a1", guideId: "g1", room: true });
+    assert.match((await w.post({ action: "room-door", id: l.id })).body.url, /^https:\/\/corcondev-applicants\.netlify\.app\/interview#d=/);
   } finally { if (was == null) delete process.env.URL; else process.env.URL = was; }
 });
 
-const ask = { kind: "interview", by: "applicant", refId: "a1", guideId: "g1" };
-const typed = (w, l, x) => w.post({ action: "submit", token: l.token, draft: { answers: [{ a: "Ten years in Lahug" }] }, signedName: "Ana Reyes", signature: SIG, agree: true, privacy: true, ...x });
 
-test("the applicant reads the questions and types the answers, and sees no rating or interviewer", async () => {
+test("no link shows interview questions, the ones already sent included", async () => {
   const w = world();
-  const l = await w.make({ ...ask, interviewer: "R. Santos", type: "Final" });
-  const seen = await w.post({ action: "view", token: l.token });
-  assert.deepEqual(seen.body.items, [{ q: "Tell me" }]);
-  assert.equal(seen.body.written, true);
-  assert.match(seen.body.notice.text, /10173/);
-  assert.doesNotMatch(seen.raw, /verdict|Recommend|Santos|types|sheet/);
-  assert.deepEqual(seen.body.steps.map((s) => [s.title, s.status]), [["Exam", "Later"], ["Interview questions", "Open"], ["Interview", "Later"]]);
-  assert.equal((await w.post({ action: "save", token: l.token, draft: { answers: [{ a: "Ten", r: "5" }], overall: "5", verdict: "Recommend" } })).status, 200);
-  assert.deepEqual((await w.post({ action: "view", token: l.token })).body.draft, { answers: [{ q: "Tell me", a: "Ten" }] }, "a rating sent from this page is not kept");
-  assert.equal((await typed(w, l, { privacy: false })).status, 400);
-  assert.equal((await typed(w, l, { signature: "" })).status, 400);
-  assert.equal((await typed(w, l, { draft: { answers: [{ a: " " }] } })).status, 400);
-  assert.equal((await typed(w, l)).status, 200);
-  assert.equal((await typed(w, l)).status, 409, "sent once");
-  const got = (await w.post({ action: "get", id: l.id })).body;
-  const a = page.fileWritten({ id: "a1", stage: "Applied", interviews: [] }, got);
-  assert.equal(a.written[0].answers[0].a, "Ten years in Lahug");
-  assert.equal(a.interviews.length, 0, "typed answers are not counted as an interview");
-  assert.equal(page.fileWritten(a, got).written.length, 1, "filing twice does not add it twice");
-  assert.match((await w.record(l.id)).body, /answered by the applicant[\s\S]*Ten years in Lahug/);
-});
-
-test("what the applicant typed shows beside the interviewer's question", async () => {
-  const w = world();
-  const l = await w.make(ask);
-  const mine = { kind: "interview", refId: "a1", guideId: "g1" };
-  const before = await w.make(mine);
-  await typed(w, l);
-  const room = (await w.post({ action: "room", id: before.id })).body;
-  assert.equal(room.typed.beside[0], "Ten years in Lahug", "also for an interview made before they answered");
-  const head = await w.post({ action: "view", token: before.token });
-  assert.equal(head.body.typed.beside[0], "Ten years in Lahug");
-  assert.equal(head.body.sheet, undefined);
-  for (const action of ["room", "room-door", "room-save"]) assert.equal((await w.post({ action, id: l.id })).status, 404, "the applicant's page has no interviewer's view");
+  for (const more of [{}, { by: "applicant" }, { interviewer: "R. Santos", type: "Technical" }]) {
+    const r = await w.post({ action: "create", kind: "interview", refId: "a1", guideId: "g1", ...more });
+    assert.equal(r.status, 409);
+    assert.match(r.body.error, /Hiring Committee page/);
+  }
+  const own = await w.make({ kind: "apply", refId: "a1" });
+  const l = await w.make({ kind: "interview", refId: "a1", guideId: "g1", room: true });
+  const row = w.rows.find((r) => r.id === l.id);
+  for (const by of ["", "applicant"]) {
+    row.payload.by = by;
+    for (const action of ["view", "start", "save", "upload", "submit"]) {
+      const r = await w.post({ action, token: l.token, draft: { answers: [{ a: "x", r: "5" }] }, signedName: "Ana Reyes", signature: SIG, agree: true, privacy: true });
+      assert.equal(r.status, 410, action);
+      assert.doesNotMatch(r.raw, /Tell me/);
+    }
+    const mine = await w.post({ action: "view", token: own.token });
+    assert.ok(!mine.raw.includes(l.token));
+    assert.doesNotMatch(mine.raw, /Tell me|Interview questions/);
+  }
+  const old = (await w.post({ action: "list" })).body.links.find((x) => x.id === l.id);
+  assert.deepEqual([old.status, old.url], ["Stopped", ""], "a question link sent before counts as closed");
+  assert.equal((await w.post({ action: "room", id: l.id })).status, 404, "and has no interview view");
 });
 
 test("the interview view on the second site opens one interview, for a limited time, without HR's sign-in", async () => {
   const w = world();
   w.at = new Date(); /* the pass is also held to the real clock */
-  const l = await w.make({ kind: "interview", refId: "a1", guideId: "g1" });
-  const other = await w.make({ kind: "interview", refId: "a1", guideId: "g1" });
+  const l = await w.make({ kind: "interview", refId: "a1", guideId: "g1", room: true });
+  const other = await w.make({ kind: "interview", refId: "a1", guideId: "g1", type: "Technical", room: true });
   const door = (await w.post({ action: "room-door", id: l.id })).body.url.split("#d=")[1];
   w.who = null;
   assert.equal((await w.post({ action: "room-door", id: l.id })).status, 401, "only HR signed in opens a door");
@@ -393,25 +376,23 @@ test("the paper exams in the SQL can be sent, and every picture is there", () =>
 const bio = { lastName: "Reyes", firstName: "Ana", mobile: "0917", address: "Lahug", position: "Mason", skills: "Tiles" };
 const opened = (l) => ({ id: l.id, token: l.url.split("#t=")[1] });
 
-test("one link leads from the bio-data to the exam to the questions, and is not made twice", async () => {
+test("one link leads from the bio-data to the exam, never to the questions, and is not made twice", async () => {
   const w = world();
   assert.equal((await w.post({ action: "packet", refId: "a1" })).status, 400);
   assert.equal((await w.post({ action: "packet", refId: "a1", apply: true, examId: "x2" })).status, 409);
   assert.equal(w.rows.length, 0, "nothing is made when one part cannot be");
   const all = { action: "packet", refId: "a1", apply: true, examId: "x3", guideId: "g1" };
   const made = (await w.post(all)).body.links;
-  assert.deepEqual(made.map((l) => [l.kind, l.by]), [["apply", ""], ["exam", ""], ["interview", "applicant"]]);
-  const [b, x, q] = made.map(opened);
+  assert.deepEqual(made.map((l) => [l.kind, l.by]), [["apply", ""], ["exam", ""]]);
+  const [b, x] = made.map(opened);
   assert.deepEqual((await w.post(all)).body.links.map((l) => l.id), made.map((l) => l.id), "pressed again, the same link");
   await photo(w, b);
   assert.equal((await w.post({ action: "submit", token: b.token, draft: { form: bio }, signedName: "Ana Reyes", signature: SIG, agree: true, privacy: true })).status, 200);
   const next = async (l) => (await w.post({ action: "view", token: l.token })).body.steps.filter((s) => s.url).map((s) => s.url.split("#t=")[1]);
-  assert.deepEqual(await next(b), [x.token, q.token]);
+  assert.deepEqual(await next(b), [x.token]);
   await w.post({ action: "start", token: x.token, privacy: true });
   await w.post({ action: "submit", token: x.token, draft: { answers: { 0: 1 } } });
-  assert.deepEqual(await next(x), [q.token]);
-  await typed(w, q);
-  assert.deepEqual(await next(q), []);
+  assert.deepEqual(await next(x), []);
 
   /* and the final interview has all of it in one view */
   const talk = { type: "Initial Interview", answers: [{ a: "Steady", r: "4" }], overall: "4", verdict: "Recommend", notes: "Calm" };
@@ -428,8 +409,7 @@ test("one link leads from the bio-data to the exam to the questions, and is not 
   assert.match(room.sheet.photo, /^https:\/\/files\.example\.test\/hire\//);
   assert.equal(room.sheet.hr.notes, "SECRET-HR-VIEW");
   assert.equal(room.sheet.interviews[0].answers[0].a, "Steady", "also before the portal filed it");
-  assert.equal(room.typed.others[0].answers[0].a, "Ten years in Lahug");
-  assert.deepEqual(room.sheet.docs.map((d) => d.t), ["Bio-data, signed", "Exam: Choices only", "Typed answers: Mason interview", "Initial Interview by HR One", "Photo", "CV or resume", "IQ paper"]);
+  assert.deepEqual(room.sheet.docs.map((d) => d.t), ["Bio-data, signed", "Exam: Choices only", "Initial Interview by HR One", "Photo", "CV or resume", "IQ paper"]);
   assert.ok(room.sheet.docs.every((d) => d.path === undefined && (d.id || /^https:/.test(d.url))));
   const paper = (await w.post({ action: "room-paper", id: fin.id, paper: room.sheet.docs[0].id })).body.html;
   assert.match(paper, /Lahug/);
@@ -444,14 +424,16 @@ test("one link leads from the bio-data to the exam to the questions, and is not 
   assert.equal(r.verdict, "Recommend");
   assert.equal((await w.post({ action: "room", id: fin.id })).body.review.fresh, true, "kept with the interview");
   const read = w.asked.at(-1);
-  for (const t of ["Ten years in Lahug", "Choices only: 1/1", "Steady", "Tiles"]) assert.ok(read.includes(t), t);
+  for (const t of ["Choices only: 1/1", "Steady", "Tiles"]) assert.ok(read.includes(t), t);
   for (const t of ["SECRET-HR-VIEW", "Reyes", "0917", "HR One"]) assert.ok(!read.includes(t), t);
 });
 
 test("the AI review is asked once for the same answers, and never replaces a summary somebody typed", async () => {
   const w = world();
   assert.equal((await w.post({ action: "review", refId: "a1" })).status, 409, "nothing to read yet");
-  await typed(w, await w.make(ask));
+  const x = await w.make({ kind: "exam", refId: "a1", examId: "x3" });
+  await w.post({ action: "start", token: x.token, privacy: true });
+  await w.post({ action: "submit", token: x.token, draft: { answers: { 0: 1 } } });
   const r = (await w.post({ action: "review", refId: "a1" })).body.review;
   const a = page.fileReview({ id: "a1" }, r, "2027-01-02");
   assert.equal(a.aiVerdict, "Recommend");
@@ -487,7 +469,7 @@ test("HR is told one next step at a time", () => {
   assert.equal(k({ stage: "Applied" }), "send");
   assert.equal(k({ stage: "Applied", initialInterview: { status: "Scheduled" } }, [{ kind: "apply", status: "Open", url: "u", id: "h" }]), "wait");
   assert.equal(k({ stage: "Applied" }, [{ ...done("exam"), toMark: true, id: "h" }]), "mark");
-  assert.equal(k({ stage: "Applied" }, [done("apply"), done("interview", "applicant")]), "talk");
+  assert.equal(k({ stage: "Applied" }, [done("apply")]), "talk");
   assert.equal(k({ stage: "Interview", interviews: [{ type: "Initial Interview" }] }), "rec");
   assert.equal(k({ stage: "Final Interview", hrVerdict: "Recommend", interviews: [{}] }), "final");
   assert.equal(k({ stage: "Final Interview", hrVerdict: "Recommend", interviews: [{ type: "Final" }] }), "decide");
