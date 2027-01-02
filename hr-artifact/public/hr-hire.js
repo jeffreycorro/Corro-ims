@@ -1,7 +1,7 @@
 /**
  * Paperless hiring, HR's side (2026-12-30).
  *
- * Makes the links that hire.html opens — application form, exam, interview,
+ * Makes the links that hire.html opens — bio-data, exam, interview,
  * onboarding — shows each as a QR for the office iPad, and files what comes
  * back: an application, exam or interview goes onto the applicant by itself;
  * a finished onboarding waits for HR to check it before it goes to the 201.
@@ -12,6 +12,12 @@
  * what the applicant typed beside the questions. The applicant reads and
  * answers the same questions there first (by: "applicant"). A department head
  * without an HR sign-in gets a link.
+ *
+ * One window leads HR through each applicant (talkModal, 2027-01-02): one link
+ * for the bio-data, exam and questions, then the interview, HR's own
+ * recommendation and the final interview. nextStep says which is next. Once
+ * the forms are filed an AI reads the answers; its review is kept on the
+ * applicant as aiReview, and as the written summary when HR wrote none.
  *
  * Also the question editor for an exam, so the paper tests can be put on
  * screen, and the file upload for the onboarding library.
@@ -36,8 +42,8 @@
 
   var VIEW = "hiring";
   var API = "/.netlify/functions/hire";
-  var KIND = { apply: "Application form", exam: "Exam", interview: "Interview", onboard: "Onboarding" };
-  var st = { links: [], loaded: false, error: "", pending: null, filing: false };
+  var KIND = { apply: "Bio-data", exam: "Exam", interview: "Interview", onboard: "Onboarding" };
+  var st = { links: [], loaded: false, error: "", pending: null, filing: false, read: {}, ready: {} };
 
   function str(v) { return v == null ? "" : String(v); }
   /* the 201 name box of index.html; a plain box only where the page around it is missing (tests) */
@@ -80,6 +86,8 @@
     Object.keys(fill).forEach(function (k) { if (!str(n[k]).trim() && fill[k]) n[k] = fill[k]; });
     var cv = (got.result.uploads || {}).resume;
     if (!n.resumeLink && cv && cv.length) n.resumeLink = "/.netlify/functions/files?path=" + encodeURIComponent(cv[cv.length - 1].path);
+    var face = (got.result.uploads || {}).photo;
+    if (face && face.length) n.photoLink = "/.netlify/functions/files?path=" + encodeURIComponent(face[face.length - 1].path);
     n.application = { linkId: got.id, on: got.result.on, address: f.address };
     return n;
   }
@@ -104,6 +112,18 @@
   function fileWritten(a, got) {
     var rec = { guideId: got.info.guideId, title: got.info.guideTitle || "Interview questions", on: got.result.on, answers: got.result.answers, linkId: got.id };
     return Object.assign({}, a, { written: (a.written || []).filter(function (x) { return x.linkId !== got.id; }).concat([rec]) });
+  }
+  /* The AI's reading, in words for the written summary the Recruitment list,
+     the applicant and the printed comparison already use. A summary somebody
+     typed stays. */
+  function reviewText(r) {
+    var part = function (t, l) { return l && l.length ? "\n\n" + t + "\n" + l.map(function (x) { return "- " + x; }).join("\n") : ""; };
+    return "VERDICT\n" + (r.verdict || "None given") + "\n\nCOMMENT\n" + r.comment + part("STRENGTHS", r.strengths) + part("DOES NOT MATCH", r.mismatch) + part("TO CLARIFY", r.clarify);
+  }
+  function fileReview(a, r, today) {
+    var n = Object.assign({}, a, { aiReview: r });
+    if (!str(a.aiSummary).trim() || (a.aiReview && a.aiSummary === reviewText(a.aiReview))) { n.aiSummary = reviewText(r); n.aiVerdict = r.verdict; n.aiOn = today; }
+    return n;
   }
   /* Somebody already on file with the same number or the same name. */
   function digits(v) { return str(v).replace(/\D/g, "").slice(-10); }
@@ -148,7 +168,7 @@
     }, function (err) { st.error = err.message; }).then(function () {
       st.loaded = true;
       st.pending = null;
-      return autoFile().then(function (n) { ensureNav(); return n; });
+      return autoFile().then(function (n) { keepReviews(); ensureNav(); return n; });
     });
     return st.pending;
   }
@@ -189,7 +209,25 @@
       return Promise.resolve(put("applicants", n.id, n)).then(function (ok) {
         if (ok === false || (ok && ok.ok === false)) throw new Error("The applicant did not save. It will be tried again.");
         return call({ action: "filed", id: got.id, refId: n.id });
-      }).then(function () { l.filedAt = new Date().toISOString(); l.refId = n.id; l.name = l.name || n.name; return true; });
+      }).then(function () { l.filedAt = new Date().toISOString(); l.refId = n.id; l.name = l.name || n.name; readAnswers(n.id); return true; });
+    });
+  }
+
+  /* The AI reads the answers once the forms of that link are all in, and the
+     review waits here until no window is open, like the filing above. */
+  function readAnswers(ref) {
+    if (st.read[ref] || linksFor(ref).some(function (l) { return l.url && (l.kind === "apply" || l.kind === "exam" || typed(l)); })) return;
+    st.read[ref] = true;
+    call({ action: "review", refId: ref }).then(function (out) { if (!out.same) st.ready[ref] = out.review; }, function () { /* the final interview page asks again */ }).then(function () { delete st.read[ref]; keepReviews(); });
+  }
+  function keepReviews() {
+    if (modalOpen() || typeof S === "undefined") return;
+    Object.keys(st.ready).forEach(function (ref) {
+      var r = st.ready[ref], a = S.applicants[ref];
+      delete st.ready[ref];
+      if (!a) return;
+      var n = fileReview(a, r, typeof TODAY === "undefined" ? r.at.slice(0, 10) : TODAY);
+      Promise.resolve(put("applicants", ref, n)).then(function (ok) { if (ok !== false && !(ok && ok.ok === false)) redraw(); }, function () {});
     });
   }
 
@@ -229,9 +267,9 @@
     var w = waiting(), live = st.links.filter(function (l) { return l.url; }), old = st.links.filter(function (l) { return !l.url && w.indexOf(l) < 0; }).slice(0, 60);
     var sec = function (t, h) { return '<div class="sect-h"><h2>' + t + '</h2><span class="rule"></span></div>' + h; };
     var card = function (h, none) { return '<div class="card">' + (h || '<div class="empty">' + none + "</div>") + "</div>"; };
-    return errorNote() + '<div class="row" style="margin-bottom:14px"><button type="button" class="btn pri" data-hh="new-apply">New applicant: application form</button><button type="button" class="btn" data-hh="reload">Refresh</button></div>'
-      + '<div class="note">Send a form as a link, or show its QR and scan it with the office iPad. Exams and interviews start from the applicant under Recruitment. Onboarding starts from the employee’s 201, Onboarding tab.</div>'
-      + sec("Needs you", card(table(w, true), st.loaded ? "Nothing to check." : "Loading…")) + sec("Sent, not finished", card(table(live, true), "No open links.")) + sec("Finished and closed", card(table(old, true), "None yet."));
+    return errorNote() + '<div class="row" style="margin-bottom:14px"><button type="button" class="btn pri" data-hh="new-apply">New applicant: send the bio-data</button><button type="button" class="btn" data-hh="reload">Refresh</button></div>'
+      + '<div class="note">Send a form as a link, or show its QR and scan it with the office iPad. Everything else for an applicant starts from the <b>Next</b> button on their row under Recruitment, Initial interviews. Onboarding starts from the employee’s 201, Onboarding tab.</div>'
+      + sec("For final interview", card(finals(), "Nobody is waiting for a final interview.")) + sec("Needs you", card(table(w, true), st.loaded ? "Nothing to check." : "Loading…")) + sec("Sent, not finished", card(table(live, true), "No open links.")) + sec("Finished and closed", card(table(old, true), "None yet."));
   }
 
   /* The script for a position: the one set on the role, or the one whose title
@@ -257,36 +295,132 @@
     var guides = Object.values(S.exams).filter(function (x) { return x.kind === "guide" && (x.items || []).length; });
     return '<select id="hh-guide" aria-label="Interview questions for which job"><option value="">Interview questions for…</option>' + opts(guides, guideFor(a, S.roles[a.roleId] || {}, guides)) + "</select>";
   }
+  /* ---- one step at a time ---- */
+
+  var CLOSED = /^(hired|rejected|archived)$/i;
+  function examsFor() { return Object.values(S.exams).filter(function (x) { return x.kind === "exam" && !x.programme && x.audience !== "staff" && ((x.items || []).length || (x.written || []).length); }); }
+  function examFor(a) {
+    var role = S.roles[a.roleId] || {}, list = examsFor();
+    var form = typeof window !== "undefined" && typeof window.assignedForm === "function" ? window.assignedForm(a) : null;
+    return [(role.examIds || [])[0], form && form.id].filter(function (id) { return id && list.some(function (x) { return x.id === id; }); })[0] || "";
+  }
+  /* Where the applicant is: what came in, what is out, who spoke to them. */
+  function progressOf(a, links) {
+    var has = function (f) { return links.filter(f); };
+    var part = function (is) { return { done: has(function (l) { return is(l) && l.status === "Done"; })[0] || null, open: has(function (l) { return is(l) && !!l.url; })[0] || null }; };
+    var first = a.initialInterview || {};
+    return {
+      apply: part(function (l) { return l.kind === "apply"; }), exam: part(function (l) { return l.kind === "exam"; }), asked: part(typed), room: part(function (l) { return l.kind === "interview" && !typed(l); }),
+      mark: has(function (l) { return l.toMark; })[0] || null,
+      examined: (a.exams || []).some(function (x) { return x && x.score != null && x.score !== ""; }),
+      talked: (a.interviews || []).length > 0 || (!!str(first.status).trim() && !/^(scheduled|no.?show|cancel|resched|pending)/i.test(str(first.status).trim())),
+      first: (a.interviews || []).length ? "" : str(first.status).trim(),
+      judged: !!a.hrVerdict, final: /^(for )?final interview$/i.test(str(a.stage)),
+      finished: (a.interviews || []).some(function (x) { return x && /^final/i.test(str(x.type)); }),
+    };
+  }
+  /* The one thing HR does now. */
+  function nextStep(a, links) {
+    var p = progressOf(a, links), out = p.apply.open || p.exam.open || p.asked.open;
+    if (CLOSED.test(str(a.stage))) return { k: "none", t: "Open", say: "This applicant is " + str(a.stage).toLowerCase() + ". There is nothing to do." };
+    if (p.mark) return { k: "mark", id: p.mark.id, t: "Mark the exam", say: "The applicant typed some exam answers. Give each one its points." };
+    if (p.finished) return { k: "decide", t: "Decide", say: "The final interview is finished. Open the applicant to hire, or to change the stage." };
+    if (p.judged && p.final) return { k: "final", t: "Final interview", say: "Everything is ready. Press this when the applicant is in front of the one who decides." };
+    if (p.judged) return { k: "rec", t: "Recommend", say: "You already have a recommendation on file. Check it, then send the applicant to the final interview." };
+    if (/^fail/i.test(p.first)) return { k: "decide", t: "Decide", say: "The initial interview is marked Failed. Open the applicant to change the stage, or change the status on the list if they get another try." };
+    if (/^no.?show/i.test(p.first) && !p.room.open) return { k: "decide", t: "Reschedule or close", say: "The applicant did not come. Press Reschedule on their row, or open the applicant to change the stage." };
+    if (p.talked) return { k: "rec", t: "Recommend", say: "The interview is done. Write your recommendation. What the interviewer said is filled in for you." };
+    if (p.room.open) return { k: "enter", id: p.room.open.id, t: "Continue the interview", say: "You started an interview. Go back to it. What you typed is saved." };
+    if (out) return { k: "wait", id: out.id, t: "Show the link", say: "The applicant is still answering: " + kindOf(out).toLowerCase() + ". Show the QR again, or interview now if they are here." };
+    if (!p.apply.done && !p.exam.done && !p.asked.done) return { k: "send", t: "Send the link", say: "Send one link. The applicant does the bio-data with a photo, then the exam, then the interview questions." };
+    return { k: "talk", t: "Interview now", say: "The answers are in. Interview the applicant. What they typed shows beside each question." };
+  }
+
   /* On each row of Recruitment, Initial interviews. */
   function interviewCell(a) {
-    var l = linksFor(a.id).filter(function (x) { return typed(x) && (x.url || x.status === "Done"); })[0];
+    var links = linksFor(a.id), n = nextStep(a, links);
+    var l = links.filter(function (x) { return typed(x) && (x.url || x.status === "Done"); })[0];
     return (l && l.status === "Done" ? '<a class="btn sm" href="' + esc(recordUrl(l.id)) + '" target="_blank" rel="noopener">Typed answers</a> ' : l ? '<span class="pill mut">Questions sent</span> ' : "")
-      + '<button type="button" class="btn sm pri" data-hh="talk" data-ref="' + esc(a.id) + '">Interview</button> ';
+      + '<button type="button" class="btn sm pri" data-hh="talk" data-ref="' + esc(a.id) + '">' + (n.k === "none" ? "Interview" : "Next: " + esc(n.t)) + "</button> ";
   }
+  function finals() {
+    if (typeof S === "undefined" || !S.applicants) return "";
+    var rows = Object.values(S.applicants).filter(function (a) { return /^(for )?final interview$/i.test(str(a.stage)); }).sort(function (x, y) { return str(x.name).localeCompare(str(y.name)); });
+    return rows.length ? '<div class="tw"><table><thead><tr><th>Name</th><th>Position</th><th>HR says</th><th>AI says</th><th></th></tr></thead><tbody>' + rows.map(function (a) {
+      return '<tr><td class="nm">' + esc(a.name) + "</td><td>" + esc(a.position || "—") + "</td><td>" + esc(a.hrVerdict || "No recommendation yet") + "</td><td>" + esc(a.aiVerdict || "Not read yet") + '</td><td style="white-space:nowrap"><button type="button" class="btn sm pri" data-hh="final" data-ref="' + esc(a.id) + '">Final interview</button> <button type="button" class="btn sm" data-hh="talk" data-ref="' + esc(a.id) + '">Steps</button></td></tr>';
+    }).join("") + "</tbody></table></div>" : "";
+  }
+
   function talkModal(a) {
+    var links = linksFor(a.id), p = progressOf(a, links), n = nextStep(a, links), id = 'data-ref="' + esc(a.id) + '"';
+    var btn = function (k, t, lid) { return '<button type="button" class="btn' + (n.k === k ? " pri" : "") + '" data-hh="' + { send: "packet", wait: "show", talk: "room", enter: "enter", rec: "rec", final: "final", mark: "mark", decide: "openapp" }[k] + '" ' + (lid ? 'data-id="' + esc(lid) + '"' : id) + ">" + t + "</button>"; };
+    var step = function (i, done, here, title, body) {
+      return '<div style="display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--line2,#ddd)"><span class="pill ' + (done ? "ok" : here ? "acc" : "mut") + '" style="align-self:flex-start;min-width:30px;text-align:center">' + (done ? "✓" : i) + '</span><div style="flex:1;min-width:0"><b>' + title + "</b>" + body + "</div></div>";
+    };
+    var tick = function (k, label, part, on, more) {
+      return '<div class="row" style="margin-top:6px;flex-wrap:wrap"><label style="display:flex;gap:8px;align-items:center;min-height:32px"><input type="checkbox" id="hh-p-' + k + '"' + (on ? " checked" : "") + ">" + label + "</label>" + (more || "") + (part ? ' <span class="lbl">' + part + "</span>" : "") + "</div>";
+    };
+    var is = function (x, also) { return x.done ? "Finished" : x.open ? "Sent, not finished" : also || ""; };
+    var sent = p.apply.done && p.asked.done && (p.exam.done || p.examined);
     openModal({
-      title: "Interview — " + a.name,
-      body: '<div class="stack"><div class="f"><label for="hh-guide">Questions</label>' + guidePick(a) + "</div>"
-        + '<div class="hint"><b>Send the questions</b> gives a link and a QR. The applicant reads the questions and types the answers on the second HR site, on a phone or the office iPad.</div><div class="hint"><b>Interview now</b> opens your own page there, with what they typed beside each question.</div>' + table(linksFor(a.id).filter(function (l) { return l.kind === "interview"; }), false) + "</div>",
-      foot: '<button type="button" class="btn" id="hh-cancel">Close</button><button type="button" class="btn" data-hh="room" data-ref="' + esc(a.id) + '">Interview now</button><button type="button" class="btn pri" data-hh="ask" data-ref="' + esc(a.id) + '">Send the questions</button>',
+      title: a.name + (a.position ? " — " + a.position : ""), wide: true,
+      body: '<div class="stack"><div class="note"><b>Next: ' + esc(n.t) + ".</b> " + esc(n.say) + (n.k === "decide" ? '<div style="margin-top:8px">' + btn("decide", "Open the applicant") + "</div>" : "") + "</div><div>"
+        + step(1, sent, n.k === "send" || n.k === "wait" || n.k === "mark", "Before the interview: one link", '<div class="hint">It opens the parts you tick, one after the other, on a phone or the office iPad.</div>'
+          + tick("apply", "Bio-data and photo", is(p.apply), !p.apply.done) + tick("exam", "Exam", is(p.exam, p.examined ? "Score on file" : ""), !p.exam.done && !p.examined, '<select id="hh-exam" aria-label="Which exam" style="max-width:280px"><option value="">Which exam…</option>' + opts(examsFor(), examFor(a)) + "</select>")
+          + tick("ask", "Interview questions", is(p.asked), !p.asked.done, guidePick(a))
+          + '<div class="row" style="margin-top:10px;flex-wrap:wrap">' + btn("send", sent || p.apply.open || p.asked.open || p.exam.open ? "Make the link again" : "Send one link") + (n.k === "wait" ? btn("wait", "Show the link", n.id) : "") + (n.k === "mark" ? btn("mark", "Mark the exam", n.id) : "") + "</div>")
+        + step(2, p.talked, n.k === "talk" || n.k === "enter", "Interview", '<div class="hint">Opens your own page with the person’s documents, scores and answers beside the questions. You can record there.</div><div class="row" style="margin-top:8px">' + (p.room.open ? btn("enter", "Continue the interview", p.room.open.id) : btn("talk", "Interview now")) + "</div>")
+        + step(3, p.judged, n.k === "rec", "Your recommendation", (a.hrVerdict ? '<div class="hint">' + esc(a.hrVerdict) + "</div>" : "") + '<div class="row" style="margin-top:8px">' + btn("rec", a.hrVerdict ? "Check the recommendation" : "Write the recommendation") + "</div>")
+        + step(4, p.finished, n.k === "final", "Final interview", '<div class="hint">' + (a.aiReview ? "The AI review is ready." : "The AI review is made when the answers come in, or when this page opens.") + '</div><div class="row" style="margin-top:8px">' + btn("final", "Final interview") + "</div>") + "</div>"
+        + table(links, false) + "</div>",
+      foot: '<button type="button" class="btn" id="hh-cancel">Close</button>',
     });
     el("hh-cancel").onclick = function () { closeModal(); redraw(); };
+  }
+
+  /* HR's own recommendation, started from the last interview. */
+  function recModal(a) {
+    var last = (a.interviews || []).slice(-1)[0] || {}, V = ["Recommend", "Recommend with reservations", "Do not recommend", "Keep on file"];
+    var on = a.hrVerdict || last.verdict || "", rate = str(a.hrVerdict ? a.hrRating : last.overall) || "3";
+    openModal({
+      title: "Your recommendation — " + a.name,
+      body: '<div class="stack">' + (a.hrVerdict || !last.verdict ? "" : '<div class="note">Filled in from the ' + esc(last.type || "interview") + " by " + esc(last.interviewer || "HR") + ". Change what you do not agree with.</div>")
+        + '<div class="grid2"><div class="f"><label for="hh-v">Do you recommend this person?</label><select id="hh-v"><option value="">Choose…</option>' + V.map(function (x) { return "<option" + (x === on ? " selected" : "") + ">" + x + "</option>"; }).join("") + '</select></div><div class="f"><label for="hh-r">Your rating, 5 is strong</label><select id="hh-r">' + [5, 4, 3, 2, 1].map(function (x) { return "<option" + (str(x) === rate ? " selected" : "") + ">" + x + "</option>"; }).join("") + "</select></div></div>"
+        + '<div class="f"><label for="hh-why">Why, in your own words</label><textarea id="hh-why" style="min-height:110px" placeholder="What is good, what you would watch, and anything to ask in the final interview.">' + esc(a.hrNotes || last.notes || "") + "</textarea></div>"
+        + '<div class="f"><label for="hh-by">Your name</label>' + namePick("hh-by", a.hrBy || (S.settings && S.settings.hrHead) || "") + '</div><div class="hint">It shows beside the AI comment in the final interview. The AI is not told what you recommend.</div></div>',
+      foot: '<button type="button" class="btn" id="hh-cancel">Back</button><button type="button" class="btn" id="hh-keep">Save only</button><button type="button" class="btn pri" id="hh-go">Save and send to final interview</button>',
+    });
+    var back = function () { talkModal(S.applicants[a.id]); };
+    el("hh-cancel").onclick = back;
+    var save = function (b, go) {
+      var v = el("hh-v").value, why = el("hh-why").value.trim();
+      if (!v) { toast("Choose if you recommend this person.", "err"); return; }
+      if (!why) { toast("Write why, in one or two sentences.", "err"); return; }
+      if (go && !/^Recommend/.test(v)) { toast("You chose “" + v + "”. Press Save only, or change your answer.", "err"); return; }
+      var was = S.applicants[a.id];
+      var n = Object.assign({}, was, { hrVerdict: v, hrRating: el("hh-r").value, hrNotes: why, hrBy: el("hh-by").value, hrOn: TODAY });
+      if (go) n.stage = "Final Interview";
+      b.disabled = true;
+      Promise.resolve(put("applicants", n.id, n)).then(function (ok) {
+        if (ok === false || (ok && ok.ok === false)) throw new Error("It did not save. Try again.");
+        toast(go ? "Saved. " + n.name + " is now under Paperless Hiring, For final interview." : "Saved.", "ok");
+        readAnswers(n.id);
+        back();
+      }).catch(function (err) { b.disabled = false; toast(err.message, "err"); });
+    };
+    el("hh-keep").onclick = function () { save(this, false); };
+    el("hh-go").onclick = function () { save(this, true); };
   }
 
   function applicantPanel(a) {
     var saved = typeof S !== "undefined" && S.applicants[a.id];
     var h = '<div class="sect-h" style="margin:10px 0 0"><h2 style="font-size:12.5px">Paperless forms</h2><span class="rule"></span></div>';
-    if (!saved) return h + '<div class="note">Save this applicant first. Then you can send the application form, the exam and the interview to a phone or the office iPad.</div>';
-    var exams = Object.values(S.exams).filter(function (x) { return x.kind === "exam" && !x.programme && x.audience !== "staff" && ((x.items || []).length || (x.written || []).length); });
-    var role = S.roles[a.roleId] || {};
-    var id = 'data-ref="' + esc(a.id) + '"';
-    var form = typeof window !== "undefined" && typeof window.assignedForm === "function" ? window.assignedForm(a) : null;
-    return h + errorNote() + '<div class="row" style="flex-wrap:wrap;gap:8px">'
-      + '<button type="button" class="btn sm" data-hh="apply" ' + id + ">Application form</button>"
-      + '<select id="hh-exam" aria-label="Which exam">' + opts(exams, (role.examIds || [])[0] || (form && form.id)) + '</select><button type="button" class="btn sm pri" data-hh="exam" ' + id + ">Give the exam</button></div>"
-      + '<div class="row" style="flex-wrap:wrap;gap:8px">' + guidePick(a) + '<button type="button" class="btn sm pri" data-hh="ask" ' + id + ">Send the questions to the applicant</button>" + '<button type="button" class="btn sm pri" data-hh="room" ' + id + ">Interview now</button>"
-      + '<button type="button" class="btn sm" data-hh="interview" ' + id + ">Send to an interviewer</button></div>"
-      + '<div class="hint">Finished forms are filed here by themselves once this window is closed. The applicant types the answers on the second HR site, and they show beside each question when you press Interview now.</div>' + table(linksFor(a.id), false);
+    if (!saved) return h + '<div class="note">Save this applicant first. Then you can send the bio-data, the exam and the interview questions in one link.</div>';
+    var n = nextStep(saved, linksFor(a.id)), id = 'data-ref="' + esc(a.id) + '"';
+    return h + errorNote() + '<div class="row" style="align-items:center;gap:14px;flex-wrap:wrap">' + (/^\/\.netlify\/functions\/files\?/.test(str(a.photoLink)) ? '<img alt="Photo of the applicant" src="' + esc(a.photoLink) + '" style="width:84px;height:84px;object-fit:cover;border-radius:8px;border:1px solid var(--line2,#ccc)">' : "")
+      + '<div style="flex:1;min-width:220px"><b>Next: ' + esc(n.t) + '.</b><div class="hint">' + esc(n.say) + '</div></div><button type="button" class="btn pri" data-hh="talk" ' + id + ">Open the hiring steps</button></div>"
+      + '<div class="row" style="flex-wrap:wrap;gap:8px">' + guidePick(a) + '<button type="button" class="btn sm" data-hh="interview" ' + id + ">Send to an interviewer</button></div>"
+      + '<div class="hint">Save your changes here before you open the steps. Finished forms are filed by themselves once this window is closed.</div>' + table(linksFor(a.id), false);
   }
 
   function employeePanel(e) {
@@ -322,17 +456,19 @@
 
   /* ---- windows ---- */
 
-  function showLink(l, back) {
+  function showLink(l, back, parts) {
     var here = l.url.replace("#t=", "#p=1&t=");
-    var what = { apply: "fill in your application form", exam: "take your exam", interview: typed(l) ? "read the interview questions and type your answers" : "do the interview of " + (l.name || "the applicant"), onboard: "finish your onboarding" }[l.kind];
+    var what = { apply: "fill in your bio-data and take your photo", exam: "take your exam", interview: typed(l) ? "read the interview questions and type your answers" : "do the interview of " + (l.name || "the applicant"), onboard: "finish your onboarding" }[l.kind];
+    /* one link for several parts: the page leads from one to the next */
+    if (parts && parts.length > 1) what = parts.map(function (x) { return { apply: "fill in your bio-data with a photo", exam: "take your exam", interview: "answer the interview questions" }[x.kind]; }).join(", then ");
     var msg = "CORCONDEV HR: please open this link to " + what + ": " + l.url;
     var rec = l.kind === "onboard" ? S.employees[l.refId] : S.applicants[l.refId];
     var to = l.kind === "interview" && !typed(l) ? {} : rec || {};
     var qr = "";
     try { qr = window.hrQr.svg(here, { px: 220, title: "QR code for the office iPad" }); } catch (e) { qr = ""; }
     openModal({
-      title: kindOf(l) + (l.name ? " — " + l.name : ""),
-      body: '<div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center">' + (qr ? '<div style="background:#fff;padding:6px;border:1px solid var(--line2,#ccc);border-radius:6px;line-height:0">' + qr + "</div>" : "")
+      title: (parts && parts.length > 1 ? "One link" : kindOf(l)) + (l.name ? " — " + l.name : ""),
+      body: (parts && parts.length > 1 ? '<div class="note">This one link opens ' + parts.map(function (x) { return "<b>" + esc(kindOf(x)) + "</b>"; }).join(", then ") + ". After each part the page shows a Next button.</div>" : "") + '<div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center">' + (qr ? '<div style="background:#fff;padding:6px;border:1px solid var(--line2,#ccc);border-radius:6px;line-height:0">' + qr + "</div>" : "")
         + '<div style="flex:1;min-width:220px"><b>At the office</b><div class="hint" style="margin:4px 0 8px">Scan this with the iPad camera, or open it on this device.</div><a class="btn" href="' + esc(here) + '" target="_blank" rel="noopener">Open here</a></div></div>'
         + '<div class="sect-h" style="margin:16px 0 6px"><h2 style="font-size:12.5px">Or send it</h2><span class="rule"></span></div><input id="hh-url" aria-label="Link" readonly value="' + esc(l.url) + '" style="width:100%;font-family:var(--f-mono);font-size:12px">'
         + '<div class="row" style="margin-top:8px;flex-wrap:wrap"><button type="button" class="btn" id="hh-copy">Copy the message</button>'
@@ -590,10 +726,29 @@
       w.location.replace(out.url);
     }).catch(function (err) { if (w) w.close(); t.disabled = false; toast(err.message, "err"); });
   }
-  function interviewNow(ref, guideId, t, back) {
+  function keep(l) { st.links = [l].concat(st.links.filter(function (x) { return x.id !== l.id; })); }
+  function interviewNow(ref, guideId, t, back, type) {
     enterRoom(function () {
-      return call({ action: "create", kind: "interview", refId: ref, guideId: guideId }).then(function (out) { st.links.unshift(out.link); return out.link.id; });
+      return call({ action: "create", kind: "interview", refId: ref, guideId: guideId, type: type || "Initial Interview", room: true }).then(function (out) { keep(out.link); return out.link.id; });
     }, t).then(back);
+  }
+  /* HR's own final script once there is one; the six general questions until then. */
+  function finalGuide(a) {
+    var list = Object.values(S.exams).filter(function (x) { return x.kind === "guide" && /\bfinal\b/i.test(str(x.title)) && (x.items || []).length; });
+    var own = (S.roles[a.roleId] || {}).finalGuideId;
+    var job = str(a.position).toLowerCase();
+    return (list.filter(function (x) { return x.id === own; })[0] || list.filter(function (x) { return job && str(x.title).toLowerCase().indexOf(job) >= 0; })[0] || list.filter(function (x) { return /management|general|all positions/i.test(str(x.title)); })[0] || { id: "final" }).id;
+  }
+  function sendPacket(ref, back, t) {
+    var on = function (k) { return el("hh-p-" + k).checked; };
+    if (!on("apply") && !on("exam") && !on("ask")) { toast("Tick at least one part.", "err"); return; }
+    if (on("exam") && !el("hh-exam").value) { toast("Pick which exam, or untick Exam.", "err"); el("hh-exam").focus(); return; }
+    if (on("ask") && !el("hh-guide").value) { toast("Pick which job's questions to ask, or untick them.", "err"); el("hh-guide").focus(); return; }
+    t.disabled = true;
+    call({ action: "packet", refId: ref, apply: on("apply"), examId: on("exam") ? el("hh-exam").value : "", guideId: on("ask") ? el("hh-guide").value : "" }).then(function (out) {
+      out.links.slice().reverse().forEach(keep);
+      showLink(out.links[0], back, out.links);
+    }, function (err) { t.disabled = false; toast(err.message, "err"); });
   }
 
   function onClick(t) {
@@ -602,11 +757,12 @@
     var back = ref ? (el("a-name") ? function () { window.appEditor(ref); } : function () { talkModal(S.applicants[ref]); }) : null;
     if (a === "new-apply") make({ kind: "apply" });
     else if (a === "reload") refresh().then(redraw);
-    else if (a === "apply") make({ kind: "apply", refId: ref }, back);
-    else if (a === "exam") make({ kind: "exam", refId: ref, examId: el("hh-exam").value }, back);
-    else if ((a === "interview" || a === "room" || a === "ask") && !el("hh-guide").value) toast("Pick which job's questions to ask first.", "err");
+    else if (a === "packet") sendPacket(ref, back, t);
+    else if (a === "final") interviewNow(ref, finalGuide(S.applicants[ref]), t, modalOpen() ? back : redraw, "Final");
+    else if (a === "rec") recModal(S.applicants[ref]);
+    else if (a === "openapp") window.appEditor(ref);
+    else if ((a === "interview" || a === "room") && !el("hh-guide").value) toast("Pick which job's questions to ask first.", "err");
     else if (a === "room") interviewNow(ref, el("hh-guide").value, t, back);
-    else if (a === "ask") make({ kind: "interview", by: "applicant", refId: ref, guideId: el("hh-guide").value }, back);
     else if (a === "talk") talkModal(S.applicants[ref]);
     else if (a === "enter") enterRoom(function () { return Promise.resolve(l.id); }, t);
     else if (a === "interview") interviewModal(ref, el("hh-guide").value);
@@ -632,7 +788,7 @@
     if (typeof draw === "function") host.render = function () {
       if (typeof S !== "undefined" && S.ready && S.ui.view === VIEW) {
         host.renderNav();
-        if (typeof host.setCrumb === "function") host.setCrumb("Paperless Hiring", "Application, exam, interview and onboarding");
+        if (typeof host.setCrumb === "function") host.setCrumb("Paperless Hiring", "Bio-data, exam, interview and onboarding");
         el("view").innerHTML = viewHtml();
         return;
       }
@@ -652,7 +808,7 @@
 
   var api = {
     VIEW: VIEW, applicantPanel: applicantPanel, attach: attach, blankApplicant: blankApplicant, employeePanel: employeePanel, examButton: examButton, examProblem: examProblem, guideFor: guideFor,
-    fileApplication: fileApplication, fileExam: fileExam, fileInterview: fileInterview, fileWritten: fileWritten, interviewCell: interviewCell, onboardDiff: onboardDiff, onboardLinks: onboardLinks, resourceButton: resourceButton, sameAs: sameAs, state: st,
+    fileApplication: fileApplication, fileExam: fileExam, fileInterview: fileInterview, fileReview: fileReview, nextStep: nextStep, reviewText: reviewText, fileWritten: fileWritten, interviewCell: interviewCell, onboardDiff: onboardDiff, onboardLinks: onboardLinks, resourceButton: resourceButton, sameAs: sameAs, state: st,
   };
   return api;
 });
