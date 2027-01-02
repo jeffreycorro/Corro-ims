@@ -13,7 +13,7 @@
  * (supabase/migrations/20261230000050_hr_staff_requests.sql).
  * Loaded by claude-shim.js, after hr-staff.js.
  */
-/* global S, put, openModal, closeModal, askConfirm, docAddLink, allocate, regFor, caPlan, leaveType */
+/* global S, put, openModal, closeModal, askConfirm, allocate, regFor, caPlan, leaveType */
 (function (root, factory) {
   var api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;
@@ -113,31 +113,11 @@
     }
     if (!rec.signedLink) {
       /* the company's own form, with the person's signature on its line */
-      var body = (leave ? window.printLeave : window.printCA)(rec, { asBody: true, sig: a.signature });
-      var blob = body && await window.savePDF(rec.no, body, "blob");
-      if (!blob || !blob.size) throw new Error("The signed form could not be made. Press Accept again.");
-      var up = await window.uploadSigned(e, rec.no, leave ? "Leave Request Form" : "Cash Advance Request Form", new File([blob], rec.no + ".pdf", { type: "application/pdf" })).catch(function (err) { throw new Error(window.driveMessage(err) || "The signed form could not be stored. Press Accept again."); });
-      rec = Object.assign({}, S[coll][rec.id] || rec, { signedLink: up.url, signedTitle: up.title || "", signedOn: a.payload.sentOn });
-      if (blob.signBox && blob.signBox.ink && blob.signBox.date) rec.signBox = Object.assign({ link: up.url }, blob.signBox);
-      ok(await put(coll, rec.id, rec));
-      await onChecklist(e.id, leave ? "leaveform" : "ca", up);
+      rec = await window.hrEmpSign.fileSigned(coll, rec, a.signature, { on: a.payload.sentOn, again: "Press Accept again." });
     }
     await call({ action: "ask-filed", id: id, no: rec.no });
     return rec.no;
   }
-  /* The same row an uploaded scan fills on the 201. */
-  async function onChecklist(empId, row, up) {
-    var c = Object.assign({}, S.employees[empId]);
-    c.docs = Object.assign({}, c.docs);
-    var v = Object.assign({ s: "miss", link: "", links: [], filed: "", expiry: "" }, c.docs[row]);
-    v.links = (v.links || []).slice();
-    docAddLink(v, up.url, up.title || "");
-    if (v.s !== "exp") v.s = "on";
-    if (!v.filed) v.filed = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
-    c.docs[row] = v;
-    await put("employees", empId, c);
-  }
-
   /* ---- drawing ---- */
 
   function btn(a, t, o) { o = o || {}; return '<button type="button" class="btn sm' + (o.pri ? " pri" : "") + '" data-ask="' + a + '"' + (o.id ? ' data-id="' + esc(o.id) + '"' : "") + ">" + t + "</button> "; }
@@ -254,5 +234,5 @@
     setInterval(function () { if (document.visibilityState === "visible" && typeof S !== "undefined" && S.ready && !st.busy) refresh().then(function () { if (S.ui.view === VIEW) redraw(); }); }, 2 * 60000);
   }
 
-  return { VIEW: VIEW, advanceOf: advanceOf, attach: attach, leaveOf: leaveOf, onChecklist: onChecklist, state: st, viewHtml: viewHtml, waiting: waiting, warnings: warnings };
+  return { VIEW: VIEW, advanceOf: advanceOf, attach: attach, leaveOf: leaveOf, state: st, viewHtml: viewHtml, waiting: waiting, warnings: warnings };
 });

@@ -495,11 +495,15 @@ The HR tile on corcondev-materials opens this site with `#ticket=…`, which wor
 
 Jeffrey: "let Hr make it in portal and i will just sign it via e-signature ... i should sign online before letting them print".
 
-- **Papers:** memos (CM), Notices to Explain (NTE), Notices of Decision (NOD), written warnings (WW), disciplinary memos (DM) and certificates of employment (COE). The list is `SIGN_FIRST` in `public/hr-approver.js`.
+- **Papers:** memos (CM), Notices to Explain (NTE), Notices of Decision (NOD), written warnings (WW), disciplinary memos (DM) certificates of employment (COE), contracts (CON) and salary increase recommendations (SIR). The list is `SIGN_FIRST` in `public/hr-approver.js`.
 - **Flow:** HR makes the paper and presses *Send to Jeffrey to sign*. It waits in the Approver tab, where it is signed or returned with a note. Print, PDF and text stay closed until it is signed (`public/hr-sign-first.js`).
 - **Changed wording:** a signature belongs to the wording that was signed (`paperKey`). If HR edits it afterwards, printing closes again until it is sent and signed again.
 - **Request time:** `netlify/lib/sign-request.js` writes `requestedAt` (Manila), `requestedBy` and `requestLog` on the server. The browser cannot set or change them. They show in the portal only, never on the paper.
 - **NTE dates:** if an NTE is signed on a later day than it was written, the issue date moves to the signing day and the answer date keeps the same number of days.
 - **Not touched:** papers issued before this, and scans filed from Drive, print as before.
-- **Not covered:** contracts (own signing order), written reminders (RM), clearance and quitclaim (CLR), acceptance of resignation (ALR), and the iPad page "Notices & Warnings (E-Sign)".
+- **Leaves and cash advances:** locked the same way (`requestLocked`) until decided. The employee signs by phone (Staff Requests) or with *Employee signs here* in HR's form (`public/hr-emp-sign.js`), which files the signed form like an uploaded scan. Uploading a form signed on paper still works.
+- **Contracts:** signed in the Approver, or on the iPad (`contract.html`), which prints only after the president's line is signed.
+- **Blanks:** a paper with unfilled `{{FIELDS}}` cannot be sent to him.
+- **Written reminders (RM), clearance forms (CLR), resignation letters and their acceptance (ALR):** signed on HR's screen or the office iPad (`public/hr-papers.js`). They have no line for Jeffrey, so they do not go to him and can be printed any time. Each signature is kept on the record as `ink`; after the last one the signed PDF is stored and the 201 checklist row is ticked. New wording on a reminder cancels the signatures made before it. HR's line on a clearance fills only after all seven departments signed.
+- **Not covered:** quitclaim (CLR composed as a contract) and the iPad page "Notices & Warnings (E-Sign)".
 - **Trap:** the approval step compares a register entry with the stored one to see it turn from Draft to Issued. Change a copy and `put` it; changing `S.docreg[id]` in place hides the change.
