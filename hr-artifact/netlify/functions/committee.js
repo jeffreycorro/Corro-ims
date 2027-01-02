@@ -217,7 +217,7 @@ function makeHandler(deps) {
     return json(200, {
       ok: true, me: who.name, id: a.id, tile: at.tile, k: at.k, link: at.id || "", next: was ? lib.hiredText(was) : lib.NEXT[at.k],
       missing: a.hiredEmpId ? [] : page.missingPapers(a), needs: ["govid"].concat(/driver|operator/i.test(str(a.position)) ? ["license"] : []),
-      steps: { papers: page.papersIn(a), send: !!(p.apply.done || p.talked || p.judged), answer: !!((p.apply.done && (p.exam.done || p.examined) && !p.mark) || p.talked || p.judged), interview: p.talked, rec: p.judged, final: p.finished, decide: /^(offer|hired|rejected)$/i.test(str(a.stage)) },
+      steps: { papers: page.papersIn(a), send: !!(p.apply.done || p.apply.open || p.exam.open || p.talked || p.judged), answer: !!((p.apply.done && (p.exam.done || p.examined) && !p.mark) || p.talked || p.judged), interview: p.talked, rec: p.judged, final: p.finished, decide: /^(offer|hired|rejected)$/i.test(str(a.stage)) },
       board: at.tile === "offer" ? at.k : a.hiredEmpId && (a.decision || {}).how === "hire" ? page.boardStep(a, mine).k : "",
       part: { apply: !!p.apply.done, exam: !!p.exam.done || p.examined },
       f: { name: str(a.name), roleId: str(a.roleId), position: str(a.position), stage: str(a.stage) || "Applied", appliedOn: str(a.appliedOn).slice(0, 10), source: str(a.source), expected: str(a.expected), mobile: str(a.mobile), email: str(a.email), hired: /^hired$/i.test(str(a.stage)) },

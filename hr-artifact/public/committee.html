@@ -202,9 +202,13 @@
   function passed() { return dated() && Date.parse(A.meet.at.slice(0, 16) + ":00+08:00") < Date.now(); }
   /* the steps where an interview can still be given a date */
   function canMeet() { return ["papers", "send", "wait", "mark", "talk", "follow", "final"].indexOf(A.k) >= 0; }
+  /* a bio-data or exam that was sent and not finished yet */
+  function sent(kind) { return A.links.filter(function (l) { return l.kind === kind && l.url; })[0]; }
+  function noExam() { return !A.part.exam && !sent("exam"); }
   function nextCard() {
     var k = A.k, main = { papers: "papers", send: "send", wait: "show", mark: "mark", talk: "talk", enter: "enter", rec: "rec", final: "final", decide: "decide", follow: "meet", hold: "back" }[k];
-    var extra = { papers: btn("nopapers", "They don't have it yet"), wait: btn("talk", "Interview now"), send: btn("talk", "Interview without it"), follow: btn("decide", "Close or keep for later"), final: btn("decide", "Decide without it"), make: btn("decide", "Change the decision"), hold: btn("decide", "Decide"), talk: A.steps.send ? "" : btn("send", "Send the link again") }[k] || "";
+    var extra = { papers: btn("nopapers", "Send the link without the papers"), wait: btn("talk", "Interview now"), send: btn("talk", "Interview without it"), follow: btn("decide", "Close or keep for later"), final: btn("decide", "Decide without it"), make: btn("decide", "Change the decision"), hold: btn("decide", "Decide") }[k] || "";
+    if (["wait", "mark", "talk"].indexOf(k) >= 0 || (["follow", "rec", "final"].indexOf(k) >= 0 && noExam())) extra += noExam() ? btn("send-exam", "Send an exam") : btn("send", "Send another link");
     if (canMeet() && k !== "follow") extra += btn("meet", passed() ? "Set a new interview date" : dated() ? "Change the interview date" : "Set the interview date");
     if (A.hr && ["make", "start", "sign", "check"].indexOf(k) >= 0) extra = '<a class="btn pri" href="https://corcondev-hr.netlify.app/" target="_blank" rel="noopener noreferrer">Open the HR portal</a>' + extra;
     return '<section class="card next"><h2>' + (main ? "Next: " : "") + esc(A.next[0]) + '</h2><p>' + esc(A.next[1]) + "</p>" + (A.decision && k !== "decide" ? '<p class="hint pre">' + esc({ hire: "Go signal", hold: "Keep for later", no: "Not hired", close: "Closed" }[A.decision.how] + " by " + A.decision.by + " on " + day(A.decision.on) + (A.decision.why ? ": " + A.decision.why : "")) + "</p>" : "")
@@ -284,18 +288,21 @@
     var f = A.f;
     ask("Change the details", inp("e-name", "Name", f.name) + box("e-roleId", "Role applied for", '<select id="e-roleId">' + opts(A.roles, f.roleId, f.position && !f.roleId ? f.position + " (not linked to a role)" : "Choose…") + "</select>") + '<div class="two">' + box("e-stage", "Stage", '<select id="e-stage">' + texts(A.stages.filter(function (x) { return x !== "Hired"; }), f.stage) + "</select>") + inp("e-appliedOn", "Applied on", f.appliedOn, 'type="date"') + box("e-source", "Source", '<select id="e-source">' + texts(A.sources, f.source) + "</select>") + inp("e-expected", "Expected pay", f.expected) + inp("e-mobile", "Mobile", f.mobile, 'inputmode="tel"') + inp("e-email", "Email", f.email, 'inputmode="email"') + '</div><p class="hint">Your name is kept with each change.</p>', btn("edit-go", "Save", "pri"));
   }
-  function sendWin() {
+  /* exam: the exam is what they came to send. A bio-data still open stays
+     ticked: the function gives the same link back, and that one goes on to the
+     exam, so the applicant has one link for both. */
+  function sendWin(exam) {
     var c = A.choices, p = A.part;
-    var t = function (k, label, done, on, more) { return '<div class="opt"><label class="tick"><input type="checkbox" id="p-' + k + '"' + (on ? " checked" : "") + "><span>" + label + (done ? ' <small class="good">already finished</small>' : "") + "</span></label>" + (more || "") + "</div>"; };
+    var t = function (k, label, done, on, more) { return '<div class="opt"><label class="tick"><input type="checkbox" id="p-' + k + '"' + (on ? " checked" : "") + "><span>" + label + (done ? ' <small class="good">already finished</small>' : sent(k) ? ' <small class="muted">already sent, not finished</small>' : "") + "</span></label>" + (more || "") + "</div>"; };
     ask("Send one link", '<p>The applicant opens it on a phone, or on the office iPad, and does these one after the other.</p>' + t("apply", "Bio-data and photo", p.apply, !p.apply)
-      + t("exam", "Exam", p.exam, !p.exam && (c.test === "needed" || (c.own && c.test !== "waived")), '<select id="p-examId" aria-label="Which exam">' + opts(c.exams, c.exam, "Which exam…") + "</select>" + (c.test === "no" && !c.own ? '<small class="muted">This position does not need a written test. Tick it to give one anyway.</small>' : c.test === "waived" ? '<small class="muted">HR waived the written test. Tick it to give one anyway.</small>' : "")) + '<p class="hint">Interview questions are never on this link. They open only for you, when you start the interview.</p>', btn("send-go", "Make the link", "pri"));
+      + t("exam", "Exam", p.exam, exam === true || (noExam() && (c.test === "needed" || (c.own && c.test !== "waived"))), '<select id="p-examId" aria-label="Which exam">' + opts(c.exams, c.exam, "Which exam…") + "</select>" + (c.test === "no" && !c.own ? '<small class="muted">This position does not need a written test. Tick it to give one anyway.</small>' : c.test === "waived" ? '<small class="muted">HR waived the written test. Tick it to give one anyway.</small>' : "")) + '<p class="hint">Interview questions are never on this link. They open only for you, when you start the interview.</p>', btn("send-go", "Make the link", "pri"));
   }
   hrScreen.via = function (does, job, screen) { return call({ action: "screen", id: job.of, link: job.link, does: does, screen: screen }); };
-  function showWin(links) {
+  function showWin(links, was) {
     var l = links[0], part = links.map(function (x) { return { apply: "fill in your bio-data with a photo", exam: "take your exam" }[x.kind]; }).join(", then ");
     var msg = "CORCONDEV HR: please open this link to " + part + ": " + l.url, here = l.url.replace("#t=", "#p=1&t="), qr = "";
     try { qr = window.hrQr.svg(here, { px: 220, title: "QR code for the office iPad" }); } catch (e) { qr = ""; }
-    ask("The link for " + A.f.name, '<p><b>1.</b> Send it: copy the message and paste it in a text, Messenger or email.</p><div class="f"><textarea id="link-msg" readonly aria-label="Message to send">' + esc(msg) + '</textarea></div><div class="row">' + btn("copy", "Copy the message", "pri") + (A.f.mobile ? '<a class="btn" href="sms:' + esc(A.f.mobile.replace(/[^+\d]/g, "")) + "?&body=" + encodeURIComponent(msg) + '">Text it from this phone</a>' : "") + '</div><p style="margin-top:16px"><b>2.</b> Or, if they are here, scan this with the office iPad.</p><div class="qr">' + qr + "</div>" + hrScreen.slot({ link: l.id, of: A.id }), "", "Done");
+    ask("The link for " + A.f.name, (was ? '<div class="msg ok">This is the same link as before. If they already have it, it now goes on to the exam too.</div>' : "") + '<p><b>1.</b> Send it: copy the message and paste it in a text, Messenger or email.</p><div class="f"><textarea id="link-msg" readonly aria-label="Message to send">' + esc(msg) + '</textarea></div><div class="row">' + btn("copy", "Copy the message", "pri") + (A.f.mobile ? '<a class="btn" href="sms:' + esc(A.f.mobile.replace(/[^+\d]/g, "")) + "?&body=" + encodeURIComponent(msg) + '">Text it from this phone</a>' : "") + '</div><p style="margin-top:16px"><b>2.</b> Or, if they are here, scan this with the office iPad.</p><div class="qr">' + qr + "</div>" + hrScreen.slot({ link: l.id, of: A.id }), links.some(function (x) { return x.kind === "exam"; }) || !noExam() ? "" : btn("send-exam", "Send an exam too"), "Done");
   }
   function recWin() {
     var r = A.rec;
@@ -403,7 +410,7 @@
   }
   function papersWin() {
     drops = [];
-    ask("Upload documents of " + A.f.name, mostly() + (A.k === "papers" ? "<p>Then the resume, diploma and certificates they gave. After this you send the bio-data.</p>" : "") + '<label class="drop" id="drop"><b>Drop scans and photos here, or press to choose them</b><span class="hint">Many at once. PDF, pictures, Word or Excel, up to 25 MB each.</span><input type="file" id="drop-f" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx,.xls,.xlsx,image/*,application/pdf"></label><div id="drop-l"></div>', (!A.steps.papers ? btn("nopapers", "They don't have it yet") : "") + btn("papers-go", "Save the documents", "pri"));
+    ask("Upload documents of " + A.f.name, mostly() + (A.k === "papers" ? "<p>Then the resume, diploma and certificates they gave. After this you send the bio-data.</p>" : "") + '<label class="drop" id="drop"><b>Drop scans and photos here, or press to choose them</b><span class="hint">Many at once. PDF, pictures, Word or Excel, up to 25 MB each.</span><input type="file" id="drop-f" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx,.xls,.xlsx,image/*,application/pdf"></label><div id="drop-l"></div>', (!A.steps.papers ? btn("nopapers", "Send the link without the papers") : "") + btn("papers-go", "Save the documents", "pri"));
     drawDrops();
   }
   function addDrops(files) { Array.from(files).forEach(function (f) { if (!drops.some(function (d) { return d.f.name === f.name && d.f.size === f.size; })) drops.push({ f: f, doc: guess(f.name), e: "" }); }); drawDrops(); }
@@ -464,12 +471,13 @@
       if (!Object.keys(set).length) { close(); return null; }
       return call({ action: "save", id: A.id, set: set }).then(saved("Saved."));
     },
-    send: sendWin,
+    send: function () { sendWin(); },
+    "send-exam": function () { sendWin(true); },
     "send-go": function () {
       var on = function (k) { return $("p-" + k).checked; };
       if (!on("apply") && !on("exam")) return need("Tick at least one.");
       if (on("exam") && !val("p-examId")) return need("Choose which exam, or untick it.");
-      return call({ action: "send", id: A.id, apply: on("apply"), examId: on("exam") ? val("p-examId") : "" }).then(function (j) { L = null; showWin(j.links); return open(A.id, true); });
+      return call({ action: "send", id: A.id, apply: on("apply"), examId: on("exam") ? val("p-examId") : "" }).then(function (j) { L = null; var was = j.links.length > 1 && A.links.some(function (l) { return l.id === j.links[0].id; }); showWin(j.links, was); return open(A.id, true); });
     },
     show: function () { showWin(A.links.filter(function (l) { return l.url && (l.kind === "apply" || l.kind === "exam"); }).sort(function (x, y) { var r = { apply: 0, exam: 1 }; return r[x.kind] - r[y.kind]; })); },
     copy: function (b) { var t = $("link-msg"); t.select(); var ok = function () { b.textContent = "Copied"; }; if (navigator.clipboard) return navigator.clipboard.writeText(t.value).then(ok, function () { document.execCommand("copy"); ok(); }); document.execCommand("copy"); ok(); },
