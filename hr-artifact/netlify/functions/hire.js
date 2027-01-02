@@ -287,7 +287,7 @@ function makeHandler(deps) {
 
   /* Jeffrey, 2 Jan 2027: "when filling up bio-data , the submitted docs of that
      applicant should already be uploaded first by hr". */
-  function papersFirst() { return json(409, { code: "papers_first", error: "Add the papers this applicant gave first, or say they brought none. Then send the bio-data." }); }
+  function papersFirst() { return json(409, { code: "papers_first", error: "Add the valid ID first, and the driver's license for a driver or operator, or press \u201cThey don't have it yet\u201d. Then send the bio-data." }); }
   async function create(body, who, event) {
     const kind = String(body.kind || "");
     const src = {};

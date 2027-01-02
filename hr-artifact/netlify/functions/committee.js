@@ -43,7 +43,7 @@ const files = require("./files");
 
 const DOCS = "/rest/v1/docs";
 const LINKS = "/rest/v1/hr_hire_links";
-const LIST_FIELDS = ["name", "position", "roleId", "stage", "appliedOn", "mobile", "email", "initialInterview", "hrVerdict", "hrOn", "aiVerdict", "hiredEmpId", "hiredOn", "decision", "desk>at"];
+const LIST_FIELDS = ["name", "position", "roleId", "stage", "appliedOn", "mobile", "email", "initialInterview", "hrVerdict", "hrOn", "aiVerdict", "hiredEmpId", "hiredOn", "decision", "docs", "resumeLink", "noPapers", "desk>at"];
 const FILE_SECONDS = 8 * 3600;
 
 function enc(v) { return encodeURIComponent(String(v == null ? "" : v)); }
@@ -211,6 +211,7 @@ function makeHandler(deps) {
     const last = (a.interviews || []).slice(-1)[0] || {}, first = a.initialInterview || {};
     return json(200, {
       ok: true, me: who.name, id: a.id, tile: at.tile, k: at.k, link: at.id || "", next: lib.NEXT[at.k],
+      missing: a.hiredEmpId ? [] : page.missingPapers(a), needs: ["govid"].concat(/driver|operator/i.test(str(a.position)) ? ["license"] : []),
       steps: { papers: page.papersIn(a), send: !!(p.apply.done || p.talked || p.judged), answer: !!((p.apply.done && (p.exam.done || p.examined) && !p.mark) || p.talked || p.judged), interview: p.talked, rec: p.judged, final: p.finished, decide: /^(offer|hired|rejected)$/i.test(str(a.stage)) },
       board: at.tile === "offer" ? at.k : a.hiredEmpId && (a.decision || {}).how === "hire" ? page.boardStep(a, mine).k : "",
       part: { apply: !!p.apply.done, exam: !!p.exam.done || p.examined },

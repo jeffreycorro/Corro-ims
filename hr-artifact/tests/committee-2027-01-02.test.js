@@ -88,7 +88,10 @@ test("each applicant is on the tile of the next step", () => {
   const now = new Date("2027-01-02T01:00:00Z"), on = "2026-12-30", link = (x) => ({ createdAt: "2027-01-01T00:00:00Z", status: "Open", url: "u", kind: "apply", by: "", id: "h", ...x });
   const at = (a, l) => lib.placeOf({ appliedOn: on, ...a }, l || [], now).tile;
   assert.equal(at({}), "papers");
-  assert.equal(at({ resumeLink: "u" }), "send");
+  assert.equal(at({ noPapers: "HR" }), "send");
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../netlify/functions/committee.js"), "utf8");
+  for (const f of ["docs", "noPapers", "resumeLink", "position"]) assert.ok(src.match(/LIST_FIELDS = \[(.*)\]/)[1].includes(`"${f}"`), f + " decides the step, so the list must read it");
+  assert.deepEqual(Object.keys(lib.PAPERS).slice(0, 3), ["govid", "license", "resume"]);
   assert.equal(at({}, [link()]), "answer");
   assert.equal(at({}, [link({ status: "Done", url: "", kind: "exam", toMark: true })]), "answer");
   assert.equal(at({}, [link({ status: "Done", url: "" })]), "interview");

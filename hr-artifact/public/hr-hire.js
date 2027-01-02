@@ -308,8 +308,15 @@
     if (str((a || {}).resumeLink).trim() && has.indexOf("resume") < 0) has.unshift("resume");
     return has;
   }
-  /* Or HR said they brought none. */
-  function papersIn(a) { return heldPapers(a).length > 0 || !!str((a || {}).noPapers) || (Array.isArray((a || {}).linkedDocs) && a.linkedDocs.length > 0); }
+  /* Jeffrey, 2 Jan 2027: "Valid ID , driver's license are the most important
+     uploads". A driver's license is a valid ID too. It is asked for only where
+     the job is driving or operating equipment. */
+  function missingPapers(a) {
+    var has = heldPapers(a), drives = /driver|operator/i.test(str((a || {}).position));
+    return (has.indexOf("govid") < 0 && has.indexOf("license") < 0 ? ["govid"] : []).concat(drives && has.indexOf("license") < 0 ? ["license"] : []);
+  }
+  /* In, or HR said they do not have them yet. */
+  function papersIn(a) { return !missingPapers(a).length || !!str((a || {}).noPapers); }
   function progressOf(a, links) {
     var has = function (f) { return links.filter(f); };
     var part = function (is) { return { done: has(function (l) { return is(l) && l.status === "Done"; })[0] || null, open: has(function (l) { return is(l) && !!l.url; })[0] || null }; };
@@ -372,7 +379,7 @@
     if (p.talked) return { k: "rec", t: "Recommend", say: "The interview is done. Write your recommendation. What the interviewer said is filled in for you." };
     if (p.room.open) return { k: "enter", id: p.room.open.id, t: "Continue the interview", say: "You started an interview. Go back to it. What you typed is saved." };
     if (out) return { k: "wait", id: out.id, t: "Show the link", say: "The applicant is still answering: " + kindOf(out).toLowerCase() + ". Show the QR again, or interview now if they are here." };
-    if (!p.apply.done && !p.exam.done && !papersIn(a)) return { k: "papers", t: "Add their papers", say: "Scan or photograph the resume and other papers they gave, and add them. The bio-data comes after." };
+    if (!p.apply.done && !p.exam.done && !papersIn(a)) return { k: "papers", t: "Add their papers", say: "Scan or photograph the valid ID first, then the resume and the other papers they gave. The bio-data comes after." };
     if (!p.apply.done && !p.exam.done) return { k: "send", t: "Send the link", say: "Send one link. The applicant does the bio-data with a photo, then the exam." };
     return { k: "talk", t: "Interview now", say: "The bio-data and scores are in. They show beside the questions on the Hiring Committee page." };
   }
@@ -780,7 +787,7 @@
 
   var api = {
     VIEW: VIEW, applicantPanel: applicantPanel, attach: attach, boardStep: boardStep, goList: goList, onBoard: onBoard, blankApplicant: blankApplicant, employeePanel: employeePanel, examButton: examButton, examProblem: examProblem, guideFor: guideFor,
-    store: store, fileApplication: fileApplication, fileExam: fileExam, fileInterview: fileInterview, fileReview: fileReview, nextStep: nextStep, heldPapers: heldPapers, papersIn: papersIn, progressOf: progressOf, reviewText: reviewText, interviewCell: interviewCell, onboardDiff: onboardDiff, onboardLinks: onboardLinks, resourceButton: resourceButton, sameAs: sameAs, state: st,
+    store: store, fileApplication: fileApplication, fileExam: fileExam, fileInterview: fileInterview, fileReview: fileReview, nextStep: nextStep, heldPapers: heldPapers, missingPapers: missingPapers, papersIn: papersIn, progressOf: progressOf, reviewText: reviewText, interviewCell: interviewCell, onboardDiff: onboardDiff, onboardLinks: onboardLinks, resourceButton: resourceButton, sameAs: sameAs, state: st,
   };
   return api;
 });

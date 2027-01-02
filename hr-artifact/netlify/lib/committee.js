@@ -24,7 +24,7 @@ const MEMBERS = "hiringCommittee"; /* docs meta/hiringCommittee {ids} */
 const STAGES = ["Applied", "Screening", "Shortlisted", "On Hold", "Written Exam", "Interview", "Background Check", "Final Interview", "Offer", "Hired", "Rejected"];
 const SOURCES = ["Walk-in", "Email", "Referral", "Facebook / Online", "JobStreet", "PESO / LGU", "School", "Agency"]; /* appEditor in index.html */
 const TILES = [
-  { k: "papers", t: "Add their papers", d: "HR adds the resume and papers they gave" },
+  { k: "papers", t: "Add their papers", d: "HR adds the valid ID and other papers" },
   { k: "send", t: "Send the link", d: "Bio-data and exam in one link" },
   { k: "answer", t: "Answering", d: "Waiting for the applicant, or an exam to mark" },
   { k: "interview", t: "Interview", d: "Answers are in. Interview them" },
@@ -38,7 +38,7 @@ const TILES = [
   { k: "closed", t: "Closed", d: "Hired, not hired or archived" },
 ];
 const NEXT = {
-  papers: ["Add their papers", "Scan or photograph the resume and other papers they gave, and add them. The bio-data comes after."],
+  papers: ["Add their papers", "Scan or photograph the valid ID first, then the resume and the other papers they gave. The bio-data comes after."],
   send: ["Send the link", "Send one link. The applicant does the bio-data with a photo, then the exam."],
   wait: ["Show the link", "The applicant is still answering. Show the QR again, or interview now if they are already here."],
   mark: ["Mark the exam", "The applicant typed some exam answers. Give each one its points."],
@@ -153,7 +153,7 @@ function keep(stored, payload) {
 
 /* A paper dropped on the page: a row of the applicant's documents, by the same
    keys as the 201 checklist, so it follows them there when hired. */
-const PAPERS = Object.freeze(Object.assign({}, hire.UPLOADS, { iqtest: "IQ test", initint: "Interview paper", recoletter: "Recommendation letter", endorse: "Endorsement letter" }));
+const PAPERS = Object.freeze(Object.assign({ govid: "", license: "" }, hire.UPLOADS, { iqtest: "IQ test", initint: "Interview paper", recoletter: "Recommendation letter", endorse: "Endorsement letter" }));
 function attachPatch(a, body, today) {
   const k = str(body.doc);
   if (!Object.prototype.hasOwnProperty.call(PAPERS, k)) return fail(400, "bad_request", "Pick what the document is.");
@@ -167,7 +167,7 @@ function attachPatch(a, body, today) {
   return { status: 200, next: n };
 }
 
-/* They applied with nothing in hand. */
+/* HR goes on without the valid ID or license; the page keeps saying Missing. */
 function noPapersPatch(a, by, today) { return { status: 200, next: Object.assign({}, a, { noPapers: line(by, 120) + ", " + today }) }; }
 
 /* What the boxes on the page may change. */
