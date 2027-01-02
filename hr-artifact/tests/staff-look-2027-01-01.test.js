@@ -10,7 +10,7 @@ const lib = require("../netlify/lib/staff");
 const SECRET = "test-secret-for-the-look";
 const ev = (body, cookie) => ({ httpMethod: "POST", headers: { host: "x.test", cookie: cookie || "" }, body: JSON.stringify(body) });
 function world(who) {
-  const w = { at: new Date("2027-01-02T01:00:00Z"), wrote: [], who };
+  const w = { at: new Date(), wrote: [], who };
   const store = new Proxy({}, { get: (_, k) => async () => {
     if (/^(put|patch|insert|add)/.test(String(k))) w.wrote.push(k);
     if (k === "tombstones") return {};

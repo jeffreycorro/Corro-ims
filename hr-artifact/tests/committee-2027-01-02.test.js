@@ -34,12 +34,14 @@ function world() {
   const all = (k) => Object.entries(w.docs[k]).map(([id, d]) => ({ ...copy(d), id }));
   const doc = async (k, id) => (w.docs[k] && w.docs[k][id] ? { id, ...copy(w.docs[k][id]) } : null);
   const byId = async (id) => copy(w.rows.find((r) => r.id === id)) || null;
-  const hs = { doc, byId, byToken: async (h) => copy(w.rows.find((r) => r.token_hash === h)) || null, insert: async (r) => { w.rows.push(copy(r)); }, patch: async (row, p) => { const r = w.rows.find((x) => x.id === row.id); if (!r || r.rev !== row.rev) return null; Object.assign(r, copy(p), { rev: r.rev + 1 }); return copy(r); }, list: async () => copy(w.rows), forPerson: async (ids) => copy(w.rows.filter((r) => ids.includes(r.ref_id))), fileUrl: async (p) => "https://files.example.test/" + p };
+  w.dropped = []; w.there = new Set();
+  const hs = { dropFile: async (p) => { if (w.dropFails) throw new Error("storage is away"); w.dropped.push(p); }, doc, byId, byToken: async (h) => copy(w.rows.find((r) => r.token_hash === h)) || null, insert: async (r) => { w.rows.push(copy(r)); }, patch: async (row, p) => { const r = w.rows.find((x) => x.id === row.id); if (!r || r.rev !== row.rev) return null; Object.assign(r, copy(p), { rev: r.rev + 1 }); return copy(r); }, list: async () => copy(w.rows), forPerson: async (ids) => copy(w.rows.filter((r) => ids.includes(r.ref_id))), fileUrl: async (p) => "https://files.example.test/" + p };
   const store = {
     applicants: async () => all("applicants"),
     applicant: async (id) => (w.docs.applicants[id] ? { a: { ...copy(w.docs.applicants[id]), id }, at: String(w.rev[id] || 0) } : null),
     put: async (got, n) => { if (w.clash > 0) { w.clash -= 1; w.rev[n.id] = (w.rev[n.id] || 0) + 1; w.docs.applicants[n.id].notes = "HR typed this"; return false; } if (String(w.rev[n.id] || 0) !== got.at) return false; w.docs.applicants[n.id] = copy(n); w.rev[n.id] = (w.rev[n.id] || 0) + 1; return true; },
     add: async (n) => { if (w.docs.applicants[n.id]) return false; w.docs.applicants[n.id] = copy(n); return true; },
+    upload: async (p) => "https://files.example.test/put/" + p, there: async (p) => w.there.has(p),
     doc, roles: async () => all("roles"), exams: async () => all("exams"), links: async () => copy(w.rows).map((r) => ({ ...r, by: r.payload.by, score: (r.result || {}).score })), linksOf: async (id) => copy(w.rows.filter((r) => r.ref_id === id)), link: byId,
     employees: async () => copy(w.employees), tombstones: async () => ({}), access: async () => ({ pin_hash: "x", pin_version: w.pin }), fileUrl: hs.fileUrl,
   };
@@ -94,6 +96,15 @@ test("each applicant is on the tile of the next step", () => {
   assert.equal(at({ interviews: [talk("Final")] }), "decide");
   assert.equal(at({ initialInterview: { at: "2027-01-01T09:00", status: "No-show" } }), "follow");
   assert.equal(at({ stage: "Offer" }), "offer");
+  const go = { stage: "Hired", hiredEmpId: "e9", hiredOn: "2027-01-01", decision: { how: "hire" } };
+  const board = (l) => lib.placeOf(go, l, now).k, paper = (x) => link({ kind: "onboard", refId: "e9", ...x });
+  assert.equal(lib.placeOf({ stage: "Offer" }, [], now).k, "make");
+  assert.equal(board([]), "start");
+  assert.equal(board([paper()]), "sign");
+  assert.equal(board([paper({ status: "Done", url: "" })]), "check");
+  assert.equal(board([paper({ status: "Done", url: "", filedAt: "x" })]), "none", "onboarded: closed");
+  assert.equal(at({ ...go, decision: null }), "closed", "hired before there was a go signal");
+  assert.equal(at({ ...go, hiredOn: "2026-10-01" }), "closed", "two months after the 201");
   assert.equal(at({ stage: "On Hold" }), "hold");
   assert.equal(at({ stage: "Archived" }), "closed");
   assert.equal(at({ appliedOn: "2026-08-01" }), "old");
@@ -219,4 +230,78 @@ test("the staff page gives a pass to members and HR staff only", async () => {
   assert.equal((await as("e1", "home")).body.home.committee, true);
   const got = await as("e1", "committee-pass");
   assert.equal(lib.readPass(got.body.pass, "pass", new Date(), SECRET).emp, "e1");
+});
+
+test("a go at the end of the final interview reaches HR, and the process shows up to the signed papers", async () => {
+  const w = world(), a = { id: "a1", name: "Reyes, Ana", stage: "Final Interview" };
+  const got = (go, type) => ({ id: "h1", info: { type: "Final" }, result: { type: type || "Final", interviewer: "Lim, Cora", on: "2027-01-02", answers: [], overall: "5", verdict: "Recommend", notes: "Good", ...(go ? { go } : {}) } });
+  assert.equal(page.fileInterview(a, got()).stage, "Final Interview", "not decided yet");
+  const n = page.fileInterview(a, got("hire"));
+  assert.equal(n.stage, "Offer");
+  assert.deepEqual(n.decision, { how: "hire", why: "Good", by: "Lim, Cora", on: "2027-01-02" });
+  assert.equal(page.fileInterview({ ...a, stage: "Hired" }, got("no")).stage, "Hired", "a hired person stays hired");
+  assert.equal(page.fileInterview(a, got("no")).stage, "Rejected");
+  assert.equal(page.nextStep(n, []).k, "go");
+
+  w.docs.applicants.a1 = { ...w.a("a1"), ...n };
+  assert.equal((await w.post("one", { id: "a1" })).body.board, "make");
+  Object.assign(w.a("a1"), { stage: "Hired", hiredEmpId: "e2", hiredOn: w.at.toISOString().slice(0, 10) });
+  const one = (await w.post("one", { id: "a1" })).body;
+  assert.equal(one.tile + one.board, "offerstart");
+  assert.equal((await w.post("list")).body.rows.find((r) => r.id === "a1").tile, "offer");
+});
+
+test("the final interview takes a decision only when it fits the recommendation", () => {
+  const hire = require("../netlify/lib/hire");
+  const row = (type) => ({ kind: "interview", status: "Open", rev: 1, expires_at: "2030-01-01T00:00:00Z", person_name: "Reyes, Ana", payload: { type, by: "hr", items: [{ q: "Tell me" }] }, progress: {} });
+  const sig = "data:image/png;base64," + Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.alloc(900, 7)]).toString("base64");
+  const send = (type, d) => hire.submitPatch(row(type), { signedName: "Cora Lim", signature: sig, agree: true, draft: { type, answers: [{ a: "Ten years", r: "5" }], overall: "5", verdict: "Recommend", ...d } }, {}, new Date("2027-01-02T01:00:00Z"));
+  const ok = send("Final", { go: "hire" });
+  assert.equal(ok.status, 200, JSON.stringify(ok));
+  assert.equal(ok.patch.result.go, "hire");
+  assert.equal(send("Initial Interview", { go: "hire" }).patch.result.go, undefined);
+  assert.equal(send("Final", { go: "toString" }).patch.result.go, undefined);
+  assert.equal(send("Final", { go: "hire", verdict: "Do not recommend" }).status, 400);
+  assert.equal(send("Final", { go: "no" }).status, 400, "needs a reason");
+});
+
+test("HR's Dashboard shows a go signal first, and the staff page has a way in with the HR email", () => {
+  const home = require("../public/hr-home.js"), fs = require("node:fs"), path = require("node:path");
+  const S = { applicants: {}, employees: {}, leaves: {}, daily: {} };
+  const h = { emps: [], active: [], obProgress() {}, compliance() {}, contractState() {}, payPeriod: (k, d) => ({ from: d, to: d }), payRunGet() {}, payRelease: () => "", leaveName: String };
+  const html = (go) => home.html(home.build(S, "2027-01-02", { ...h, go }));
+  assert.match(html([{ id: "a1", name: "Reyes, Ana", position: "Mason", go: "Go by Lim, Cora", k: "make", t: "Make the 201" }]), /Go signal: start the onboarding[\s\S]*data-hh="board" data-ref="a1"[\s\S]*Go by Lim, Cora/);
+  assert.doesNotMatch(html([]), /Go signal/);
+  for (const f of ["staff.html", "committee.html"]) assert.match(fs.readFileSync(path.join(__dirname, "../public", f), "utf8"), /corcondev-hr\.netlify\.app\/go\.html\?to=hiring/);
+});
+
+test("a recording can be deleted, and the paper says who did it", async () => {
+  const w = world();
+  w.rows.push({ id: "h_" + "4".repeat(24), rev: 1, kind: "interview", ref_id: "a1", status: "Done", title: "Final", payload: { room: true }, person_name: "Reyes, Ana", done_at: w.at.toISOString(), created_at: w.at.toISOString(), filed_at: w.at.toISOString(), expires_at: w.at.toISOString(), result: { ...talk("Final"), on: "2027-01-02", audio: [{ path: "hire/x/audio-01.webm" }, { path: "hire/x/audio-02.webm" }], recordingAgreed: w.at.toISOString() } });
+  const link = w.rows[0].id;
+  assert.equal((await w.post("unrecord", { id: "a2", link })).status, 404, "another applicant's");
+  w.dropFails = true;
+  assert.equal((await w.post("unrecord", { id: "a1", link })).status, 500);
+  assert.equal(w.rows[0].result.audio.length, 2, "still listed when a file could not be deleted");
+  w.dropFails = false;
+  assert.equal((await w.post("unrecord", { id: "a1", link })).status, 200);
+  assert.deepEqual([...new Set(w.dropped)], ["hire/x/audio-01.webm", "hire/x/audio-02.webm"]);
+  assert.equal(w.rows[0].result.audio, undefined); assert.equal(w.rows[0].result.audioGone.by, "Lim, Cora"); assert.equal(w.rows[0].result.notes, "Good");
+  assert.match((await w.post("paper", { id: "a1", paper: link })).body.html, /Deleted by Lim, Cora/);
+  assert.equal((await w.post("unrecord", { id: "a1", link })).status, 404);
+});
+
+test("papers are dropped on an applicant, only from that applicant's own folder", async () => {
+  const w = world();
+  assert.equal((await w.post("upload", { id: "a1", title: "x.exe", size: 5 })).status, 400);
+  assert.equal((await w.post("upload", { id: "a1", title: "x.pdf", size: 99e6 })).status, 400);
+  assert.equal((await w.post("upload", { id: "zz", title: "x.pdf", size: 5 })).status, 404);
+  const up = (await w.post("upload", { id: "a1", title: "NBI.pdf", size: 5 })).body;
+  assert.match(up.path, /^hire-a1\/\d{4}-\d{2}\//);
+  assert.equal((await w.post("attach", { id: "a1", doc: "nbi", title: "NBI.pdf", path: up.path })).status, 400, "before it arrived");
+  w.there.add(up.path); w.there.add("hire-a2/2027-01/x.pdf"); w.there.add("hire-a1/../pay.pdf");
+  for (const path of ["hire-a2/2027-01/x.pdf", "hire-a1/../pay.pdf"]) assert.equal((await w.post("attach", { id: "a1", doc: "nbi", path })).status, 400, path);
+  assert.equal((await w.post("attach", { id: "a1", doc: "nbi", title: "NBI.pdf", path: up.path })).status, 200);
+  const one = (await w.post("one", { id: "a1" })).body;
+  assert.ok(one.sheet.docs.some((d) => d.t === "NBI clearance: NBI.pdf" && d.url)); assert.ok(one.papers.nbi);
 });
