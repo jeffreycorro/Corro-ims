@@ -358,6 +358,14 @@ Jeffrey asked for the Applicant window's data and choices on the second HR site,
 - **Jeffrey and HR sign in with their email** at `corcondev-hr.netlify.app/go.html?to=hiring` or `?to=staff` (`public/go.html`), linked from the staff page and the hiring page. It uses the HR portal's own sign-in and gives the same short door link, so no employee number or PIN is needed.
 - **Delete this recording**, under Documents, deletes the sound files for good (`unrecord`). The files go first; the interview's paper keeps who deleted them and when.
 
+### Exams that fit the job, and the initial analysis (2027-01-02)
+
+- **The exams:** 3 IQ tests (40 questions, 50 minutes: numbers, logic, patterns, words and reading, checking details) and 15 job exams, `iq`/`job` sets in `netlify/lib/exam-bank.json`. Sources are the text files in `scripts/exam-bank/`; `node scripts/exam-bank/build.js` makes the JSON and the pictures in `public/exam-art/`. The JSON holds the answers, so it never goes in `public/`.
+- **They install themselves once** (`exam-bank.js`, marker `meta/examBank`) when the committee's page or Paperless Hiring first needs the list. After that the copy in the database counts: HR's edits and deletions stay, and a change in the source files does not reach it.
+- **Which exam an applicant gets:** the job exam whose `fits` words match the position, and an IQ test they have not taken, rotated between applicants. Driver, timekeeper and foreman get no IQ test unless HR ticks it. One link carries both (`examIds`, at most 3).
+- **The analysis** (`exam-analysis.js`) uses fixed rules, no AI: each skill (Strong 80% and up, Good 60%, Fair 40%, Weak below), strong points, needs attention, how the test was taken, what to ask, training. The AI comment reads the same lines. There is no IQ number: there are no norms behind these tests. Applicants never see any of it.
+- **Publish both sites**, the applicants' site first: `hire.html`, `committee.html` and `exam-art` are copied there.
+
 ## Drop box for HR papers (2027-01-02)
 
 Jeffrey: "where can HR attach and drop in drop box", "make them choose what is the uploaded document also", "all dropdown and spoon feeding". **201 Files, Drop box** (`public/hr-dropbox.js`): drop many files, pick whose each is and what it is, press File. It then lists what the 201 still lacks. HR papers do not go in the main portal's Drop box, where most office staff can open filed documents.

@@ -10,7 +10,7 @@
  *                         save {id, set}   rec {id, …}   decide {id, how, why}
  *                         say {id, say, note}   meet {id, at, reason}
  *                         review {id}
- *                         send {id, apply, examId}   stop {id, link}
+ *                         send {id, apply, examIds}   stop {id, link}
  *                         talk {id, type, guideId}   answers {id, link}
  *                         mark {id, link, marks}   unrecord {id, link}   upload {id, title, size}   attach {id, doc, title, path}
  *                         screen {id, link, does: views | send | back, screen}
@@ -33,6 +33,7 @@ const clock = require("../lib/time-clock");
 const { formatManilaDate } = require("../lib/manila");
 const hire = require("../lib/hire");
 const review = require("../lib/hire-review");
+const bank = require("../lib/exam-bank");
 const staff = require("../lib/staff");
 const lib = require("../lib/committee");
 const page = require("../../public/hr-hire.js");
@@ -85,7 +86,7 @@ function defaultStore() {
     },
     async doc(c, id) { const r = id ? await supabase.getDoc(c, String(id)) : null; return r && r.data ? Object.assign({ id: String(id) }, r.data) : null; },
     roles() { return docs("roles"); },
-    exams() { return docs("exams"); },
+    async exams() { await bank.ensure(); return docs("exams"); },
     async links() { return (await get(LINKS, "select=" + hire.LIST_COLUMNS.concat(["score:result->score"]).join(",") + "&order=created_at.desc&limit=1000")) || []; },
     async linksOf(id) { return (await get(LINKS, "ref_id=eq." + enc(id) + "&select=*&order=created_at.asc&limit=100")) || []; },
     async link(id) { return ((await get(LINKS, "id=eq." + enc(id) + "&select=*")) || [])[0] || null; },
@@ -340,7 +341,7 @@ function makeHandler(deps) {
     if (action === "refile") return change(id, by, function (a) { return lib.refilePatch(a, body, today()); });
     if (action === "background") return change(id, by, function (a) { return lib.backgroundPatch(a, body); });
     if (action === "meet") return change(id, by, function (a) { return lib.meetPatch(a, body, by, now()); });
-    if (action === "send") return (await viaHire(who, event, { action: "packet", refId: id, apply: body.apply === true, examId: body.examId })).raw;
+    if (action === "send") return (await viaHire(who, event, { action: "packet", refId: id, apply: body.apply === true, examId: body.examId, examIds: body.examIds })).raw;
     if (action === "talk") {
       let link = str(body.link);
       if (link) { if (!(await mine(body))) return bad(404, "not_found", "That interview is not on file."); } else {

@@ -1,0 +1,138 @@
+@ ccdx_job_material|Job exam: Material Control / Warehouse|Material Control|40|1|material officer;material control;warehouseman;warehouse;storekeeper;stockman;inventory
+# Receiving|Accepts only what is right and complete|Ask what they do when the driver is in a hurry and the count is not finished.|Receive deliveries beside the Material Officer for two weeks
+1|A truck arrives with 80 boxes. What do you do before you sign?|Count them and check their condition|Sign first, so that the driver can leave|Ask the driver how many there are|Count only the boxes on the top
+2|The paper says 200 bags. You count 192, and 5 of them are wet and hard. How many good bags do you record?|187|192|195|200
+2|Bags of cement are stacked 8 high, 6 in a row, in 4 rows. How many bags?|192|180|168|208
+2|Steel bars arrive without a delivery paper. What is right?|Set them aside, and call Purchasing before you accept|Accept them, and ask for the paper next week|Send them straight to the site so that they are used at once|Write your own delivery paper for them
+# Stock records|Keeps the record equal to the shelf|Ask how they would find out why 30 bags are missing.|Count one shelf a day and compare it with the record
+1|You start with 350 bags, receive 120 and release 265. What is left?|205|235|195|735
+2|The record says 64 and the shelf has 58. What do you do first?|Count again, then check the latest releases|Change the record to 58 and move on|Change the record to 58 after you ask the guard|Buy 6 more, so that it matches
+3|Stock is 90 bags. The site uses 15 a day. New stock takes 4 days to come. You want 2 days of reserve. In how many days must you order?|Now, or within the day|In 2 days from today|In 4 days|In 6 days
+2|When should a release be written in the record?|At the time it is released|At the end of the month|When the site asks for a report|When the shelf is almost empty
+# Storage and handling|Stops damage, loss and accidents|Walk them through the warehouse and ask what they would change.|Warehouse layout and lifting safety in the first week
+1|Where should cement be stored?|On pallets, away from walls and water|On the floor, near the open door|Outside, under the shade of a tree|Beside the paint and the thinner
+2|Old and new bags of cement are both in stock. Which go out first?|The old ones|The new ones|The ones nearest to the door|Half of each
+2|Paint thinner leaks near a welding area. What do you do first?|Stop the welding and keep flames away|Cover the leak with empty boxes|Move the drum after the shift ends|Ask the welder to finish quickly
+3|You must lift a 60 kg motor. What is right?|Use a trolley or ask for help|Lift it alone, with your back bent|Drag it with a rope by yourself|Lift it quickly, so that it is over soon
+# Papers and tools|Knows who holds each item|Ask how they would know who has the grinder today.|Run the tool register for one month
+2|A worker wants to borrow a drill. What do you need?|The name, the signature, the date and its condition|A promise that the drill will be back before the day ends|The worker's phone as a guarantee|Nothing, if you know the worker
+2|A release slip asks for "pipe, 10". What is missing?|The size and the kind of pipe|The name and address of the supplier|The price of each pipe|The color of the truck
+2|A tool comes back broken. What do you do?|Write its condition, tag it and report it|Put it back on the shelf quietly|Lend it to someone who may know how to fix it|Throw it away to make more space
+3|Item code 20-0415 is in the system as both "Angle bar 2in" and "Angle bar 50mm". What is the danger?|The same item is counted in two places|The item becomes more expensive|The item will rust more quickly|The supplier will refuse to deliver
+# Judgment and honesty|Protects company property even from friends|Ask what they did when they saw a co-worker take something.|No solo key holding for the first 90 days
+2|A foreman wants 20 bags now and promises the slip tomorrow. What is right?|Ask for the slip or a recorded approval first|Release them, since he is a foreman and you know him|Release only 10 bags without a slip|Tell him that there are none left
+2|You find 15 pieces that are not in the record. What do you do?|Report them and record them properly|Keep them as a reserve for shortages|Give them to the next person who asks|Leave them, since extra is not a problem
+2|A friend asks for scrap steel from the yard. What do you say?|That it needs approval, and who to ask|That he may take it, since it is scrap|That he may take it after working hours|That he should not tell anyone about it
+3|You released the wrong item by mistake. The site has not used it yet. What is best?|Call the site now, correct it and record both moves|Wait for the site to complain, then say it was the driver|Change the slip so that it matches|Ask the site to use it anyway
+2|Three things happen at once. Which comes first?|A delivery truck that blocks the gate and waits to be counted|The monthly report to the office that is due at the end of next week|Sweeping the back of the warehouse|Labeling shelves that are almost empty
+W|5|The record says 120 bags of cement, but there are only 95. Write how you find out what happened and what you report.|Counts again with a second person; checks releases, transfers, receiving and returns since the last correct count; looks for unrecorded slips, damaged bags, wrong item or unit; asks the people on duty; reports the finding and the unexplained part the same day; does not simply change the record; suggests a control.
+
+@ ccdx_job_timekeeper|Job exam: Timekeeper|Site|30|0|timekeeper;time keeper
+# Time and attendance|Records the hours of each worker correctly|Read out five time-ins and time-outs. Ask for the hours.|One week beside the current timekeeper
+1|A worker times in at 7:00 AM and out at 4:00 PM, with 1 hour for lunch. How many hours of work?|8|9|7|10
+2|A worker times in at 7:25 AM. Work starts at 7:00. How many minutes late?|25|20|35|75
+2|Work ends at 4:00 PM. A worker with approved overtime leaves at 6:30 PM. How much overtime?|2 hours and 30 minutes|2 hours and 50 minutes|3 hours and 30 minutes|1 hour and 30 minutes
+3|A worker has 8 hours on Monday, 8 on Tuesday, 5 on Wednesday, none on Thursday and 8 on Friday. How many days is that, at 8 hours a day?|3.625 days|4 days|3.5 days|4.625 days
+1|A day on a list has 14 masons, 9 carpenters and 17 laborers. How many people?|40|38|41|30
+# Checking|Sees what does not match|Show a time sheet with two errors and ask them to find them.|Daily check of the list with the foreman
+1|Which name is the same as "Dela Cruz, Juanito R."?|Dela Cruz, Juanito R.|Dela Cruz, Juanito B.|Dela Cruz, Juanita R.|De la Cruz, Juanito R.
+2|The list has 32 names. You count 30 people on site. What do you do?|Check who is missing and ask the foreman|Write 32, since the list from the office says 32|Write 31, to be fair|Erase any two of the names
+2|The same worker is marked present on two sites today. What is right?|Report it and find out where he really was|Keep both, since both of the sites marked him|Keep the site that is nearest|Erase him from both sites
+2|Which one is employee number 20481?|20481|20418|24081|20841
+3|Last week 24 workers had 1,080 hours in total. This week the same 24 have 1,480 hours, with no overtime. What do you think?|Something is wrong, and it must be checked|It is normal for a busy week|The workers were more hardworking than last week|The company has added new workers
+# Reports and counting|Gives the office complete daily facts|Ask them to report yesterday on their last site, as if to the office.|Daily report reviewed by the engineer for two weeks
+1|When is the best time to write who came in today?|As they arrive|At the end of the week|When the office asks|After the payroll is done
+2|A delivery of 60 bags arrives. You count 57. What do you write?|57|60|58|Nothing
+2|It rained from 10 AM to 1 PM and the crew stopped. What do you do?|Write the times and who stopped work|Write that the day was normal|Mark everyone absent for the day|Leave the day blank in the report
+3|7 workers each need 2 pairs of gloves a month. There are 9 pairs left. How many pairs are missing for next month?|5|14|9|2
+2|You cannot send the report because there is no signal. What is best?|Write it on paper and send it as soon as you can|Skip the report for today|Send it together with the others at the end of the month|Ask a worker to remember it
+# Honesty and behavior|Does not cheat for a friend|Ask what they would do if the foreman asked them to add a day for someone.|Surprise head counts in the first month
+1|A friend is late and asks you to write 7:00 AM. What do you do?|Write the true time|Write 7:00 AM once only|Write 7:15 AM for him|Let him write it himself
+2|The foreman tells you to mark an absent worker as present. What do you do?|Do not do it, and tell HR|Do it, because he is the foreman|Do it, and ask for a share|Mark him as half a day
+2|You made a mistake on yesterday's time sheet. What do you do?|Tell the office and correct it in the open|Erase it and say nothing|Wait until somebody complains|Change the time of today so that it balances it
+2|A worker shouts at you because of his time record. What is best?|Stay calm and show him the record|Shout back, so that he stops|Change the record to avoid trouble|Tell him to go home at once
+3|You see a worker without a hard hat in a danger area. You are only the timekeeper. What do you do?|Tell him, and call the foreman or safety officer|Nothing, since it is not your job|Take a photo, and show it to your friends in the group chat|Write him as absent for the day
+
+@ ccdx_job_safety|Job exam: Safety Officer|Safety|40|1|safety officer;safety engineer;safety aide
+# Finding hazards|Sees the danger before the accident|Show three site photos and ask what is wrong.|Daily walk with the senior safety officer for two weeks
+1|Which one is a hazard?|An open floor hole without a cover|A worker who wears a safety harness|A sign that says "Hard hat area"|A first aid kit near the office
+2|Which step best removes the danger of falling from a roof edge?|Do the work from the ground, if possible|Tell the workers to be careful|Put up a sign near the edge|Give the workers a bonus if nobody falls
+2|Workers cut tiles in a closed room, and there is a lot of dust. What is the best control?|Wet cutting, with air flow and proper masks|Shorter lunch breaks for the crew|A fan that blows the dust at the next room|A cloth over the mouth of each worker
+3|Likelihood and harm are each rated 1 to 5. Risk is one times the other. Which one comes first?|Trench with no support: 4 and 5|Loose cable on a path: 4 and 2|Loud drill for one hour: 3 and 2|Sharp edge on a shelf: 2 and 2
+# Safe work methods|Knows how high-risk work is done|Ask for the steps they require before hot work.|Permit-to-work training for hot work, heights and excavation
+2|Who should check a scaffold before the workers use it?|A competent person, before each shift|The first worker who climbs on it|The client, once every month|Nobody, if it was used yesterday
+2|What must be ready beside a welder who works near wood?|A fire extinguisher and a fire watcher|A bucket of sand on the ground floor|A second welder with the same tool|A list of the workers on the site
+2|Before anyone enters a manhole or a tank, what comes first?|Test the air, and have someone stay outside|Send the strongest worker in first|Shout inside and listen for an echo|Open it, and enter after about five minutes of waiting
+3|A crane will lift over a walkway. What is best?|Close the walkway and keep people out during the lift|Lift it quickly, while nobody is looking|Tell people to look up as they pass|Lift the load higher, so that it is farther away from people
+# Incidents and first aid|Acts fast and finds the real cause|Ask for an accident they investigated. What was the real cause?|First aid certificate kept valid, and one mock drill per quarter
+1|A worker touches a live wire and cannot let go. What is first?|Turn off the power|Pull him by the arm|Pour water on the wire|Look for his family's number
+2|A worker falls from 3 m and says his neck hurts. What do you do?|Keep him still and call for medical help|Help him to stand and walk slowly|Carry him to a truck at once|Give him water and let him rest in a chair
+2|A worker slips on oil. Which question finds the real cause?|Why was there oil on the floor?|Why is the worker always careless?|Who should pay for the hospital?|How many days will he be absent?
+3|Near misses rose from 2 to 9 a month after you started a reporting campaign. What does this most likely mean?|More people now report, so look at the causes|The site is now more than four times as dangerous|The campaign failed and must be stopped|The workers are now less careful than before
+# Training and records|Makes safety a daily habit|Ask them to give a 3-minute toolbox talk right there.|Lead the toolbox meeting every day for a month, with feedback
+1|What makes a good toolbox meeting?|Short, about today's work and its dangers|Long, about all the laws on safety|Only for the new workers, on their first day at work|Once a month, in the main office
+2|A new worker arrives at 10 AM, after the safety orientation. What is right?|Give him the orientation before he starts|Let him start, and orient him next week|Ask a friend to tell him the rules|Let him watch others for the day
+2|Who pays for the protective equipment that the job requires?|The employer|The worker, from his first pay|The client, for each worker|The worker's own union
+3|A site had 2 lost-time injuries in 400,000 hours. What is the rate per 1,000,000 hours?|5|2|8|0.5
+# Judgment and courage|Stops work even when a superior objects|Ask about a time they stopped work and were shouted at.|Direct line to the owner for stop-work calls
+2|The Project Manager tells you to let a pour go on with an unsafe scaffold. What do you do?|Stop the work on it and explain the danger, then go higher if needed|Let it go on, since the manager decides|Leave the site early, so that you are not involved if something happens|Write a report after the pour is done
+2|A worker refuses to wear a harness because it is hot. What is best?|Do not let him work at height, and explain why|Let him work, but keep a close watch|Let him work only for a short time|Ask him to sign a paper that says it is his own choice
+2|The client will visit tomorrow. An accident happened today. What is right?|Report it truthfully and on time|Report it after the client has left|Report it as an illness|Ask the injured worker to say nothing
+2|You have one hour before lunch. What comes first?|A missing guardrail on the third floor|The new safety poster for next month|The attendance list of last week|The count of the spare vests
+3|A subcontractor breaks the same rule for the third time. What is best?|Stop their work until it is fixed, and use the agreed penalty|Remind them again in a friendly way|Fix it yourself each time it happens|Ignore it, since they are not our employees and have their own boss
+W|5|A worker fell from a ladder, has a broken arm, and is now in the hospital. Write what you do for the rest of the day.|Makes sure that the worker is cared for and the family and HR are told; secures the area and keeps the evidence; stops similar work; takes photos and statements; finds the root cause without blame; prepares the needed company and government reports on time; corrects the hazard and briefs the crew before work starts again.
+
+@ ccdx_job_driver|Job exam: Driver / Equipment Operator|Motorpool|30|0|driver;operator;backhoe;heavy equipment
+# Before you drive|Checks the unit before the trip|Ask them to do the walk-around check on a real unit.|Two supervised check-outs with the mechanic
+1|What do you check before you start the truck in the morning?|Brakes, lights, oil, water, tires and fuel|Only the fuel gauge, the radio and the air-con|Only the color of the engine oil|Nothing, if it ran well yesterday
+2|You see fresh oil on the ground under the engine. What do you do?|Do not use it yet, and report it|Add oil and go, since it is a short trip|Park it somewhere else, so nobody sees|Drive slowly and check it again later
+1|A tire looks flat on one side. What is right?|Check it and fix it before you leave|Drive slowly until the next station|Put the load on the other side|Leave, and call if it gets worse
+2|What papers must be with you when you drive a company truck?|License, registration papers and trip ticket|Birth certificate, company ID and a pay slip|A copy of your contract and pay slip|The receipt for the last oil change
+# Driving and the load|Brings the load and the people home safe|Ask about the heaviest load they drove and how they tied it.|Ride-along on two routes before driving alone
+1|The road is wet. What do you change?|Slow down and keep a longer distance|Drive faster, to finish sooner|Brake harder at each corner|Turn off the lights to save power
+2|A load of steel bars sticks out behind the truck. What do you do?|Tie it well and mark the end so that others see it|Put a worker on top to hold it down|Drive at night, when there are fewer cars and no traffic|Cover it and drive as usual
+2|The truck's limit is 6 tons. The site asks you to load 8 tons to save a trip. What do you say?|No. I will make two trips.|Yes, if the road is flat.|Yes, if I drive slowly.|Yes, if the engineer says so.
+3|Your truck goes downhill with a full load. What is right?|Use a low gear before the slope starts|Put it in neutral to save fuel|Press the brake the whole way down|Turn off the engine and let it roll
+# Equipment on site|Keeps people out of the danger area|Ask how they make sure that nobody is behind the machine.|Signal and spotter practice with the site crew
+1|You must reverse, and you cannot see behind you. What do you do?|Use a spotter, or get down and look|Blow the horn and reverse quickly|Reverse slowly and hope that people move|Ask a passenger to open the door and look
+2|A worker walks inside the swing area of a backhoe. What does the operator do?|Stop until the worker is out|Swing more slowly over him|Blow the horn and go on|Swing to the other side only
+2|Before you dig, what must you ask?|If there are pipes or cables under the ground|If the soil can be sold after|If the other operator will also dig in the same place|If the bucket was painted
+3|You park a backhoe for the night. What is right?|Bucket on the ground, brake on, key with the right person|Bucket up, so that nobody can take it|Engine on, so that it starts in the morning|Key inside, so that the next person can use it in the morning
+# Fuel, numbers and papers|Gives true numbers for km and fuel|Ask them to fill in a trip ticket in front of you.|Trip tickets checked daily for two weeks
+1|The odometer was 35,420 when you left and 35,505 when you returned. How many km?|85|95|75|185
+2|The truck runs 5 km per liter. The trip is 75 km in all. How much fuel?|15 liters|5 liters|20 liters|375 liters
+2|When do you write the trip in the trip ticket?|Before and after each trip|At the end of the month|When the office asks for it|Only for long trips
+3|You loaded 30 liters, but the receipt says 35. What do you do?|Ask the station to correct it before you leave|Keep it, since the company pays|Use the other 5 liters for your own car or motorcycle|Throw the receipt away
+# Honesty and behavior|Can be trusted alone on the road|Ask when they last had an accident or a violation, and what they did.|No solo long trips for the first month
+1|You drank with friends until 2 AM. Your trip is at 5 AM. What do you do?|Tell the dispatcher that you cannot drive|Drink coffee and drive|Drive, but open the windows|Ask the helper to talk and keep you awake
+2|You hit a parked motorcycle. Nobody saw it. What do you do?|Stop, tell the owner and report it to the office|Leave quickly, before anyone comes|Leave some money on the seat|Report it only if somebody complains to the office later
+2|A friend asks you to carry his things in the company truck. What do you say?|That you need approval from the office first|Yes, if it is on your way|Yes, if he pays for the fuel and helps you to unload|Yes, but do not tell anyone
+2|The phone rings while you drive. It is the office. What do you do?|Stop in a safe place, then call back|Answer it with one hand|Text that you are driving|Ask for the message while you drive
+3|You are late, and the dispatcher tells you to hurry. What is right?|Drive safely and tell them the real time of arrival|Go over the speed limit just this time, if the road is clear|Skip the stops and the checks|Pass on the shoulder of the road
+
+@ ccdx_job_foreman|Job exam: Foreman / Leadman|Site|35|0|foreman;leadman;lead man;capataz
+# Planning the crew|Gives each worker the right work each day|Ask them to plan tomorrow for a crew of 10.|Daily plan checked with the engineer for two weeks
+1|You have 12 workers. 5 are on rebar and 4 are on forms. How many are left for hauling?|3|4|2|1
+2|Two masons lay 250 blocks a day. How many days for 1,000 blocks?|4|5|2|8
+2|The pour is at 1 PM. What must be finished before that?|Forms, bars and the inspection of the engineer|The painting of the next room|The time sheets for the whole week|The cleaning of the warehouse and the yard of the site
+3|Four carpenters finish the forms in 6 days. How many days for eight carpenters at the same rate?|3|12|4|2
+# Reading plans and work methods|Builds what the plan says|Give a footing plan. Ask them to explain it to a new worker.|Plan reading practice with the site engineer
+1|The plan says "16 mm @ 200". What does it mean?|16 mm bars, spaced 200 mm apart|16 bars that are 200 mm long|16 mm bars, 200 pieces in all|200 mm bars, spaced 16 mm apart
+2|A mix is 1 cement, 2 sand and 4 gravel. You use 3 boxes of cement. How many boxes of gravel?|12|6|8|7
+2|The concrete is too thick to work with. What is right?|Ask the engineer what to do|Add water until it flows|Add more sand from the pile|Mix it for one hour more
+3|A hole is 2 m x 2 m and 1.5 m deep. How much soil comes out, in place?|6 m³|5.5 m³|4 m³|3 m³
+2|Why must the concrete be vibrated?|To remove trapped air and fill the corners|To make it dry in one hour|To make the color of the surface look better|To use less cement in the mix
+# Quality|Finds the mistake before it is covered|Ask for work they had to redo, and why.|Checklist before each pour, signed with the engineer
+1|You see that a wall is not plumb after the third layer. What do you do?|Correct it now, before the next layer|Correct it later with thicker plaster|Continue, since it is only a little|Wait for the engineer to see it
+2|The bars are placed at 250 mm. The plan says 200. The crew is tired. What do you do?|Have them corrected before the pour|Pour, and do it right the next time|Add more cement to make up for it|Pour, and hide it from the engineer
+2|The forms have a gap at the bottom. What can happen?|Concrete leaks out and leaves holes|The concrete becomes stronger there|The bars will rust in one day|The forms are easier to remove
+# Safety|Protects the crew|Ask what they say to a worker who will not wear a hard hat.|Basic safety training before leading a crew
+1|A worker has no hard hat on a site where things can fall. What do you do?|Stop him until he wears one|Tell him to be careful|Let him finish first|Give him another task nearby
+2|A scaffold shakes when workers climb on it. What is right?|Take everyone down and have it fixed|Allow only two workers on it|Ask the lightest worker to use it|Tie it with wire and continue
+2|A worker feels dizzy in the heat. What do you do first?|Bring him to the shade, give water and call for help|Tell him to finish and then rest|Send him home alone on his motorcycle so that he can rest|Give him lighter work in the sun
+# Leading and honesty|Is fair and tells the truth|Ask about two workers who fought. What did they do?|Coaching from the engineer once a week
+2|Two workers fight over a tool. What do you do first?|Separate them, hear both and settle it|Let them finish it by themselves, then continue|Send both home without asking|Side with your relative
+2|A new worker does a task wrong. What is best?|Show him the right way and watch him do it|Shout, so that he remembers it|Do it yourself each time|Give the task to someone else and say nothing
+2|10 bags are missing at the end of the day. What do you do?|Report it today and help to find the reason|Write that they were all used in the pour today|Wait to see if they come back|Tell only your close friends
+2|A worker was absent. He asks you to sign him as present and will share his pay. What do you do?|Refuse, and report it|Accept it once|Sign him for half a day|Ask another foreman to sign
+3|The work will not be finished today as you promised. What do you tell the engineer?|The truth, before the end of the day, with a new plan|That it is finished, then work at night|Nothing, unless the engineer asks|That the materials came late, even if they really came on time
