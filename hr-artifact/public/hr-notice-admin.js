@@ -305,9 +305,10 @@
       + "</div></div></div>";
   }
 
-  function qrPanelHtml(url, svg) {
+  function qrPanelHtml(url, svg, slot) {
     return '<div id="ns-qr"><p>Open the camera on the office iPad and point it at this code. The notice opens ready to read and sign.</p>'
       + (svg ? '<div style="background:#fff;padding:8px;display:inline-block;border:1px solid var(--line,#ccc);border-radius:8px;line-height:0">' + svg + "</div>" : '<p class="lbl">The QR maker did not load. Copy the link instead.</p>')
+      + (slot || "")
       + '<label class="lbl" style="display:block;margin-top:10px">Direct link</label>'
       + '<input id="ns-qr-url" readonly value="' + esc(url || "") + '" style="width:100%;font-family:ui-monospace,monospace;font-size:12px" onclick="this.select()">'
       + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">'
@@ -459,7 +460,7 @@
     return call(host, { action: "get", id: id }).then(function (j) { return j.notice; });
   }
 
-  function showQr(host, url) {
+  function showQr(host, url, notice) {
     var doc = host.document;
     var svg = "";
     var qr = host.hrQr;
@@ -467,7 +468,7 @@
       try { svg = qr.svg(url, { px: 220, title: "QR code: sign this notice on the office iPad" }); }
       catch (e) { svg = ""; }
     }
-    var body = qrPanelHtml(url, svg);
+    var body = qrPanelHtml(url, svg, host.hrScreen && notice ? host.hrScreen.slot({ ref: "notice:" + notice.id, url: url, person: ((notice.signers || [])[0] || {}).name, what: notice.title }) : "");
     if (typeof host.openModal === "function") host.openModal({ title: "Office iPad QR", body: body });
     else {
       var view = doc.getElementById("view");
@@ -492,11 +493,11 @@
 
   function openQr(host, id) {
     var st = state(host);
-    if (st.detail && st.detail.id === id && st.detail.url) { showQr(host, st.detail.url); return; }
+    if (st.detail && st.detail.id === id && st.detail.url) { showQr(host, st.detail.url, st.detail); return; }
     fetchNotice(host, id).then(function (notice) {
       if (st.mode === "detail") { st.detail = notice; rerender(host); }
       if (!notice.url) { toast(host, "This notice has no shareable link.", "err"); return; }
-      showQr(host, notice.url);
+      showQr(host, notice.url, notice);
     }).catch(function (err) { toast(host, err.message, "err"); });
   }
 
@@ -554,7 +555,7 @@
         st.mode = "list";
         st.draft = blankDraft();
         toast(host, "Notice created. Show this QR on the office iPad.", "ok");
-        return load(host).then(function () { showQr(host, j.url); });
+        return load(host).then(function () { showQr(host, j.url, { id: j.id, title: made.body.title, signers: made.body.signers }); });
       }).catch(function (err) {
         t.disabled = false;
         toast(host, err.message, "err");

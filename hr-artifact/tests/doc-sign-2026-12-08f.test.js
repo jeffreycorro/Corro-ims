@@ -192,7 +192,8 @@ describe("2026-12-08f the doc-sign function", () => {
   });
 
   it("lets the employee sign once, with no login, and records where from", async () => {
-    const { handler, store } = setup(false);
+    const { store } = setup(false), ended = [];
+    const handler = fn.makeHandler({ store: store, now: () => NOW, session: () => null, ended: async (ref) => { ended.push(ref); } });
     const made = lib.createRow({ html: "<p>x</p>" }, approved("CON"), {}, NOW);
     store.rows.push(made.row);
     const body = { action: "sign", token: made.token, name: "Juan Dela Cruz", signature: SIG, agree: true };
@@ -201,6 +202,7 @@ describe("2026-12-08f the doc-sign function", () => {
     assert.equal(store.rows[0].status, "Signed");
     assert.equal(store.rows[0].ip, "203.0.113.5");
     assert.equal(store.rows[0].via, "link");
+    assert.deepEqual(ended, ["doc:" + made.row.reg_id], "the signing tablet closes the paper");
     const again = await handler(event(body));
     assert.equal(again.statusCode, 409);
     const seen = JSON.parse((await handler(event({ action: "view", token: made.token }))).body);

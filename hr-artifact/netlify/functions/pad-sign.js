@@ -10,16 +10,17 @@
  * the paper here, the tablet shows it at /pad and sends back the signature,
  * and the window, still open, collects it once and saves it as if it was signed there.
  *
- * HR (signed in): create {title, html, css, lead, say, name?, names?} → {id, url}
+ * HR (signed in): create {title, html, css, lead, say, name} → {id, url}
  *                 result {id}  → {state: waiting|signed|gone, name?, png?}; signed is given once
  *                 cancel {id}
- * Tablet (token): view {token} → the paper;  sign {token, name, png, agree} → {ok}
+ * Tablet (token): view {token} → the paper;  sign {token, png, agree} → {ok}
  *
  * Rows: docs collection "hrpads", id = SHA-256 of the token, gone when
  * collected, cancelled or an hour old.
  */
 
 const { json, readSession } = require("../lib/session");
+const { canAccessHr } = require("../lib/hr-access");
 const supabase = require("../lib/supabase");
 const docSign = require("../lib/doc-sign");
 
@@ -39,7 +40,7 @@ function makeHandler(deps) {
   const db = deps.db || supabase;
   const now = deps.now || Date.now;
   const session = deps.session || readSession;
-  const ended = deps.ended || async function (ref) { await require("../lib/screen").ended(ref); };
+  const ended = deps.ended || require("../lib/screen").ended;
 
   async function live(id) {
     const row = /^[a-f0-9]{64}$/.test(str(id)) ? await db.getDoc(COLL, id) : null;
@@ -58,31 +59,32 @@ function makeHandler(deps) {
     if (b.action === "view" || b.action === "sign") {
       const id = idOf(b.token), d = id ? await live(id) : null;
       if (!d) return gone();
-      if (b.action === "view") return json(200, d.signed ? { signed: true } : { title: d.title, html: d.html, css: d.css, lead: d.lead, say: d.say, name: d.name, names: d.names });
+      if (b.action === "view") return json(200, d.signed ? { signed: true } : { title: d.title, html: d.html, css: d.css, lead: d.lead, say: d.say, name: d.name });
       if (d.signed) return json(409, { code: "signed", error: "This was already signed." });
-      const name = d.name || str(b.name).trim().slice(0, 120);
       if (b.agree !== true) return json(400, { error: "Tick the box first." });
-      if (name.length < 3) return json(400, { error: "Type your name first." });
       if (!PNG_RE.test(str(b.png)) || b.png.length > MAX_PNG) return json(400, { error: "Sign in the box first." });
-      await db.setDoc(COLL, id, { at: d.at, by: d.by, signed: { name: name, png: b.png } });
-      try { await ended("pad:" + id); } catch (e) { /* the screen closes by itself later */ }
+      await db.setDoc(COLL, id, { at: d.at, by: d.by, signed: { name: d.name, png: b.png } });
+      await ended("pad:" + id);
       return json(200, { ok: true });
     }
 
     const who = session(event);
     if (!who) return json(401, { error: "Sign in first." });
+    if (!canAccessHr(who)) return json(403, { code: "not_granted", error: "Only HR and admin can send a paper." });
     const me = str(who.email || who.sub);
 
     if (b.action === "create") {
       const html = docSign.cleanHtml(b.html), css = docSign.cleanCss(b.css);
       if (!html.trim()) return json(400, { error: "The form did not draw. Open it again." });
       if (html.length > MAX_HTML || css.length > MAX_CSS) return json(400, { error: "The form is too large to send." });
+      const name = str(b.name).trim().slice(0, 120);
+      if (name.length < 3) return json(400, { error: "Pick who signs first." });
       /* what nobody collected */
       for (const r of await db.listCollection(COLL)) if (now() - Date.parse(r.data && r.data.at) > MINUTES * 60000) await db.deleteDoc(COLL, r.id);
       const token = docSign.newToken(), id = idOf(token);
       await db.setDoc(COLL, id, { at: new Date(now()).toISOString(), by: me, title: str(b.title).slice(0, 200), html: html, css: css,
         lead: str(b.lead).slice(0, 500), say: (Array.isArray(b.say) ? b.say : [b.say]).slice(0, 2).map(function (x) { return str(x).slice(0, 500); }),
-        name: str(b.name).trim().slice(0, 120), names: (Array.isArray(b.names) ? b.names : []).slice(0, 400).map(function (x) { return str(x).slice(0, 120); }) });
+        name: name });
       return json(200, { id: id, url: "/pad#t=" + token });
     }
     if (b.action === "result" || b.action === "cancel") {

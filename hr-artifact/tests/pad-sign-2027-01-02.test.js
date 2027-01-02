@@ -11,7 +11,7 @@ let rows, at, who, closed, call;
 
 describe("signing HR's paper on the tablet", () => {
   beforeEach(() => {
-    rows = {}; at = Date.parse("2027-01-02T01:00:00Z"); who = { email: "hr@example.com" }; closed = [];
+    rows = {}; at = Date.parse("2027-01-02T01:00:00Z"); who = { email: "hr@example.com", role: "admin" }; closed = [];
     const handler = makeHandler({
       now: () => at, session: () => who, ended: async (r) => { closed.push(r); },
       db: {
@@ -41,15 +41,16 @@ describe("signing HR's paper on the tablet", () => {
     assert.deepEqual(rows, {});
   });
 
-  it("refuses a signature without the tick, the name or the ink", async () => {
-    const token = tokenOf(await create({ name: "", names: ["Ben Test"] }));
-    for (const bad of [{ png: PNG, name: "Ben Test" }, { png: PNG, agree: true, name: "" }, { png: "data:text/html,x", agree: true, name: "Ben Test" }]) assert.equal((await call(Object.assign({ action: "sign", token }, bad))).status, 400);
+  it("refuses a paper for nobody, and a signature without the tick or the ink", async () => {
+    assert.equal((await create({ name: " " })).status, 400);
+    const token = tokenOf(await create());
+    for (const bad of [{ png: PNG }, { png: "data:text/html,x", agree: true, name: "Ben Test" }]) assert.equal((await call(Object.assign({ action: "sign", token }, bad))).status, 400);
     assert.equal((await call({ action: "sign", token, png: PNG, agree: true, name: "Ben Test" })).status, 200);
   });
 
   it("only the HR account that sent it collects it, and nobody without a sign-in", async () => {
     const job = await create();
-    who = { email: "other@example.com" };
+    who = { email: "other@example.com", role: "admin" };
     assert.equal((await call({ action: "result", id: job.id })).state, "gone");
     who = null;
     assert.equal((await call({ action: "result", id: job.id })).status, 401);

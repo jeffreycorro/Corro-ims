@@ -54,21 +54,20 @@
   function show(v) {
     if (v.signed) { done(); return; }
     app.innerHTML = "<h1>" + esc(v.title) + "</h1><p>" + esc(v.lead) + '</p><div class="sheet"><iframe id="f" title="The paper" sandbox="allow-same-origin"></iframe></div>'
-      + (v.name ? "" : '<div><label for="n">Name of the person signing</label><input type="text" id="n" list="ns" autocomplete="off"><datalist id="ns">' + (v.names || []).map(function (n) { return '<option value="' + esc(n) + '"></option>'; }).join("") + "</datalist></div>")
+      + "<p>Name: <b>" + esc(v.name) + "</b></p>"
       + '<label class="ok"><input type="checkbox" id="ok"><span>' + (v.say || []).map(esc).join("<br>") + '</span></label><div class="pad"><canvas id="c" aria-label="Signature box"></canvas></div><p class="err" id="e" role="alert"></p>'
       + '<div class="row"><button type="button" id="clear">Clear</button><button type="button" class="pri" id="go" disabled>Sign</button></div>';
     var f = $("f"), busy = false, pad;
     f.onload = function () { fit(f); setTimeout(function () { fit(f); }, 400); };
     f.srcdoc = '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' + v.css + "</style><style>html,body{margin:0;background:#fff}body{padding:14px}.pf{width:186mm;max-width:none;margin:0;box-shadow:none;background:#fff}</style></head><body><div class=\"pf\">" + v.html + "</div></body></html>";
     window.addEventListener("resize", function () { fit(f); });
-    var check = function () { $("go").disabled = busy || !$("ok").checked || pad.empty() || ($("n") && $("n").value.trim().length < 3); };
+    var check = function () { $("go").disabled = busy || !$("ok").checked || pad.empty(); };
     pad = window.hrEmpSign.makePad($("c"), check);
     $("ok").onchange = check;
-    if ($("n")) $("n").oninput = check;
     $("clear").onclick = function () { pad.clear(); };
     $("go").onclick = function () {
       busy = true; check(); $("e").textContent = "";
-      call({ action: "sign", agree: true, png: pad.png(), name: $("n") ? $("n").value.trim() : "" }).then(done, function (err) { busy = false; check(); $("e").textContent = err.message; });
+      call({ action: "sign", agree: true, png: pad.png() }).then(done, function (err) { busy = false; check(); $("e").textContent = err.message; });
     };
   }
   call({ action: "view" }).then(show, function (err) { app.innerHTML = '<p class="err">' + esc(err.message) + "</p>"; });

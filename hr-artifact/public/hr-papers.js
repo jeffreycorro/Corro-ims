@@ -131,7 +131,6 @@
     if (!s || (d.ink && d.ink[k])) return;
     var person = es().nameOf(S.employees[d.empId]);
     es().ask({ title: d.no + ": " + s.who + " signs", name: clr ? "" : person, go: "Sign", paper: paper(d),
-      names: clr ? atWork().map(function (e) { return es().nameOf(e); }) : [],
       lead: clr ? "<b>" + esc(s.who) + "</b> checks: " + esc(s.what) + "." : "Let <b>" + esc(person) + "</b> read the letter, then sign in the box. Only the employee signs here.",
       say: clr ? esc(person) + " is cleared of these items with " + esc(s.who) + "." : "I am " + esc(person) + ". I read this letter.<br><i>Ako si " + esc(person) + ". Nabasa nako kini.</i>",
       then: function () { show(S.docreg[id]); },

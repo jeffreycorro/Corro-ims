@@ -326,6 +326,7 @@
         + '<div class="hint" style="margin-top:6px">The link works for 30 days and only for this document. Making a new link stops the old one.'
         + (e.mobile ? "" : " No mobile number on the 201 file — copy the link into Messenger instead.") + "</div>"
         + qrHtml(host, rec, link)
+        + (host.hrScreen ? host.hrScreen.slot({ ref: "doc:" + rec.id, url: inPersonUrl(link.url), person: name, what: s.label, onSigned: function () { signedThere(host, rec); } }) : "")
         + "</div>";
     }
     if (st.error) h += '<div class="hint" style="margin-top:6px;color:#9c3131">' + esc(st.error) + "</div>";
@@ -341,6 +342,13 @@
     if (typeof host.toast === "function") {
       try { host.toast(msg, kind); return; } catch (e) {}
     }
+  }
+
+  /* signed on the tablet: draw the document again, now with the signature */
+  function signedThere(host, rec) {
+    refresh(host, true).then(function () {
+      if (modalBody(host) && modalBody(host).querySelector("#ds-panel") && host.hrDocApproval) host.hrDocApproval.open(rec);
+    });
   }
 
   function showPanel(host, rec, link) {
@@ -436,7 +444,7 @@
       if (!drawnSigned && receiptFor(host, rec) && !host.__hrDocSignRedraw) {
         var h = host.hrDocApproval;
         host.__hrDocSignRedraw = true;
-        try { if (h && typeof h.open === "function") h.open(host, rec); } finally { host.__hrDocSignRedraw = false; }
+        try { if (h && typeof h.open === "function") h.open(rec); } finally { host.__hrDocSignRedraw = false; }
         return;
       }
       showPanel(host, rec, linkFor(host, rec));
