@@ -253,3 +253,10 @@ test("a staff exam waits for its check, and finds the 201's own spelling of a ro
   assert.equal(lib.itemsOf([], [Object.assign({}, x, { ready: true })]).length, 1);
   assert.deepEqual(page.positionsFor(["Material Officer", "Bookkeeper"], [{ position: "MATERIAL  OFFICER" }, { position: "Mason" }]), ["MATERIAL OFFICER"]);
 });
+
+test("a draft in the library is never shown to staff, even when it is switched on", () => {
+  const r = { id: "d", title: "Handbook", link: "https://drive.google.com/file/d/x/view", draft: true, staff: { on: true, who: "all" } };
+  assert.match(lib.problem("read", r, []), /still a draft/);
+  assert.equal(lib.itemsOf([r], []).length, 0);
+  assert.equal(lib.itemsOf([Object.assign({}, r, { draft: false })], []).length, 1);
+});

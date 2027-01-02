@@ -141,7 +141,7 @@
   function whatHtml(b) {
     var bad = {};
     b.problems.forEach(function (p) { bad[p.key] = p.problem; });
-    var list = Object.values(S.resources).sort(function (a, c) { return (a.order || 0) - (c.order || 0); }).map(function (r) { return { key: "read:" + r.id, d: r, type: r.type || "Module", ready: !!(r.file || r.link) }; })
+    var list = Object.values(S.resources).sort(function (a, c) { return (a.order || 0) - (c.order || 0); }).map(function (r) { return { key: "read:" + r.id, d: r, type: r.type || "Module", ready: !r.draft && !!(r.file || r.link), draft: !!r.draft }; })
       .concat(Object.values(S.exams).filter(function (x) { return x.kind === "exam"; }).sort(function (a, c) { return str(a.title).localeCompare(str(c.title)); }).map(function (x) { return { key: "exam:" + x.id, d: x, type: "Exam", ready: !!((x.items || []).length || (x.written || []).length), wait: x.audience === "staff" && x.ready === false }; }));
     var on = list.filter(function (i) { return i.d.staff && i.d.staff.on; }), off = list.filter(function (i) { return on.indexOf(i) < 0; });
     var tools = function (i) {
@@ -154,7 +154,7 @@
     }), "Nothing yet. Choose something below and press Give to staff.")
       + sect("Library and exams, not given yet", btn("new-module", "New module") + btn("new-exam", "New exam"))
       + table(["What", "Type", ""], off.map(function (i) {
-        return '<tr><td class="nm">' + esc(i.d.title) + "</td><td>" + esc(i.type) + '</td><td style="white-space:nowrap">' + (i.wait ? pill("warn", "Questions not checked yet") + " " : i.ready ? btn("give", "Give to staff", { pri: 1, id: i.key }) : pill("mut", i.type === "Exam" ? "No questions yet" : "No file or link yet") + " ") + tools(i) + "</td></tr>";
+        return '<tr><td class="nm">' + esc(i.d.title) + "</td><td>" + esc(i.type) + '</td><td style="white-space:nowrap">' + (i.wait ? pill("warn", "Questions not checked yet") + " " : i.draft ? pill("warn", "Draft") + " " : i.ready ? btn("give", "Give to staff", { pri: 1, id: i.key }) : pill("mut", i.type === "Exam" ? "No questions yet" : "No file or link yet") + " ") + tools(i) + "</td></tr>";
       }), "Everything is given.");
   }
 
