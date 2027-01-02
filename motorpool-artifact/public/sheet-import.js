@@ -117,23 +117,69 @@
   function monthIndex(name) {
     return MONTHS[String(name || "").toLowerCase()] || 0;
   }
-  function tabPeriod(tab, text) {
-    var blob = (String(tab || "") + "\n" + String(text || "").split(/\r?\n/).slice(0, 4).join("\n")).toLowerCase();
-    var month = 0;
-    var year = 0;
-    var named = blob.match(/\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b/);
-    if (named) month = monthIndex(named[1]);
-    var y4 = blob.match(/\b(202[5-7])\b/);
-    if (y4) year = Number(y4[1]);
-    var y2 = blob.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s*-?\s*(\d{2})\b/);
-    if (y2) {
-      if (!month) month = monthIndex(y2[1]);
-      if (!year) year = 2000 + Number(y2[2]);
+  function tabMonth(tab) {
+    var n = normHeader(tab).replace(/\.csv$|\.json$/i, "");
+    var motor = n.match(/motorpool\s+(january|february|march|april|may|june|july|august|september|october|november|december)\s+2026/);
+    if (motor) return monthIndex(motor[1]);
+    var short = n.match(/^(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)\b/);
+    if (short) return monthIndex(short[1]);
+    return 0;
+  }
+  function yearFromToken(raw) {
+    var s = String(raw || "");
+    if (/^202[5-7]$/.test(s)) return Number(s);
+    if (/^\d{2}$/.test(s)) {
+      var y = 2000 + Number(s);
+      if (y >= YEAR_MIN && y <= YEAR_MAX) return y;
     }
-    if (!year && /motorpool\s+\w+\s+2026/.test(blob)) year = 2026;
-    if (!year && /^(jan|feb|mar|apr)\b/.test(normHeader(tab))) year = 2026;
-    if (!year && /^(nov|dec)\b/.test(normHeader(tab))) year = 2025;
+    return 0;
+  }
+  function titleYear(tab, text, month) {
+    var lines = String(text || "").split(/\r?\n/).slice(0, 6).join("\n").toLowerCase();
+    var tabYear = String(tab || "").toLowerCase().match(/\b(202[5-7])\b/);
+    if (tabYear) return Number(tabYear[1]);
+    var re = /\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s*-?\s*(\d{2}|202[5-7])\b/g;
+    var hit;
+    while ((hit = re.exec(lines))) {
+      if (month && monthIndex(hit[1]) !== month) continue;
+      var year = yearFromToken(hit[2]);
+      if (year) return year;
+    }
+    return 0;
+  }
+  function yearOfRawDate(raw) {
+    var iso = parseIso(raw);
+    if (iso) return Number(iso.slice(0, 4));
+    var parts = slashParts(raw);
+    if (!parts) return 0;
+    var year = yearFromRaw(parts.yearRaw);
+    return year || 0;
+  }
+  function majorityYear(rawDates) {
+    var counts = {};
+    var best = 0;
+    var bestN = 0;
+    (rawDates || []).forEach(function (raw) {
+      var year = yearOfRawDate(raw);
+      if (year < YEAR_MIN || year > YEAR_MAX) return;
+      counts[year] = (counts[year] || 0) + 1;
+      if (counts[year] > bestN) {
+        bestN = counts[year];
+        best = year;
+      }
+    });
+    return best;
+  }
+  function tabPeriod(tab, text, rawDates) {
+    var month = tabMonth(tab);
+    var titled = titleYear(tab, text, month);
+    var majority = majorityYear(rawDates);
+    var year = titled || majority;
+    if (titled && majority && titled !== majority) year = majority;
     return { month: month, year: year };
+  }
+  function expectedTab(name) {
+    return !!tabKind(name);
   }
   function dayStamp(iso) {
     var m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -148,30 +194,67 @@
     var end = Date.UTC(period.year, period.month, 0) + toleranceDays * 86400000;
     return t >= start && t <= end;
   }
-  function chooseDateOrder(rawDates, period) {
-    var dmy = 0;
-    var mdy = 0;
-    (rawDates || []).forEach(function (raw) {
-      var parts = slashParts(raw);
-      if (!parts) return;
-      var d = readSlash(parts, "dmy");
-      var m = readSlash(parts, "mdy");
-      if (d && inTabMonth(d, period, DATE_TOLERANCE_DAYS)) dmy += 1;
-      if (m && inTabMonth(m, period, DATE_TOLERANCE_DAYS)) mdy += 1;
-    });
-    if (dmy === 0 && mdy === 0) return "dmy";
-    return dmy >= mdy ? "dmy" : "mdy";
+  function fitsPeriod(iso, period) {
+    if (!iso) return false;
+    if (!period || !period.month || !period.year) return true;
+    return inTabMonth(iso, period, DATE_TOLERANCE_DAYS);
+  }
+  function resolveRowDate(raw, period, hint) {
+    var text = String(raw || "").trim();
+    var iso = parseIso(text);
+    if (iso) {
+      return { iso: iso, year: Number(iso.slice(0, 4)), order: "iso", ambiguous: false };
+    }
+    var parts = slashParts(text);
+    if (!parts) return { iso: "", year: null, order: "", ambiguous: false, badYear: false };
+    if (String(parts.yearRaw).length > 4) {
+      return { iso: "", year: null, order: "", ambiguous: false, badYear: true };
+    }
+    var year = yearFromRaw(parts.yearRaw);
+    var dmy = readSlash(parts, "dmy");
+    var mdy = readSlash(parts, "mdy");
+    var dayFirst = parts.a > 12 && parts.b <= 12;
+    var monthFirst = parts.b > 12 && parts.a <= 12;
+    if (dayFirst || monthFirst) {
+      var only = dayFirst ? dmy : mdy;
+      return { iso: only, year: year, order: dayFirst ? "dmy" : "mdy", ambiguous: false, badYear: false };
+    }
+    if (parts.a > 12 && parts.b > 12) {
+      return { iso: "", year: year, order: "", ambiguous: false, badYear: false };
+    }
+    var dmyFits = fitsPeriod(dmy, period);
+    var mdyFits = fitsPeriod(mdy, period);
+    if (dmyFits && !mdyFits) return { iso: dmy, year: year, order: "dmy", ambiguous: true };
+    if (mdyFits && !dmyFits) return { iso: mdy, year: year, order: "mdy", ambiguous: true };
+    if (dmyFits && mdyFits && dmy === mdy) return { iso: dmy, year: year, order: "same", ambiguous: true };
+    if ((!period || !period.month) && hint && hint.order) {
+      var ordered = hint.order === "dmy" ? dmy : mdy;
+      if (ordered) return { iso: ordered, year: year, order: hint.order, ambiguous: true };
+    }
+    if ((!period || !period.month) && hint) {
+      var dmyOk = dmy && (!hint.prev || dmy >= hint.prev) && (!hint.next || dmy <= hint.next);
+      var mdyOk = mdy && (!hint.prev || mdy >= hint.prev) && (!hint.next || mdy <= hint.next);
+      if (dmyOk && !mdyOk) return { iso: dmy, year: year, order: "dmy", ambiguous: true };
+      if (mdyOk && !dmyOk) return { iso: mdy, year: year, order: "mdy", ambiguous: true };
+    }
+    if (dmyFits && mdyFits) {
+      return { iso: dmy, year: year, order: "dmy", ambiguous: true };
+    }
+    return { iso: "", year: year, order: "", ambiguous: true, badYear: false };
   }
   function resolveDate(raw, order) {
-    var iso = parseIso(raw);
-    if (iso) return { iso: iso, year: Number(iso.slice(0, 4)), raw: String(raw || "") };
+    var resolved = resolveRowDate(raw, null, null);
+    if (resolved.iso || !order) return resolved;
     var parts = slashParts(raw);
-    if (!parts) return { iso: "", year: null, raw: String(raw || ""), badYear: false };
-    var year = yearFromRaw(parts.yearRaw);
-    if (year == null || String(parts.yearRaw).length > 4) {
-      return { iso: "", year: year, raw: String(raw || ""), badYear: true };
-    }
-    return { iso: readSlash(parts, order || "dmy"), year: year, raw: String(raw || ""), badYear: false };
+    if (!parts) return resolved;
+    return { iso: readSlash(parts, order), year: yearFromRaw(parts.yearRaw), order: order, ambiguous: false };
+  }
+  function emptyFormulaRow(row) {
+    if (!row) return true;
+    var vrf = digits(row.vrf);
+    var liters = num(row.liters);
+    var amount = num(row.amount);
+    return !vrf && !(liters > 0) && amount == null;
   }
   function dateKey(v) {
     var resolved = resolveDate(v, "mdy");
@@ -472,8 +555,8 @@
       vrf: vrf || digits(row.vrf)
     });
   }
-  function checkDate(tab, row, order, period, flagged) {
-    var resolved = resolveDate(row.date, order);
+  function checkDate(tab, row, period, flagged, hint) {
+    var resolved = resolveRowDate(row.date, period, hint);
     if (resolved.badYear || (resolved.year != null && (resolved.year < YEAR_MIN || resolved.year > YEAR_MAX))) {
       flag(flagged, tab, row, "year outside 2025-2027 (" + (row.date || "") + ")", digits(row.vrf));
       return "";
@@ -487,6 +570,48 @@
       return "";
     }
     return resolved.iso;
+  }
+  function chronologicalOrder(rows) {
+    function drops(order) {
+      var prev = "";
+      var n = 0;
+      (rows || []).forEach(function (row) {
+        if (emptyFormulaRow(row)) return;
+        var iso = parseIso(row && row.date);
+        var parts = slashParts(row && row.date);
+        if (!iso && parts) {
+          if (parts.a > 12 && parts.b <= 12) iso = readSlash(parts, "dmy");
+          else if (parts.b > 12 && parts.a <= 12) iso = readSlash(parts, "mdy");
+          else iso = readSlash(parts, order);
+        }
+        if (!iso) return;
+        if (prev && iso < prev) n += 1;
+        prev = iso;
+      });
+      return n;
+    }
+    var dmyDrops = drops("dmy");
+    var mdyDrops = drops("mdy");
+    if (dmyDrops === mdyDrops) return "";
+    return dmyDrops < mdyDrops ? "dmy" : "mdy";
+  }
+  function neighborHints(rows, period) {
+    var hints = [];
+    var known = [];
+    var i;
+    for (i = 0; i < rows.length; i++) {
+      var resolved = resolveRowDate(rows[i] && rows[i].date, period, null);
+      known[i] = resolved.iso && (!resolved.ambiguous || (period && period.month)) ? resolved.iso : "";
+    }
+    for (i = 0; i < rows.length; i++) {
+      var prev = "";
+      var next = "";
+      var p;
+      for (p = i - 1; p >= 0; p--) if (known[p]) { prev = known[p]; break; }
+      for (p = i + 1; p < rows.length; p++) if (known[p]) { next = known[p]; break; }
+      hints[i] = { prev: prev, next: next };
+    }
+    return hints;
   }
 
   function planImport(files, portal) {
@@ -512,6 +637,8 @@
     var collisions = [];
     var overlaps = [];
     var columns = [];
+    var ignoredFiles = [];
+    var emptyRows = 0;
     var seenCollision = {};
     var withdrawalKeys = {};
     var totals = {
@@ -560,20 +687,31 @@
       var parsed = file.rows ? file : parseInput(file.text, file.name || file.tab);
       var tab = file.tab || parsed.tab || file.name || "";
       var kind = file.kind || tabKind(tab) || tabKind(file.name || "");
+      if (!kind) {
+        ignoredFiles.push(tab || file.name || "");
+        return;
+      }
       var text = file.text || parsed.text || "";
-      var period = tabPeriod(tab, text);
-      var order = chooseDateOrder((parsed.rows || []).map(function (r) { return r && r.date; }), period);
+      var rows = parsed.rows || [];
+      var period = tabPeriod(tab, text, rows.map(function (r) { return r && r.date; }));
+      var hints = neighborHints(rows, period);
+      var reserveOrder = period.month ? "" : chronologicalOrder(rows);
+      if (reserveOrder) hints.forEach(function (hint) { hint.order = reserveOrder; });
       columns.push({
         tab: tab,
         amountColumn: parsed.amountColumn || file.amountColumn || "",
-        dateOrder: order,
-        period: period.year && period.month ? period.year + "-" + pad2(period.month) : ""
+        dateOrder: "per-row",
+        period: period.year && period.month ? period.year + "-" + pad2(period.month) : (period.year ? String(period.year) : "")
       });
-      (parsed.rows || []).forEach(function (row) {
+      rows.forEach(function (row, idx) {
         if (!row) return;
         if (!row.sheetRow) row.sheetRow = "";
+        if (emptyFormulaRow(row)) {
+          emptyRows += 1;
+          return;
+        }
         if (kind === "purchases" || kind === "withdrawals" || kind === "fill") {
-          var dateIso = checkDate(tab, row, order, period, flagged);
+          var dateIso = checkDate(tab, row, period, flagged, hints[idx]);
           if (!dateIso) return;
           var problem = litersProblem(row, kind === "fill" ? "fill" : kind);
           if (problem) {
@@ -652,6 +790,8 @@
       collisions: collisions,
       overlaps: overlaps,
       columns: columns,
+      ignoredFiles: ignoredFiles,
+      emptyRows: emptyRows,
       totals: totals,
       tankBalance: totals.purchaseLiters - totals.withdrawalLiters,
       overwritePortalVrfs: false,
@@ -672,8 +812,24 @@
       "Skipped non-fuel: " + plan.skipped.length,
       "Collisions: " + (plan.collisions || []).length,
       "Overlaps: " + (plan.overlaps || []).length,
+      "Empty formula rows skipped: " + (plan.emptyRows || 0),
+      "Ignored files: " + ((plan.ignoredFiles || []).length),
       "Portal VRF amounts and statuses are not overwritten."
     ];
+    var byTab = {};
+    (plan.flagged || []).forEach(function (row) {
+      var tab = row.tab || "—";
+      if (!byTab[tab]) byTab[tab] = {};
+      var reason = String(row.reason || "flagged").replace(/\s*\(.*\)$/, "");
+      reason = reason.replace(/^date \d{4}-\d{2}-\d{2} is outside /, "date outside ");
+      byTab[tab][reason] = (byTab[tab][reason] || 0) + 1;
+    });
+    Object.keys(byTab).sort().forEach(function (tab) {
+      lines.push("Rejected " + tab + ":");
+      Object.keys(byTab[tab]).sort().forEach(function (reason) {
+        lines.push("  " + reason + ": " + byTab[tab][reason]);
+      });
+    });
     (plan.columns || []).forEach(function (col) {
       lines.push("  tab " + col.tab + "  amount column " + (col.amountColumn || "—") +
         "  date order " + col.dateOrder + (col.period ? "  period " + col.period : ""));
@@ -700,8 +856,10 @@
     parseCsv: parseCsv,
     parseInput: parseInput,
     dateKey: dateKey,
-    chooseDateOrder: chooseDateOrder,
+    resolveRowDate: resolveRowDate,
     resolveDate: resolveDate,
+    expectedTab: expectedTab,
+    emptyFormulaRow: emptyFormulaRow,
     isFuelFill: isFuelFill,
     litersProblem: litersProblem,
     planImport: planImport,

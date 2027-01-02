@@ -25,7 +25,7 @@ describe("sheet history import", () => {
     assert.equal(plan.totals.purchaseLiters, 380);
     assert.equal(plan.totals.withdrawals, 3);
     assert.equal(plan.totals.withdrawalLiters, 140);
-    assert.ok(plan.totals.fills >= 3);
+    assert.ok(plan.totals.fills >= 6);
     assert.equal(plan.overwritePortalVrfs, false);
     assert.ok(plan.unmatched.some((row) => row.vrf === "9002" || row.vrf === "9102" || row.vrf === "9003"));
     const text = sheet.summarize(plan);
@@ -75,6 +75,9 @@ describe("sheet history import", () => {
     assert.equal(dry.status, 0, dry.stderr);
     assert.match(dry.stdout, /Dry run/);
     assert.match(dry.stdout, /Purchases:/);
+    assert.match(dry.stdout, /Ignored files: 1/);
+    assert.match(dry.stdout, /Empty formula rows skipped: 2/);
+    assert.match(dry.stdout, /Rejected JAN Fuel:/);
     const apply = spawnSync(process.execPath, ["scripts/import-motorpool-sheet.mjs", "--dir", "tests/fixtures/sheet-import", "--apply"], {
       cwd: path.join(__dirname, ".."),
       env: env,

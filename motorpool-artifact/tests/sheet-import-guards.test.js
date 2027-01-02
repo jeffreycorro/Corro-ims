@@ -31,9 +31,52 @@ describe("sheet import guards", () => {
     assert.match(reasons, /2029/);
     assert.match(reasons, /2028/);
     assert.equal(plan.fills.some((row) => /2029|2028|20296|202025/.test(String(row.occurred_on))), false);
-    const order = sheet.chooseDateOrder(["5/1/2026", "20/1/2026"], { month: 1, year: 2026 });
-    assert.equal(order, "dmy");
-    assert.equal(sheet.resolveDate("5/1/2026", "dmy").iso, "2026-01-05");
+    assert.equal(sheet.resolveRowDate("5/1/2026", { month: 1, year: 2026 }).iso, "2026-01-05");
+    assert.equal(sheet.resolveRowDate("04/29/2026", { month: 4, year: 2026 }).iso, "2026-04-29");
+    assert.equal(sheet.resolveRowDate("20/1/2026", { month: 1, year: 2026 }).iso, "2026-01-20");
+  });
+
+  it("takes the tab year from a matching title, otherwise from the dates, and keeps April 2026", () => {
+    const stale = sheet.tabPeriod("APR Fuel", "Vehicle Logs Report\nDec-25\nApr-25\n", ["04/29/2026", "04/17/2026"]);
+    assert.equal(stale.month, 4);
+    assert.equal(stale.year, 2026);
+    const titled = sheet.tabPeriod("JAN Fuel", "Vehicle Logs Report\nJan-26\n", ["5/1/2026"]);
+    assert.equal(titled.year, 2026);
+    assert.equal(titled.month, 1);
+    const plan = sheet.planImport(loadFixtures(), { checked: false });
+    const apr = plan.columns.find((col) => col.tab === "APR Fuel");
+    assert.equal(apr.period, "2026-04");
+    assert.equal(plan.fills.find((row) => row.vrf_no === "9501").occurred_on, "2026-04-29");
+    assert.equal(plan.fills.find((row) => row.vrf_no === "9502").occurred_on, "2026-04-17");
+    assert.equal(plan.fills.find((row) => row.vrf_no === "9503").occurred_on, "2026-04-04");
+    assert.ok(plan.flagged.some((row) => row.vrf === "9504" && /outside 2026-04/.test(row.reason)));
+    assert.equal(plan.fills.some((row) => row.vrf_no === "9501" && !row.occurred_on), false);
+  });
+
+  it("keeps reserve purchase dates in chronological order", () => {
+    const plan = sheet.planImport([{
+      tab: "FUEL RESERVE Purchases",
+      text: "Purchases",
+      rows: [
+        { sheetRow: 4, date: "3/8/2026", vrf: "9601", supplier: "Fixture Petron", liters: "100", amount: "5000" },
+        { sheetRow: 5, date: "3/15/2026", vrf: "9602", supplier: "Fixture Petron", liters: "80", amount: "4000" },
+        { sheetRow: 6, date: "4/1/2026", vrf: "9603", supplier: "Fixture Petron", liters: "60", amount: "3000" }
+      ]
+    }], { checked: false });
+    assert.deepEqual(plan.stock.map((row) => row.occurred_on), ["2026-03-08", "2026-03-15", "2026-04-01"]);
+  });
+
+  it("ignores files that are not expected tabs and skips empty formula rows", () => {
+    const plan = sheet.planImport(loadFixtures(), { checked: false });
+    assert.ok(plan.ignoredFiles.some((name) => /analysis-notes/.test(name)));
+    assert.equal(plan.flagged.some((row) => /analysis-notes/.test(row.tab)), false);
+    assert.ok(plan.emptyRows >= 2);
+    assert.equal(plan.flagged.some((row) => row.tab === "JAN Fuel" && /25\/1\/2026|26\/1\/2026/.test(row.reason)), false);
+    const text = sheet.summarize(plan);
+    assert.match(text, /Empty formula rows skipped:/);
+    assert.match(text, /Rejected JAN Fuel:/);
+    assert.match(text, /Rejected APR Fuel:/);
+    assert.match(text, /date outside 2026-04:/);
   });
 
   it("rejects implausible liters", () => {

@@ -13,3 +13,5 @@ Log Date,ID,Name (Year), Category ,Sub-Category,VRF No.,Liters,Purpose,Tolls PHP
 22/1/2026,BH-01,Fixture backhoe,Fuel,Fuel — Diesel,9308,1210,Amount copied,1210.00,Liters equal pesos
 23/1/2026,SV-03,Fixture van,Fuel,Fuel — Diesel,9309,620,Over cap,31000.00,Over 500 L
 24/1/2026,DT-01,Fixture truck,Fuel,Fuel — Diesel,9101,40,Fuel-Reserve,2000.00,Reserve fill
+25/1/2026,,,,,,,,,
+26/1/2026,,,,,,,,,

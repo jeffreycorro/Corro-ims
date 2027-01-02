@@ -69,16 +69,22 @@ async function rest(url, key, method, path, body) {
 
 function loadDir(dir) {
   const files = [];
+  const ignored = [];
   readdirSync(dir).forEach((name) => {
     const full = join(dir, name);
     if (!statSync(full).isFile()) return;
     if (!/\.(csv|json)$/i.test(name)) return;
+    if (!sheet.expectedTab(name)) {
+      ignored.push(name);
+      return;
+    }
     files.push({
       name: name,
       tab: name.replace(/\.(csv|json)$/i, ""),
       text: readFileSync(full, "utf8"),
     });
   });
+  files.ignored = ignored;
   return files;
 }
 
@@ -147,6 +153,7 @@ async function main() {
     console.log("No Supabase credentials in the environment. VRF not checked (offline).");
   }
   const plan = sheet.planImport(files, portal);
+  plan.ignoredFiles = (plan.ignoredFiles || []).concat(files.ignored || []);
   console.log(sheet.summarize(plan));
   if (!apply) {
     console.log("");
