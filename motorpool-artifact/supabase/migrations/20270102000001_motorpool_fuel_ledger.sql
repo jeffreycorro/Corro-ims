@@ -361,6 +361,10 @@ begin
     if liters is null and amount is null then
       raise exception 'admin_correct_value_required';
     end if;
+    -- One amount cannot be written on every line: a two-line VRF would be counted twice.
+    if jsonb_array_length(rows) <> 1 then
+      raise exception 'admin_correct_many_lines: VRF % has % lines. Nothing was changed', vrf, jsonb_array_length(rows);
+    end if;
     for line in select value from jsonb_array_elements(rows)
     loop
       if liters is not null then

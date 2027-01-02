@@ -38,6 +38,7 @@ exports.handler = async (event) => {
             amount: row.total,
             liters: row.liters,
             wsNo: row.wsNo || "",
+            lines: ledger.data.rows.length,
           };
         }
       } catch (e) {

@@ -113,7 +113,7 @@ Dry-run prints purchase / withdrawal / fill counts, litre totals, amount totals,
 Office → Data health → **VRF correction**. Only a signed-in **Jeffrey James M. Corro** or **Carmel** can:
 
 1. Mark an Approved / Open VRF liquidated, with an evidence note or reference
-2. Correct amount and/or litres
+2. Correct amount and/or litres, only on a VRF with one line (one amount would otherwise be written on every line)
 3. Cancel a VRF
 
 Each action needs a reason. The audit trail stores who, when, old value, and new value. Nothing is auto-applied. Cancel keeps the WS number and marks the ledger row VOID.

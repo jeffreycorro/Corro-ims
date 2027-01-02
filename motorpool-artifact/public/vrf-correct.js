@@ -55,6 +55,9 @@
       return { ok: false, code: "value_required", error: "Give the corrected amount or litres." };
     }
     var current = spec.current || {};
+    if (action === "correct" && Number(current.lines) > 1) {
+      return { ok: false, code: "many_lines", error: "This VRF has " + current.lines + " lines, so one amount would be written on each of them. Nothing was changed." };
+    }
     var status = String(current.status || current.vstatus || "").trim();
     if (action === "liquidate" && status && status !== "Approved" && status !== "Open" && status !== "Flagged") {
       return { ok: false, code: "not_approved", error: "Only an Approved or Open VRF can be marked liquidated." };

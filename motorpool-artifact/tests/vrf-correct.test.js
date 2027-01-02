@@ -100,4 +100,14 @@ describe("admin VRF correction audit trail", () => {
     assert.match(fn, /planCorrection/);
     assert.doesNotMatch(fn, /approvedBy:\s*"api"/);
   });
+
+  it("refuses one corrected amount for a VRF with several lines", () => {
+    const spec = { actor: "Carmel", action: "correct", vrf: "5830", reason: "wrong amount", amount: 900 };
+    const two = correct.planCorrection({ ...spec, current: { status: "Open", lines: 2 } });
+    assert.equal(two.ok, false);
+    assert.equal(two.code, "many_lines");
+    assert.equal(correct.planCorrection({ ...spec, current: { status: "Open", lines: 1 } }).ok, true);
+    const sql = fs.readFileSync(path.join(__dirname, "../supabase/migrations/20270102000001_motorpool_fuel_ledger.sql"), "utf8");
+    assert.match(sql, /admin_correct_many_lines/);
+  });
 });
