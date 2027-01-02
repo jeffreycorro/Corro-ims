@@ -158,3 +158,10 @@ test("only HR opens it, and the page escapes what an applicant typed", async fun
   v.ask[0].position = "<img src=x>";
   assert.doesNotMatch(ui.bodyHtml(v), /<img/);
 });
+
+test("a second call while the first is still working does nothing", async function () {
+  const w = world([], [raw({})]);
+  const both = await Promise.all([w.api.run(), new Promise(function (r) { setImmediate(r); }).then(w.api.run)]);
+  assert.equal(both[0].done.new + both[1].done.new, 1);
+  assert.equal(Object.keys(w.docs).length, 1);
+});

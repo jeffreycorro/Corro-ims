@@ -13,7 +13,8 @@ const files = require("../functions/files");
 const lib = require("./mynimo");
 
 const DOCS = "/rest/v1/docs";
-const WORK_MS = 17000;
+/* Netlify calls a timer again when it has not answered in 15 seconds. */
+const WORK_MS = 9000, BUSY_MS = 60000;
 const TRIES = 3;
 const BY = "Mynimo e-mail";
 
@@ -111,8 +112,11 @@ function make(deps) {
     if (!set.on) return { on: false };
     const began = now().getTime(), state = (await store.row("state")) || {}, done = { on: 0, new: 0, ask: 0, old: 0 };
     const day = 86400000;
+    if (state.busy && began - state.busy < BUSY_MS) return { on: true, done: done, left: 0, error: "" };
+    state.busy = began;
     if (!state.since) state.since = new Date(began - lib.NEW_DAYS * day).toISOString();
     if (!state.from) state.from = new Date(began - lib.BACK_DAYS * day).toISOString();
+    await store.save("state", state);
     let box = null, left = 0;
     try {
       box = await open(set);
@@ -150,6 +154,7 @@ function make(deps) {
     } finally {
       if (box) await box.close();
     }
+    state.busy = 0;
     state.at = now().toISOString();
     ["on", "new"].forEach(function (k) { state["n_" + k] = (state["n_" + k] || 0) + done[k]; });
     await store.save("state", state);
