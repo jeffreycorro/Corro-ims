@@ -30,7 +30,7 @@
   var VIEW = "staffsite";
   var API = "/.netlify/functions/staff";
   var SITE = "https://corcondev-applicants.netlify.app/staff";
-  var st = { board: null, error: "", tab: "who", pending: null, filing: false, all: false };
+  var st = { board: null, error: "", tab: "who", pending: null, filing: false, all: false, faq: null };
 
   function str(v) { return v == null ? "" : String(v); }
   function esc(s) { return str(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -150,7 +150,7 @@
     return sect("Given to staff") + table(["What", "Who", "Finish by", "Finished", ""], on.map(function (i) {
       var s = i.d.staff, n = itemCount(b, i.key);
       return '<tr><td class="nm">' + esc(i.d.title) + '<div class="lbl" style="text-transform:none;letter-spacing:0">' + esc(i.type + (s.sign ? ", signed" : "") + (s.quiz ? ", with a quiz" : "") + (s.round ? " · " + s.round : "")) + "</div>" + (bad[i.key] ? '<div style="margin-top:4px">' + pill("crit", "Not shown to staff: " + bad[i.key]) + "</div>" : "")
-        + "</td><td>" + esc(whoText(s)) + "</td><td>" + (s.due ? esc(day(s.due)) : "—") + "</td><td>" + n.done + " of " + n.need + '</td><td style="white-space:nowrap">' + btn("give", "Change", { id: i.key }) + btn("item", "Who", { id: i.key }) + tools(i) + "</td></tr>";
+        + "</td><td>" + esc(whoText(s)) + "</td><td>" + (s.due ? esc(day(s.due)) : "—") + "</td><td>" + (s.ref ? "Only to look up" : n.done + " of " + n.need) + '</td><td style="white-space:nowrap">' + btn("give", "Change", { id: i.key }) + btn("item", "Who", { id: i.key }) + tools(i) + "</td></tr>";
     }), "Nothing yet. Choose something below and press Give to staff.")
       + sect("Library and exams, not given yet", btn("new-module", "New module") + btn("new-exam", "New exam"))
       + table(["What", "Type", ""], off.map(function (i) {
@@ -170,12 +170,48 @@
       }), "Nobody yet.");
   }
 
+  /* ---- questions and answers ---- */
+
+  function loadFaq(r) { st.faq = r; redraw(); }
+  function faqHtml() {
+    var f = st.faq;
+    if (!f) return '<div class="card"><div class="empty">Loading…</div></div>';
+    var open = f.items.filter(function (x) { return x.from === "open"; });
+    var name = {};
+    f.groups.forEach(function (g) { name[g.id] = g.t; });
+    var tag = function (x) { return x.off ? pill("mut", "Hidden") : x.from === "built" ? "" : pill("acc", "Written by HR"); };
+    return '<div class="note">Staff read these any time on the staff site, and can search them. What you save shows at once. Write only what is approved, and never a bank account, PIN or another person\'s details. If staff do not find an answer, they can send the question to you. It comes under Staff Requests.</div>'
+      + (open.length ? sect("Staff will ask these. Please answer", "") + table(["Question", "What is not settled yet", ""], open.map(function (x) { return '<tr><td class="nm">' + esc(x.q) + "</td><td>" + esc(x.why) + "</td><td>" + btn("faq-edit", "Answer", { pri: 1, id: x.id }) + "</td></tr>"; }), "") : "")
+      + sect("Questions and answers", btn("faq-edit", "Add a question", { pri: 1 }))
+      + f.groups.map(function (g) {
+        var list = f.items.filter(function (x) { return x.g === g.id && x.from !== "open"; });
+        return list.length ? table([esc(name[g.id]), "Answer", ""], list.map(function (x) {
+          return '<tr><td class="nm" style="min-width:180px">' + esc(x.q) + "<div>" + tag(x) + '</div></td><td style="white-space:pre-line">' + esc(x.a) + (x.by && x.from !== "built" ? '<div class="lbl" style="text-transform:none;letter-spacing:0">' + esc(x.by + ", " + day(x.on)) + "</div>" : "") + '</td><td style="white-space:nowrap">' + btn("faq-edit", "Edit", { id: x.id }) + btn(x.off ? "faq-show" : "faq-hide", x.off ? "Show" : "Hide", { id: x.id }) + "</td></tr>";
+        }), "") : "";
+      }).join("");
+  }
+  function faqModal(id) {
+    var x = st.faq.items.filter(function (i) { return i.id === id; })[0] || { q: "", a: "", g: "other" };
+    openModal({
+      title: !id ? "Add a question" : x.from === "open" ? "Answer this question" : "Edit the answer",
+      body: '<div class="stack">' + (x.why ? '<div class="note"><b>Not settled yet:</b> ' + esc(x.why) + "</div>" : "")
+        + '<div class="f"><label for="stf-fg">Topic</label><select id="stf-fg">' + st.faq.groups.map(function (g) { return '<option value="' + g.id + '"' + (g.id === x.g ? " selected" : "") + ">" + esc(g.t) + "</option>"; }).join("") + "</select></div>"
+        + '<div class="f"><label for="stf-fq">Question, the way staff would ask it</label><input id="stf-fq" maxlength="200" value="' + esc(x.q) + '"></div>'
+        + '<div class="f"><label for="stf-fa">Answer, in two or three short sentences</label><textarea id="stf-fa" maxlength="2000" rows="6">' + esc(x.a) + "</textarea></div></div>",
+      foot: (x.from === "hr" ? '<button type="button" class="btn danger" id="stf-fx">Remove</button>' : x.from === "changed" ? '<button type="button" class="btn" id="stf-fx">' + "Take my answer away" + "</button>" : "") + '<button type="button" class="btn" id="stf-no">Cancel</button><button type="button" class="btn pri" id="stf-ok">Save and show to staff</button>',
+    });
+    var send = function (body, said) { return call(body).then(function (r) { closeModal(); toast(said, "ok"); loadFaq(r); }).catch(function (err) { toast(err.message, "err"); }); };
+    el("stf-no").onclick = closeModal;
+    if (el("stf-fx")) el("stf-fx").onclick = function () { send({ action: "faq-drop", id: id }, "Taken away."); };
+    el("stf-ok").onclick = function () { send({ action: "faq-save", id: id || "", g: el("stf-fg").value, q: el("stf-fq").value, a: el("stf-fa").value }, "Saved. Staff can read it now."); };
+  }
+
   function viewHtml() {
     var err = st.error ? '<div class="note" style="border-left-color:var(--danger)">' + esc(st.error) + "</div>" : "";
     if (!st.board) return err || '<div class="card"><div class="empty">Loading…</div></div>';
-    return err + '<div class="row" style="margin-bottom:14px"><div class="seg">' + [["who", "Who has finished"], ["what", "What staff get"], ["cards", "Sign-in cards"]].map(function (t) {
+    return err + '<div class="row" style="margin-bottom:14px"><div class="seg">' + [["who", "Who has finished"], ["what", "What staff get"], ["cards", "Sign-in cards"], ["faq", "Questions and answers"]].map(function (t) {
       return '<button type="button" class="' + (st.tab === t[0] ? "on" : "") + '" data-stf="tab" data-id="' + t[0] + '">' + t[1] + "</button>";
-    }).join("") + "</div>" + btn("look", "See the staff page", { big: 1 }) + btn("slides", "Presentations", { big: 1 }) + btn("reload", "Refresh", { big: 1 }) + "</div>" + (st.tab === "what" ? whatHtml : st.tab === "cards" ? cardsHtml : whoHtml)(st.board);
+    }).join("") + "</div>" + btn("look", "See the staff page", { big: 1 }) + btn("slides", "Presentations", { big: 1 }) + btn("reload", "Refresh", { big: 1 }) + "</div>" + (st.tab === "what" ? whatHtml : st.tab === "cards" ? cardsHtml : st.tab === "faq" ? faqHtml : whoHtml)(st.board);
   }
 
   /* ---- windows ---- */
@@ -207,7 +243,7 @@
       body: '<div class="stack"><div class="f"><label for="stf-who">Who</label><select id="stf-who">' + opt("office", "Office staff, " + office + " people (everyone not project-based)", s.who) + opt("positions", "Only these positions", s.who) + opt("all", "Everyone, " + st.board.people.length + " people, with site workers", s.who) + "</select></div>"
         + '<div id="stf-jobs"' + (s.who === "positions" ? "" : " hidden") + '>' + ((d.roles || []).length ? '<div class="hint" style="margin:0 0 6px">Written for: ' + esc(d.roles.join(", ")) + ". Titles in the 201 can be spelled another way, so check the ticks.</div>" : "") + '<div style="columns:2 220px">' + Object.keys(jobs).sort().map(function (j) { return '<label style="display:flex;gap:8px;align-items:center;padding:3px 0"><input type="checkbox" class="stf-job" value="' + esc(j) + '"' + (s.positions.indexOf(j) >= 0 ? " checked" : "") + ">" + esc(j) + " (" + jobs[j] + ")</label>"; }).join("") + "</div></div>"
         + '<div class="grid2"><div class="f"><label for="stf-due">Finish by</label><input id="stf-due" type="date" value="' + esc(s.due) + '"></div><div class="f"><label for="stf-round">Batch</label><input id="stf-round" value="' + esc(s.round) + '" placeholder="2027"></div></div><div class="hint">A new batch name asks everyone again, for example next year. Papers of the old batch stay on file.</div>'
-        + (exam ? "" : '<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="stf-sign"' + (s.sign ? " checked" : "") + '>They must sign it</label><div class="hint">The signed paper goes to the 201. If you replace the file later, they are asked to sign the new one.</div>'
+        + (exam ? "" : '<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="stf-ref"' + (s.ref ? " checked" : "") + '>Only to look up, nothing to finish</label><div class="hint">It shows under Documents on the staff site, any time. It is not on anyone\'s To do list.</div><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="stf-sign"' + (s.sign ? " checked" : "") + '>They must sign it</label><div class="hint">The signed paper goes to the 201. If you replace the file later, they are asked to sign the new one.</div>'
           + '<div class="f"><label for="stf-quiz">Short quiz before they finish</label><select id="stf-quiz">' + opt("", "No quiz", s.quiz) + quizzes.map(function (x) { return opt(x.id, x.title, s.quiz); }).join("") + "</select></div>"
           + '<div class="f"><label for="stf-note">What to tell them</label><textarea id="stf-note" placeholder="For example: read all pages. It takes about 20 minutes.">' + esc(d.staffNote || "") + "</textarea></div>") + "</div>",
       foot: (d.staff && d.staff.on ? '<button type="button" class="btn danger" id="stf-off">Take it off the staff site</button>' : "") + '<button type="button" class="btn" id="stf-no">Cancel</button><button type="button" class="btn pri" id="stf-ok">Save</button>',
@@ -231,7 +267,8 @@
     el("stf-ok").onclick = function () {
       var who = el("stf-who").value, picked = Array.prototype.map.call(document.querySelectorAll(".stf-job:checked"), function (x) { return x.value; });
       if (who === "positions" && !picked.length) { toast("Tick at least one position.", "err"); return; }
-      save({ on: true, who: who, positions: picked, round: el("stf-round").value.trim(), due: el("stf-due").value, sign: !exam && el("stf-sign").checked, quiz: exam ? "" : el("stf-quiz").value }, exam ? null : el("stf-note").value.trim());
+      if (!exam && el("stf-ref").checked && (el("stf-sign").checked || el("stf-quiz").value)) { toast("A document only to look up has no signing and no quiz. Untick one of them.", "err"); return; }
+      save({ on: true, who: who, positions: picked, round: el("stf-round").value.trim(), ref: !exam && el("stf-ref").checked, due: el("stf-due").value, sign: !exam && el("stf-sign").checked, quiz: exam ? "" : el("stf-quiz").value }, exam ? null : el("stf-note").value.trim());
     };
   }
 
@@ -321,7 +358,9 @@
 
   function onClick(t) {
     var a = t.dataset.stf, id = t.dataset.id;
-    if (a === "tab") { st.tab = id; redraw(); }
+    if (a === "tab") { st.tab = id; redraw(); if (id === "faq") call({ action: "faq-list" }).then(loadFaq, function (err) { toast(err.message, "err"); }); }
+    else if (a === "faq-edit") faqModal(id);
+    else if (a === "faq-hide" || a === "faq-show") call({ action: "faq-hide", id: id, on: a === "faq-hide" }).then(loadFaq, function (err) { toast(err.message, "err"); });
     else if (a === "slides") stepOver("/.netlify/functions/slides", "door", "Presentations");
     else if (a === "look") stepOver(API, "look-door", "The staff page");
     else if (a === "reload") refresh().then(redraw);

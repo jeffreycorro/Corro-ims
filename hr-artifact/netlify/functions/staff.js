@@ -11,6 +11,7 @@
  *                       asks   ask {ref, kind, form, signature, agree}   unask {id}
  *                       heads   raise {ref, form}   eval {id}   eval-save {id, answers}
  *                       eval-send {id, answers, signature, agree}
+ *                       lookup (questions and answers)   practice (practice exams)
  *                       exam {id}   start {id, privacy}   save {id, draft}   submit {id, draft}
  * POST, HR signed in:   board   record-list {empId}   codes {ids}   qr {id, on}
  *                       retake {id}   answers {id}   mark {id, marks}   filed {id}
@@ -20,6 +21,7 @@
  *                       committee {id, on}   head {id, on}   head-list   head-get {id}   head-back {id, note}
  *                       raise-filed {id, recId, no}   eval-ask {supervisor, ids, from, to, due, note}
  *                       eval-drop {id}   eval-take {id}   eval-filed {id, no}
+ *                       faq-list   faq-save {id, g, q, a}   faq-drop {id}   faq-hide {id, on}
  * GET ?record=<id>, HR signed in: the finished paper.
  *
  * It reads employees, resources, exams, leaves and advances and never writes them. Rows live in
@@ -44,6 +46,8 @@ const asks = require("../lib/asks");
 const heads = require("../lib/heads");
 const { recordHtml } = require("../lib/hire-record");
 const committee = require("../lib/committee");
+const faq = require("../lib/staff-faq");
+const practice = require("../lib/staff-practice");
 const view = require("../lib/claude-view");
 
 const ACCESS = "/rest/v1/hr_staff_access";
@@ -71,6 +75,9 @@ function defaultStore() {
     /* Who HR put on the hiring committee. */
     async committee() { const row = await supabase.getDoc("meta", committee.MEMBERS); return (row && row.data) || {}; },
     async putCommittee(data) { await supabase.setDoc("meta", committee.MEMBERS, data); },
+    /* What HR wrote under Questions and answers. */
+    async faq() { const row = await supabase.getDoc("meta", faq.FAQ_DOC); return (row && row.data) || {}; },
+    async putFaq(data) { await supabase.setDoc("meta", faq.FAQ_DOC, data); },
     async access(empId) { return first(await get(ACCESS, "emp_id=eq." + enc(empId) + "&select=*")); },
     async accessBySetup(hash) { return first(await get(ACCESS, "setup_hash=eq." + enc(hash) + "&select=*")); },
     async accessAll() { return (await get(ACCESS, "select=emp_id,setup_hash,setup_expires_at,pin_hash,can_qr,can_head,last_in_at")) || []; },
@@ -234,7 +241,7 @@ function makeHandler(deps) {
     const hit = await mine(who, "read", body.id);
     if (!hit) return gone();
     const old = lib.recordFor(hit.item, who.e.id, await store.records(who.e.id));
-    if (old) return json(200, { ok: true });
+    if (old || hit.item.staff.ref) return json(200, { ok: true });
     const out = lib.readRow(hit.item, hit.exams, who.e, { ...body, version: body.stamp }, metaOf(event), now());
     if (out.status !== 200) return no(out);
     /* signed before for an older file: that paper stays, set aside */
@@ -403,11 +410,20 @@ function makeHandler(deps) {
     }
     return json(200, { ok: true, codes: out });
   }
+  async function hrFaq(action, body, by) {
+    const was = await store.faq();
+    if (action === "faq-list") return json(200, Object.assign({ ok: true }, faq.forHr(was)));
+    const out = action === "faq-save" ? faq.save(was, body, by, now(), function () { return lib.newId("f_"); }) : action === "faq-drop" ? faq.drop(was, body.id) : faq.hide(was, body.id, body.on === true, by, now());
+    if (out.status !== 200) return no(out);
+    await store.putFaq(out.data);
+    return json(200, Object.assign({ ok: true }, faq.forHr(out.data)));
+  }
   async function hr(action, body, who) {
     const by = String(who.email || who.name || "HR").slice(0, 160);
     if (action.indexOf("ask-") === 0) return hrAsk(action, body, by);
     if (HEAD.indexOf(action) >= 0) return hrHead(action, body, by);
     if (action === "board") return board();
+    if (action.indexOf("faq-") === 0) return hrFaq(action, body, by);
     if (action === "codes") return codes(body, by);
     if (action === "look-door") return json(200, { ok: true, url: hire.APPLICANT_SITE + "/staff#look=" + lib.newLookDoor(now(), secret) });
     if (action === "committee") { await store.putCommittee(committee.setMember(await store.committee(), String(body.id || ""), body.on === true)); return json(200, { ok: true }); }
@@ -423,9 +439,9 @@ function makeHandler(deps) {
     return (await store.patch(row, patch)) ? json(200, { ok: true }) : busy();
   }
 
-  const VIEW_READS = ["home", "module", "asks", "heads", "exam", "slides-pass"];
+  const VIEW_READS = ["home", "module", "asks", "heads", "exam", "slides-pass", "lookup", "practice"];
   const HEAD = ["head", "head-list", "head-get", "head-back", "raise-filed", "eval-ask", "eval-drop", "eval-take", "eval-filed"];
-  const HR = HEAD.concat(["board", "codes", "look-door", "committee", "qr", "retake", "answers", "mark", "filed", "ask-list", "ask-get", "ask-take", "ask-filed", "ask-answer"]);
+  const HR = HEAD.concat(["board", "codes", "look-door", "committee", "qr", "retake", "answers", "mark", "filed", "ask-list", "ask-get", "ask-take", "ask-filed", "ask-answer", "faq-list", "faq-save", "faq-drop", "faq-hide"]);
   return async function handler(event) {
     try {
       if (event.httpMethod === "OPTIONS") return { statusCode: 204, body: "" };
@@ -472,6 +488,8 @@ function makeHandler(deps) {
         if (!(await onCommittee(who))) return json(403, { code: "not_granted", error: "This page is for the hiring committee. HR can add you." });
         return json(200, { ok: true, pass: committee.newPass("pass", { emp: who.e.id, pv: who.access.pin_version, name: lib.line(who.e.name, 120) }, now(), secret) });
       }
+      if (action === "lookup") return json(200, { ok: true, groups: faq.forStaff(await store.faq()) });
+      if (action === "practice") return json(200, Object.assign({ ok: true }, practice.forStaff(who.e.position)));
       if (action === "module") return await module_(who, body);
       if (action === "read") return await read(who, body, event);
       if (action === "asks") return await myAsks(who);
@@ -498,5 +516,5 @@ function makeHandler(deps) {
   };
 }
 
-exports.handler = require("../lib/claude-view").guard(makeHandler(), { get: true, reads: ["board", "answers", "ask-list", "ask-get", "head-list", "head-get"] });
+exports.handler = require("../lib/claude-view").guard(makeHandler(), { get: true, reads: ["board", "answers", "ask-list", "ask-get", "head-list", "head-get", "faq-list"] });
 exports.makeHandler = makeHandler;

@@ -425,6 +425,9 @@ Jeffrey: "also aside from QR , can it be copy to screen ? so that similar to Fin
 - QR codes for time in/out and site report show to HR positions, and to those HR allows under Sign-in cards.
 - Needs `20261230000030_hr_staff_site.sql` in the HR Supabase project. Publish the applicants' site and the HR site together.
 - The link to `/desk` shows only when `public/desk.html` exists.
+- **Questions and answers** (`/staff#answers`, `netlify/lib/staff-faq.js`): `BUILT` is how our own pages work and what the law sets. A company rule on which our papers disagree goes in `GAPS`; HR sees it as a question to answer and staff do not see it until HR does. What HR writes is in docs `meta/staffFaq` and takes the place of the shipped entry with the same id. Keep the ids. Portal questions stay in the portal's own Help.
+- **Documents** (`#documents`) lists every document given to the person, also after it is finished. `staff.ref` (Only to look up) keeps one there with nothing to finish, sign or count.
+- **Practice exams** (`#practice`, `netlify/lib/staff-practice.js`): one set per department, for those who want it. Nothing is saved. Their answers do go to the browser, so never copy a real exam question into that file.
 
 ## Staff requests: leave, cash advance and others (2026-12-30)
 

@@ -73,7 +73,7 @@ const NO_SIGN_IN = { desk: ["send", "check", "answer"] };
 const READS = {
   db: ["get", "list"], files: [], "daily-log": [], drive: ["search_files", "read_file_content", "download_file"], "drive-who": [], operator: ["status", "list", "touch", "switch"],
   "time-clock": ["roster", "list", "backup-status"], "site-report": ["start", "crew", "list"], hire: ["list", "get"], "contract-sign": ["status", "file"], "doc-sign": ["status"],
-  "notice-sign": ["list", "get"], staff: ["board", "answers", "ask-list", "ask-get", "head-list", "head-get"], slides: ["list", "get", "starter"], desk: ["list"], "ot-sync": [],
+  "notice-sign": ["list", "get"], staff: ["board", "answers", "ask-list", "ask-get", "head-list", "head-get", "faq-list"], slides: ["list", "get", "starter"], desk: ["list"], "ot-sync": [],
 };
 test("every other action is refused with 403", async () => {
   const cookie = await signIn();
