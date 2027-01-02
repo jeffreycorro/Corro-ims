@@ -32,7 +32,9 @@ function cleanVrf(v) { const s = String(v == null ? "" : v).trim(); return /^\d{
 function cleanText(v, n) { return String(v == null ? "" : v).replace(/[\u0000-\u001f]/g, " ").trim().slice(0, n || 120); }
 function cleanUrl(u) {
   const s = String(u || "").trim();
-  return /^https:\/\/(drive|docs)\.google\.com\/[^\s"'<>]{5,400}$/.test(s) ? s : "";
+  if (/^https:\/\/(drive|docs)\.google\.com\/[^\s"'<>]{5,400}$/.test(s)) return s;
+  /* a receipt kept by the main portal (the cash desks save there from January 2027); it opens for who is signed in there */
+  return /^https:\/\/corcondev-materials\.netlify\.app\/api\/receipt\?id=\d{1,9}$/.test(s) ? s : "";
 }
 function photoKey(owner, n) { return "vrf-" + String(owner).replace(/[^A-Za-z0-9_.~:@+-]/g, "_") + "__" + n; }
 function peso(n) { const x = Number(n); return isFinite(x) ? "₱" + x.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ""; }
@@ -75,7 +77,8 @@ async function fileReceipts(body, deps) {
   if (!vrf) { const e = new Error("A motorpool VRF number (digits) is needed."); e.statusCode = 400; throw e; }
   const voucherNo = cleanText(body.voucherNo, 40);
   if (!voucherNo) { const e = new Error("Which voucher paid it?"); e.statusCode = 400; throw e; }
-  const urls = (Array.isArray(body.receipts) ? body.receipts : []).map(cleanUrl).filter(Boolean).slice(0, 12);
+  const given = Array.isArray(body.receipts) ? body.receipts : [];
+  const urls = given.map(cleanUrl).filter(Boolean).slice(0, 12);
   const owner = "LIQ-" + vrf;
   const list = deps.listPhotoMeta || listPhotoMeta, get = deps.getDoc || getDoc, set = deps.setDoc || setDoc;
   const existing = await list(owner);
@@ -101,7 +104,7 @@ async function fileReceipts(body, deps) {
     counts[owner] = (counts[owner] || 0) + added;
     await set("ops", "photoindex", Object.assign({}, (doc && doc.data) || {}, { counts }));
   }
-  return { ok: true, vrf, voucherNo, added, alreadyFiled: urls.length - added, caption };
+  return { ok: true, vrf, voucherNo, added, alreadyFiled: urls.length - added, refused: given.filter((u) => !cleanUrl(u)).length, caption };
 }
 
 function createHandler(deps) {

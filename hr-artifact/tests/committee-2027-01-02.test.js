@@ -23,7 +23,7 @@ function world() {
       a1: { name: "Reyes, Ana", position: "Mason", roleId: "r1", stage: "Applied", appliedOn: w.at.toISOString().slice(0, 10), mobile: "0917 000 0001" },
       a2: { name: "Cruz, Ben", stage: "Applied", appliedOn: "2020-01-01" },
     },
-    roles: { r1: { title: "Mason", dept: "Site", rateMin: 777, purpose: "Lays block" }, r2: { title: "Clerk", dept: "Admin" } },
+    roles: { r1: { title: "Mason", dept: "Site", rateMin: 777123, purpose: "Lays block" }, r2: { title: "Clerk", dept: "Admin" } },
     exams: {
       x1: { kind: "exam", title: "Aptitude", form: "A", timeMin: 10, passing: 1, items: [{ q: "1+1", opts: ["1", "2"], a: 1 }], written: [{ q: "Why?", model: "M", pts: 5 }] },
       g1: { kind: "guide", title: "Mason interview", items: [{ q: "Tell me" }] },
@@ -131,7 +131,7 @@ test("a finished form is filed without the HR portal, and the exam waits for its
   assert.equal(one.k, "mark");
   assert.equal(w.a("a1").email, "ana@example.test");
   assert.match(one.sheet.photo, /files\.example\.test/);
-  assert.doesNotMatch(JSON.stringify(one), /777|rateMin/, "the pay range of the role stays in the HR portal");
+  assert.doesNotMatch(JSON.stringify(one), /777123|rateMin/, "the pay range of the role stays in the HR portal");
   assert.equal((await w.post("mark", { id: "a2", link: exam.id, marks: [3] })).status, 404, "another person's exam");
   assert.equal((await w.post("mark", { id: "a1", link: exam.id, marks: [3] })).status, 200);
   const next = (await w.post("one", { id: "a1" })).body;
@@ -383,5 +383,5 @@ test("dates, opinions still needed and reference calls", async () => {
   assert.equal((await w.post("one", { id: "a1" })).body.mySay, "Hire");
   assert.equal((await w.post("background", { id: "a1", company: "ABC" })).status, 400);
   assert.equal((await w.post("background", { id: "a1", company: "ABC", result: "Good worker" })).status, 200); assert.equal(w.a("a1").background[0].company, "ABC");
-  assert.ok(!(await w.post("list")).raw.includes("777") && !(await w.post("one", { id: "a1" })).raw.includes("777"), "no rate range");
+  assert.ok(!(await w.post("list")).raw.includes("777123") && !(await w.post("one", { id: "a1" })).raw.includes("777123"), "no rate range");
 });

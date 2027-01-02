@@ -152,7 +152,7 @@
     var end = new Date(Date.parse(L.today) + 7 * 86400000).toISOString().slice(0, 10);
     var rows = L.rows.filter(function (r) { return r.meet && r.meet.slice(0, 10) >= L.today && r.meet.slice(0, 10) <= end; }).sort(function (x, y) { return x.meet < y.meet ? -1 : 1; });
     var one = function (r) { return '<div class="who"><span class="n">' + esc(r.name) + '<small class="meet">' + (r.meet.slice(0, 10) === L.today ? "Today, " : "") + esc(day(r.meet, 1)) + "</small><small>" + esc([r.position, r.tile === "final" ? "Final interview" : "Initial interview"].filter(Boolean).join(" · ")) + '</small></span><a class="btn" href="#a=' + esc(r.id) + '">Open</a></div>'; };
-    return rows.length ? '<section class="card" style="margin-top:12px"><h2>Interviews this week (' + rows.length + ")</h2>" + rows.slice(0, 5).map(one).join("") + (rows.length > 5 ? "<details><summary>" + (rows.length - 5) + " more</summary>" + rows.slice(5).map(one).join("") + "</details>" : "") + "</section>" : "";
+    return '<section class="card" style="margin-top:12px"><div class="row" style="justify-content:space-between"><h2>Interviews this week (' + rows.length + ")</h2>" + btn("when-home", "Schedule an interview") + "</div>" + (rows.length ? "" : '<p class="hint">None has a date yet.</p>') + rows.slice(0, 5).map(one).join("") + (rows.length > 5 ? "<details><summary>" + (rows.length - 5) + " more</summary>" + rows.slice(5).map(one).join("") + "</details>" : "") + "</section>";
   }
   function votes(r) { return r.said.map(function (x) { return x[1] + " " + x[0].toLowerCase(); }).join(", "); }
   function compareTable(rows) {
@@ -197,10 +197,13 @@
   function pts(t, l) { return l && l.length ? "<b>" + t + '</b><ul class="pts">' + l.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>" : ""; }
   function btn(act, text, cls, of) { return '<button type="button" class="' + (cls || "") + '" data-do="' + act + '"' + (of ? ' data-of="' + esc(of) + '"' : "") + ">" + text + "</button>"; }
   function dated() { return !!A.meet.at && /sched/i.test(A.meet.status); }
+  function passed() { return dated() && Date.parse(A.meet.at.slice(0, 16) + ":00+08:00") < Date.now(); }
+  /* the steps where an interview can still be given a date */
+  function canMeet() { return ["papers", "send", "wait", "mark", "talk", "follow", "final"].indexOf(A.k) >= 0; }
   function nextCard() {
     var k = A.k, main = { papers: "papers", send: "send", wait: "show", mark: "mark", talk: "talk", enter: "enter", rec: "rec", final: "final", decide: "decide", follow: "meet", hold: "back" }[k];
     var extra = { papers: btn("nopapers", "They don't have it yet"), wait: btn("talk", "Interview now"), send: btn("talk", "Interview without it"), follow: btn("decide", "Close or keep for later"), final: btn("decide", "Decide without it"), make: btn("decide", "Change the decision"), hold: btn("decide", "Decide"), talk: A.steps.send ? "" : btn("send", "Send the link again") }[k] || "";
-    if (["send", "wait", "talk", "final"].indexOf(k) >= 0) extra += btn("meet", dated() ? "Change the interview date" : "Set the interview date");
+    if (canMeet() && k !== "follow") extra += btn("meet", passed() ? "Set a new interview date" : dated() ? "Change the interview date" : "Set the interview date");
     if (A.hr && ["make", "start", "sign", "check"].indexOf(k) >= 0) extra = '<a class="btn pri" href="https://corcondev-hr.netlify.app/" target="_blank" rel="noopener noreferrer">Open the HR portal</a>' + extra;
     return '<section class="card next"><h2>' + (main ? "Next: " : "") + esc(A.next[0]) + '</h2><p>' + esc(A.next[1]) + "</p>" + (A.decision && k !== "decide" ? '<p class="hint pre">' + esc({ hire: "Go signal", hold: "Keep for later", no: "Not hired", close: "Closed" }[A.decision.how] + " by " + A.decision.by + " on " + day(A.decision.on) + (A.decision.why ? ": " + A.decision.why : "")) + "</p>" : "")
       + '<div class="row">' + (A.reopen ? btn("reopen", "Open it again") : "") + (main ? btn(main, k === "follow" ? "Set a new date" : esc(A.next[0]), "pri") : "") + extra + "</div></section>";
@@ -218,7 +221,7 @@
     var bio = s.work.length || s.skills || s.education;
     app.innerHTML = '<div id="msg"></div><div class="row" style="margin-bottom:12px;justify-content:space-between"><a class="btn" href="#">Back to all applicants</a>' + '<span class="row">' + (A.papers ? btn("papers", "Upload documents") : "") + (A.close ? btn("close-win", "Close this application") : "") + "</span></div>"
       + '<section class="card"><div class="head">' + (s.photo ? '<img alt="Photo of the applicant" src="' + esc(s.photo) + '">' : "") + "<div><h1>" + esc(f.name || "No name yet") + '</h1><p class="muted" style="margin:0">' + esc([f.position || "No position yet", f.appliedOn ? "applied " + day(f.appliedOn) : "", f.stage].filter(Boolean).join(" · ")) + "</p>"
-      + (dated() ? '<p style="margin:4px 0 0"><b>' + (A.meet.final ? "Final interview " : "Interview ") + '' + esc(day(A.meet.at, 1)) + "</b></p>" : "") + "</div></div></section>"
+      + (dated() ? '<p style="margin:4px 0 0"><b>' + (A.meet.final ? "Final interview " : "Interview ") + '' + esc(day(A.meet.at, 1)) + (passed() ? " (passed)" : "") + "</b></p>" : "") + "</div></div></section>"
       + '<ol class="steps">' + STEP.map(function (x, i) { return '<li class="' + (i === here ? "here" : d[x[0]] ? "done" : "") + '"' + (i === here ? ' aria-current="step"' : "") + "><b>" + (i === here ? "Now" : d[x[0]] ? "✓ Done" : A.board || i < here ? "Skipped" : "Step " + (i + 1)) + "</b>" + x[1] + "</li>"; }).join("") + "</ol>" + boardRow()
       + nextCard()
       + '<div class="cols"><div><section class="card"><div class="row" style="justify-content:space-between"><h2>Details</h2>' + (f.hired ? "" : btn("edit", "Change")) + "</div><dl>"
@@ -306,7 +309,7 @@
     ask("Close the application of " + A.f.name, '<p>They will not show in the process any more, here or in the HR portal, and their link stops working. Nothing is deleted or sent. You can find them under Closed and open it again.</p>' + box("c-r", "Why", '<select id="c-r"><option value="">Choose…</option>' + texts(A.close, "") + "</select>") + inp("c-n", "Note, if you want to add one", "", 'autocomplete="off"') + '<p class="hint">Your name and the date are kept with it.</p>', btn("close-go", "Close the application", "pri"));
   }
   function meetWin() {
-    ask(A.meet.final ? "Set the final interview date" : "Set the interview date", inp("m-at", "Date and time", dated() ? A.meet.at : "", 'type="datetime-local"') + (A.meet.at ? inp("m-why", "Reason, if it was moved", "") : ""), btn("meet-go", "Save the date", "pri"));
+    ask(A.meet.final ? "Set the final interview date" : "Set the interview date", inp("m-at", "Date and time", dated() && !passed() ? A.meet.at : "", 'type="datetime-local"') + (A.meet.at ? inp("m-why", "Reason, if it was moved", "") : ""), btn("meet-go", "Save the date", "pri"));
   }
   var marking = null;
   function markWin(l) {
@@ -315,14 +318,16 @@
       ask("Mark: " + j.title, '<p class="hint">' + (j.count ? j.right + " of " + j.count + " multiple choice answers are right. " : "") + "Give each typed answer its points.</p>" + j.written.map(function (w, i) { return '<div class="opt"><p><b class="pre">' + esc(w.q) + '</b></p><p class="pre">' + esc(w.a || "Nothing written") + "</p>" + (w.model ? "<details><summary>Model answer</summary><p class=\"pre\">" + esc(w.model) + "</p></details>" : "") + box("k-" + i, "Points, 0 to " + w.pts, '<input id="k-' + i + '" class="mk" type="number" inputmode="decimal" min="0" max="' + w.pts + '" step="0.5" value="' + esc(w.mark == null ? "" : w.mark) + '">') + "</div>"; }).join(""), btn("mark-go", "Save the marks", "pri"));
     });
   }
-  /* upload from the first page: whose papers, then the same window */
-  function upWin() {
-    ask("Upload documents", inp("up-q", "Whose documents are these?", "", 'type="search" placeholder="Type the name" autocomplete="off"') + '<div id="up-l"></div>');
+  /* upload or set a date from the first page: whose, then the same window */
+  var upFor = "up-pick";
+  function upWin(pick) {
+    upFor = pick === "when-pick" ? pick : "up-pick";
+    ask(upFor === "up-pick" ? "Upload documents" : "Schedule an interview", inp("up-q", upFor === "up-pick" ? "Whose documents are these?" : "Who will be interviewed?", "", 'type="search" placeholder="Type the name" autocomplete="off"') + '<div id="up-l"></div>');
     upRows(); $("up-q").focus();
   }
   function upRows() {
-    var w = $("up-q").value.trim().toLowerCase().split(/\s+/), all = L.rows.filter(function (r) { var n = r.name.toLowerCase(); return r.tile !== "closed" && r.tile !== "offer" && w.every(function (x) { return n.indexOf(x) >= 0; }); });
-    $("up-l").innerHTML = all.slice(0, 8).map(function (r) { return '<div class="who"><span class="n">' + esc(r.name) + "<small>" + esc([r.position, r.on ? "applied " + day(r.on) : ""].filter(Boolean).join(" · ")) + "</small></span>" + btn("up-pick", "Choose", "", r.id) + "</div>"; }).join("") + (all.length > 8 ? '<p class="hint">' + (all.length - 8) + " more. Type more of the name.</p>" : "") || '<p class="hint">Nobody by that name. Close this and press Add an applicant first.</p>';
+    var w = $("up-q").value.trim().toLowerCase().split(/\s+/), all = L.rows.filter(function (r) { var n = r.name.toLowerCase(); return r.tile !== "closed" && r.tile !== "offer" && (upFor === "up-pick" || ["rec", "decide", "hold"].indexOf(r.tile) < 0) && w.every(function (x) { return n.indexOf(x) >= 0; }); });
+    $("up-l").innerHTML = all.slice(0, 8).map(function (r) { return '<div class="who"><span class="n">' + esc(r.name) + "<small>" + esc([r.position, r.on ? "applied " + day(r.on) : ""].filter(Boolean).join(" · ")) + "</small>" + (upFor === "when-pick" && r.meet ? '<small class="meet">Interview ' + esc(day(r.meet, 1)) + "</small>" : "") + "</span>" + btn(upFor, "Choose", "", r.id) + "</div>"; }).join("") + (all.length > 8 ? '<p class="hint">' + (all.length - 8) + " more. Type more of the name.</p>" : "") || '<p class="hint">Nobody by that name' + (upFor === "up-pick" ? "" : " is waiting for an interview") + '. Close this and press Add an applicant first.</p>';
   }
   function fixWin(b) {
     var d = A.sheet.docs[+b.dataset.of];
@@ -398,6 +403,8 @@
   var DO = {
     papers: papersWin, "papers-go": saveDrops,
     "up-home": upWin,
+    "when-home": function () { upWin("when-pick"); },
+    "when-pick": function (b) { var id = b.dataset.of; close(); turn += 1; history.pushState(null, "", "#a=" + id); return open(id).then(function () { if (!A) return; if (canMeet()) meetWin(); else $("msg").innerHTML = '<div class="msg" role="status">This applicant was already interviewed.</div>'; }); },
     "up-pick": function (b) { var id = b.dataset.of; close(); turn += 1; history.pushState(null, "", "#a=" + id); return open(id).then(function () { if (A && A.papers) papersWin(); }); },
     compare: function () { compare = !compare; drawRows(); },
     fix: fixWin,

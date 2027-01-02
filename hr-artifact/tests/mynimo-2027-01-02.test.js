@@ -35,10 +35,10 @@ function world(people, mails, rows) {
     async drop(path) { delete w.files[path]; },
   };
   w.mails = mails;
-  w.api = make({ store: w.store, now: function () { return NOW; }, settings: function () { return { on: true, user: "hr@example.com", pass: "x", host: "h" }; },
+  w.api = make({ store: w.store, now: function () { return new Date(NOW.getTime() + (w.slow || 0)); }, settings: function () { return { on: true, user: "hr@example.com", pass: "x", host: "h" }; },
     open: async function () {
       w.opened += 1;
-      return { validity: "7", async uids(since, after) { return w.mails.map(function (m, i) { return i + 1; }).filter(function (u) { return u > after; }); }, async mail(u) { const m = w.mails[u - 1]; if (m instanceof Error) throw m; return toMail(m); }, async close() {} };
+      return { validity: "7", async uids(since, after) { return w.mails.map(function (m, i) { return i + 1; }).filter(function (u) { return u > after; }); }, async mail(u) { w.slow = (w.slow || 0) + (w.each || 0); if (w.look) w.look(w.rows.state); const m = w.mails[u - 1]; if (m instanceof Error) throw m; return toMail(m); }, async close() {} };
     } });
   return w;
 }
@@ -164,4 +164,37 @@ test("a second call while the first is still working does nothing", async functi
   const both = await Promise.all([w.api.run(), new Promise(function (r) { setImmediate(r); }).then(w.api.run)]);
   assert.equal(both[0].done.new + both[1].done.new, 1);
   assert.equal(Object.keys(w.docs).length, 1);
+});
+
+test("a long list goes on in the background, and only this site can start it", async function () {
+  const old = { k: process.env.SUPABASE_SERVICE_ROLE_KEY, u: process.env.URL };
+  process.env.SUPABASE_SERVICE_ROLE_KEY = "test-key"; process.env.URL = "https://hr.test";
+  try {
+    const sync = require("../netlify/functions/mynimo-sync"), fill = require("../netlify/functions/mynimo-fill-background"), calls = [], ran = [];
+    const timer = function (left) { return sync.makeHandler({ api: { run: async function () { return { on: true, done: {}, left: left, error: "" }; } }, fetch: async function (u, o) { calls.push([u, o]); return { status: 202 }; } }); };
+    await timer(0)();
+    assert.equal(calls.length, 0);
+    await timer(5)();
+    assert.equal(calls[0][0], "https://hr.test/.netlify/functions/mynimo-fill-background");
+    const go = fill.makeHandler({ api: { run: async function (ms) { ran.push(ms); return { done: {}, left: 0 }; } } });
+    assert.equal((await go({ headers: {} })).statusCode, 403);
+    assert.equal((await go({ headers: { "x-mynimo-fill": "x".repeat(64) } })).statusCode, 403);
+    assert.equal(ran.length, 0);
+    assert.equal((await go({ headers: calls[0][1].headers })).statusCode, 200);
+    assert.equal(ran.length, 1);
+  } finally {
+    ["SUPABASE_SERVICE_ROLE_KEY", "URL"].forEach(function (n, i) { const v = i ? old.u : old.k; if (v === undefined) delete process.env[n]; else process.env[n] = v; });
+  }
+});
+
+test("a long look keeps its place, its count and its turn while it works", async function () {
+  const list = [1, 2, 3, 4, 5].map(function (n) { return raw({ id: String(n), name: "Ana Reyes" + "abcde"[n - 1], mobile: "0917000000" + n, email: "p" + n + "@example.com" }); });
+  const w = world([], list), seen = [];
+  w.each = 16000;
+  w.look = function (s) { seen.push([s.last || 0, s.n_new || 0, NOW.getTime() + w.slow - s.busy < 60000]); };
+  const out = await w.api.run(70000);
+  assert.deepEqual(seen, [[0, 0, true], [1, 1, true], [2, 2, true], [3, 3, true], [4, 4, true]]);
+  assert.equal(out.left, 0);
+  assert.equal(w.rows.state.n_new, 5);
+  assert.equal(w.rows.state.busy, 0);
 });
