@@ -97,8 +97,8 @@ function placeOf(a, links, now) {
   const k = n.k === "decide" && !page.progressOf(a, links).finished ? "follow" : n.k;
   const tile = { wait: "answer", mark: "answer", talk: "interview", enter: "interview" }[k] || k;
   const moved = Math.max.apply(null, [a.appliedOn, (a.initialInterview || {}).at, (a.desk || {}).at, a.hrOn].concat(links.map(function (l) { return l.createdAt; })).map(function (d) { return Date.parse(str(d)) || 0; }));
-  if (moved && moved < now.getTime() - OLD_MS) return { tile: "old", k: k, id: n.id };
-  return { tile: tile, k: k, id: n.id };
+  if (moved && moved < now.getTime() - OLD_MS) return { tile: "old", k: k, id: n.id, moved: moved };
+  return { tile: tile, k: k, id: n.id, moved: moved };
 }
 
 /* Who shows on the list: each person once, at the step furthest along, with
@@ -114,10 +114,18 @@ function oncePerPerson(rows) {
 function hiredText(e) { return ["Already hired", "This person already has a 201" + (e.empNo ? ", employee No. " + str(e.empNo) : "") + (e.dateHired ? ", hired " + str(e.dateHired).slice(0, 10) : "") + ". There is nothing to do here."]; }
 
 const NO_NAME = "No name yet";
-function rowOf(a, links, now, staff) {
-  const e = staff ? page.hiredAs(a, staff) : null, p = e ? { tile: "closed", k: "none" } : placeOf(a, links, now), first = a.initialInterview || {};
+/* The date of the interview they are waiting for, until the day after it. */
+function meetOf(a, k, now) {
+  const iv = (k === "final" ? a.finalInterview : ["papers", "send", "wait", "mark", "talk", "enter"].indexOf(k) >= 0 ? a.initialInterview : null) || {};
+  return /^(scheduled|rescheduled)$/i.test(str(iv.status)) && Date.parse(str(iv.at)) > now.getTime() - 86400000 ? str(iv.at).slice(0, 16) : "";
+}
+function sayer(who) { return who.emp || "hr:" + who.name; }
+function rowOf(a, links, now, staff, me) {
+  const e = staff ? page.hiredAs(a, staff) : null, p = e ? { tile: "closed", k: "none" } : placeOf(a, links, now), last = (a.exams || []).filter(function (x) { return x && x.score != null && x.score !== ""; }).slice(-1)[0], said = (a.committee || []).filter(Boolean);
   return { id: a.id, name: line(a.name, 160) || NO_NAME, position: line(a.position, 120), stage: line(a.stage, 40) || "Applied", on: str(a.appliedOn).slice(0, 10), tile: p.tile, next: NEXT[p.k][0], hired: e ? hiredText(e)[0] + (e.empNo ? ", No. " + str(e.empNo) : "") : "",
-    meet: /^(scheduled|rescheduled)$/i.test(str(first.status)) && Date.parse(str(first.at)) > now.getTime() - 86400000 ? str(first.at).slice(0, 16) : "", hr: line(a.hrVerdict, 80), ai: line(a.aiVerdict, 80), digits: str(a.mobile).replace(/\D/g, "").slice(-10) };
+    meet: meetOf(a, p.k, now), days: p.moved && p.tile !== "closed" ? Math.max(0, Math.floor((now.getTime() - p.moved) / 86400000)) : 0,
+    said: OPINIONS.map(function (o) { return [o, said.filter(function (x) { return x.say === o; }).length]; }).filter(function (x) { return x[1]; }), mine: !!me && said.some(function (x) { return x.id === me; }),
+    exam: last ? str(last.score) + (last.max || last.maxScore ? " / " + str(last.max || last.maxScore) : "") : "", rate: a.hrVerdict ? line(a.hrRating, 4) : "", expected: line(a.expected, 120), hr: line(a.hrVerdict, 80), ai: line(a.aiVerdict, 80), digits: str(a.mobile).replace(/\D/g, "").slice(-10) };
 }
 
 /* Everyone who looks like the same person: same number, e-mail or name. */
@@ -129,7 +137,7 @@ function twins(a, list) {
 
 /* ---- changing an applicant ---- */
 
-const QUIET = ["desk", "committee", "exams", "interviews", "written", "aiReview", "aiSummary", "aiVerdict", "aiOn", "application", "id"];
+const QUIET = ["moved", "desk", "committee", "exams", "interviews", "written", "aiReview", "aiSummary", "aiVerdict", "aiOn", "application", "id"];
 /* Writes down what changed between two copies. */
 function stamp(before, after, by, now) {
   const old = before.desk || {}, at = now.toISOString();
@@ -153,6 +161,17 @@ function keep(stored, payload) {
     const lost = (Array.isArray(stored[k]) ? stored[k] : []).filter(function (x) { return x && x.linkId && !mine.some(function (y) { return y && y.linkId === x.linkId; }); });
     if (lost.length) out[k] = mine.concat(lost);
   });
+  /* a file moved off a row here does not come back on it */
+  if (stored.moved) {
+    out.moved = stored.moved;
+    Object.keys(out.docs || {}).forEach(function (k) {
+      const mine = out.docs[k] || {}, stays = ((stored.docs || {})[k] || {}).links || [];
+      const gone = function (u) { return !!u && stored.moved.indexOf(u) >= 0 && !stays.some(function (x) { return x && x.url === u; }); };
+      if (!(Array.isArray(mine.links) && mine.links.some(function (x) { return x && gone(x.url); }))) return;
+      const links = mine.links.filter(function (x) { return x && !gone(x.url); }), link = gone(mine.link) ? (links[0] || {}).url || "" : mine.link;
+      out.docs = Object.assign({}, out.docs, { [k]: Object.assign({}, mine, { links: links, link: link, s: links.length || link ? mine.s : "" }) });
+    });
+  }
   /* papers dropped here, when HR's older copy had other papers of its own */
   Object.keys(stored.docs || {}).forEach(function (k) {
     const was = stored.docs[k] || {}, mine = (out.docs || {})[k] || {}, has = Array.isArray(mine.links) ? mine.links : [];
@@ -178,6 +197,38 @@ function attachPatch(a, body, today) {
   if (k === "resume" && !str(a.resumeLink)) n.resumeLink = url;
   if (k === "photo" && !str(a.photoLink) && /\.(jpe?g|png|webp)$/i.test(str(body.path))) n.photoLink = url;
   return { status: 200, next: n };
+}
+
+/* A file put under the wrong name, or on the wrong person. It moves to the
+   right row, or comes off this applicant; the file itself is never deleted.
+   ref is the file's url, hashed, so no storage path goes to the page. */
+function fileRef(url) { return hire.sha256("paper:" + str(url)).slice(0, 24); }
+function uploaded(a) {
+  const out = {};
+  Object.keys(PAPERS).forEach(function (k) { const v = (a.docs || {})[k] || {}; (Array.isArray(v.links) ? v.links : []).forEach(function (x) { if (x && /^\/\.netlify\/functions\/files\?path=hire-/.test(str(x.url))) out[x.url] = k; }); });
+  return out;
+}
+function refilePatch(a, body, today) {
+  if (a.hiredEmpId) return fail(409, "done", "This person already has a 201. Change it there, in the HR portal.");
+  const all = uploaded(a), url = Object.keys(all).filter(function (u) { return fileRef(u) === str(body.ref); })[0], to = str(body.doc);
+  if (!url) return fail(404, "not_found", "That document is not on file any more.");
+  if (to !== "off" && !Object.prototype.hasOwnProperty.call(PAPERS, to)) return fail(400, "bad_request", "Pick what the document is.");
+  const from = all[url], row = a.docs[from], left = row.links.filter(function (x) { return x && x.url !== url; }), x = row.links.filter(function (y) { return y && y.url === url; })[0];
+  if (to === from) return { status: 200, next: a };
+  const next = left[0] ? left[0].url : "";
+  const n = Object.assign({}, a, { docs: Object.assign({}, a.docs, { [from]: Object.assign({}, row, { links: left, link: row.link === url ? next : row.link || "", s: left.length || (row.link && row.link !== url) ? row.s : "", filed: left.length ? row.filed : "" }) }), moved: (a.moved || []).concat([url]).slice(-60) });
+  if (str(a.resumeLink) === url) n.resumeLink = from === "resume" ? next : "";
+  if (str(a.photoLink) === url) n.photoLink = from === "photo" ? next : "";
+  if (to === "off") return { status: 200, next: n };
+  return attachPatch(n, { doc: to, path: decodeURIComponent(url.split("path=")[1]), title: str(x.title).replace(/^[^:]*: /, "") }, today);
+}
+
+/* What a former employer said, the same rows HR fills in Recommend for final
+   interview. */
+function backgroundPatch(a, body) {
+  const company = line(body.company, 200), result = block(body.result, 1000);
+  if (!company || !result) return fail(400, "bad_request", "Write who you called and what they said.");
+  return { status: 200, next: Object.assign({}, a, { background: (a.background || []).concat([{ company: company, result: result, leaving: block(body.leaving, 1000) }]).slice(-30) }) };
 }
 
 /* HR goes on without the valid ID or license; the page keeps saying Missing. */
@@ -245,7 +296,9 @@ function decidePatch(a, body, by, today) {
 /* A new date for the interview, kept the way Recruitment keeps one
    (moveDatedInterview in hr-recruit.js). */
 function meetPatch(a, body, by, now) {
-  const at = str(body.at).slice(0, 16), was = a.initialInterview && typeof a.initialInterview === "object" ? a.initialInterview : {};
+  const final = body.final === true, key = final ? "finalInterview" : "initialInterview";
+  const at = str(body.at).slice(0, 16), was = a[key] && typeof a[key] === "object" ? a[key] : {};
+  if (final && !/^final interview$/i.test(str(a.stage).trim())) return fail(409, "done", "This applicant is not waiting for a final interview.");
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(at)) return fail(400, "bad_request", "Choose the date and the time.");
   if (Date.parse(at + ":00+08:00") < now.getTime() - 3600000) return fail(400, "bad_request", "That time has passed. Choose a later one.");
   const iv = Object.assign({ interviewer: "", notes: "" }, was, { at: at, status: was.at ? "Rescheduled" : "Scheduled", updatedAt: now.toISOString() });
@@ -253,13 +306,13 @@ function meetPatch(a, body, by, now) {
     iv.reschedules = (was.reschedules || []).concat([{ from: was.at, to: at, reason: line(body.reason, 200), by: line(by, 120), at: now.toISOString() }]);
     iv.originalAt = was.originalAt || was.at;
   }
-  return { status: 200, next: Object.assign({}, a, { initialInterview: iv }, /^(|applied|screening|shortlisted|on hold|written exam)$/i.test(str(a.stage).trim()) ? { stage: "Interview" } : {}) };
+  return { status: 200, next: Object.assign({}, a, { [key]: iv }, !final && /^(|applied|screening|shortlisted|on hold|written exam)$/i.test(str(a.stage).trim()) ? { stage: "Interview" } : {}) };
 }
 
 /* One opinion for each member; a new one takes the place of their old one. */
 function sayPatch(a, body, who, now) {
   if (OPINIONS.indexOf(str(body.say)) < 0) return fail(400, "bad_request", "Choose one of the three.");
-  const id = who.emp || "hr:" + who.name;
+  const id = sayer(who);
   return { status: 200, next: Object.assign({}, a, { committee: (a.committee || []).filter(function (x) { return x && x.id !== id; }).concat([{ id: id, by: line(who.name, 120), say: body.say, note: block(body.note, 1000), at: now.toISOString() }]).slice(-20) }) };
 }
 
@@ -292,4 +345,4 @@ function choicesFor(a, role, all) {
   return { exams: all.filter(sittable).map(name).sort(abc), exam: examFor(a, role, all), own: ((role || {}).examIds || []).some(function (id) { return all.some(function (x) { return x.id === id && sittable(x); }); }), guides: guides.map(name).sort(abc), guide: page.guideFor(a, role || {}, guides), test: role ? (a.examWaived ? "waived" : testNeeded(role) ? "needed" : "no") : "" };
 }
 
-module.exports = { CLOSE, MEMBERS, closePatch, reopenPatch, NEXT, OPINIONS, PAPERS, attachPatch, SOURCES, STAGES, STEPS, TILES, choicesFor, decidePatch, editPatch, finalGuide, isMember, keep, meetPatch, newPass, noPapersPatch, placeOf, readPass, recPatch, oncePerPerson, hiredText, rowOf, sayPatch, setMember, stamp, twins };
+module.exports = { CLOSE, MEMBERS, closePatch, reopenPatch, NEXT, OPINIONS, PAPERS, attachPatch, backgroundPatch, fileRef, refilePatch, sayer, uploaded, meetOf, SOURCES, STAGES, STEPS, TILES, choicesFor, decidePatch, editPatch, finalGuide, isMember, keep, meetPatch, newPass, noPapersPatch, placeOf, readPass, recPatch, oncePerPerson, hiredText, rowOf, sayPatch, setMember, stamp, twins };
