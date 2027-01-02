@@ -18,6 +18,7 @@
 
 const { signSession, verifySession, sessionSecret } = require("./session");
 const hire = require("./hire");
+const analysis = require("./exam-analysis");
 const page = require("../../public/hr-hire.js");
 
 const STAGES = ["Applied", "Screening", "Shortlisted", "On Hold", "Written Exam", "Interview", "Background Check", "Final Interview", "Offer", "Hired", "Rejected"];
@@ -322,18 +323,37 @@ function sayPatch(a, body, who, now) {
 /* ---- choices for the one link ---- */
 
 function sittable(x) { return x && x.kind === "exam" && !x.programme && x.audience !== "staff" && ((x.items || []).length || (x.written || []).length); }
-/* index.html gatedRole and assignedForm */
+/* index.html gatedRole */
 function testNeeded(r) { return !!r && (r.examRequired === true || (r.examRequired !== false && ["Admin", "Accounting", "HR", "Procurement"].indexOf(r.dept) >= 0)); }
 function examFor(a, role, exams) {
   const list = exams.filter(sittable);
-  const own = ((role || {}).examIds || []).filter(function (id) { return list.some(function (x) { return x.id === id; }); })[0];
-  if (own) return own;
-  const forms = list.filter(function (x) { return x.form && /Aptitude/i.test(x.title); }).sort(function (x, y) { return str(x.form).localeCompare(str(y.form)); });
+  const own = ((role || {}).examIds || []).map(function (id) { return list.filter(function (x) { return x.id === id; })[0]; }).filter(function (x) { return x && thinking(x); })[0];
+  if (own) return own.id;
+  const all = list.filter(thinking), set = all.filter(function (x) { return x.set === "reason"; });
+  const forms = (set.length ? set : all.filter(function (x) { return x.form; })).sort(function (x, y) { return str(x.title).localeCompare(str(y.title)); });
   if (!forms.length) return "";
-  const kept = forms.filter(function (x) { return x.id === a.formId; })[0];
+  const kept = all.filter(function (x) { return x.id === a.formId; })[0], took = takenIds(a);
   let h = 0;
   for (const c of str(a.id || a.name)) h = (h * 31 + c.charCodeAt(0)) % 9973;
-  return (kept || forms[h % forms.length]).id;
+  if (kept && took.indexOf(kept.id) < 0) return kept.id;
+  /* one they have not taken, so a retake is a new test */
+  for (let i = 0; i < forms.length; i += 1) { const x = forms[(h + i) % forms.length]; if (took.indexOf(x.id) < 0) return x.id; }
+  return forms[h % forms.length].id;
+}
+/* IQ and aptitude tests; the others are about a job. */
+function thinking(x) { return analysis.isReason(str(x.set), x.title); }
+function takenIds(a) { return (a.exams || []).map(function (x) { return str((x || {}).examId); }); }
+/* The exam written for this job: HR's own choice on the role first, then the
+   one whose job names are in the position. The general office exam comes last,
+   so "Admin staff / Finance" gets the Finance one. */
+function jobExamFor(a, role, exams) {
+  const list = exams.filter(sittable).filter(function (x) { return !thinking(x); });
+  const own = ((role || {}).examIds || []).map(function (id) { return list.filter(function (x) { return x.id === id; })[0]; }).filter(Boolean)[0];
+  if (own) return own;
+  const job = (str(a.position) + " | " + str((role || {}).title)).toLowerCase();
+  let best = null, size = 0;
+  list.forEach(function (x) { (x.fits || []).forEach(function (f) { const t = str(f).toLowerCase(), n = t && job.indexOf(t) >= 0 ? t.length + (x.dept === "Admin" && !/^(hr|human|recruit)/.test(t) ? 0 : 100) : 0; if (n > size) { size = n; best = x; } }); });
+  return best;
 }
 /* The role's own final script, or one that fits; hr-hire.js finalGuide. */
 function finalGuide(a, role, all) {
@@ -345,7 +365,12 @@ function choicesFor(a, role, all) {
   const name = function (x) { return { id: x.id, title: line(x.title) }; };
   const abc = function (x, y) { return x.title.localeCompare(y.title); };
   const guides = all.filter(function (x) { return x.kind === "guide" && (x.items || []).length; });
-  return { exams: all.filter(sittable).map(name).sort(abc), exam: examFor(a, role, all), own: ((role || {}).examIds || []).some(function (id) { return all.some(function (x) { return x.id === id && sittable(x); }); }), guides: guides.map(name).sort(abc), guide: page.guideFor(a, role || {}, guides), test: role ? (a.examWaived ? "waived" : testNeeded(role) ? "needed" : "no") : "" };
+  const can = all.filter(sittable), timed = function (x) { return { id: x.id, title: line(x.title) + (Number(x.timeMin) ? " (" + Number(x.timeMin) + " min)" : "") }; }, job = jobExamFor(a, role, all), took = takenIds(a);
+  const test = role ? (a.examWaived ? "waived" : testNeeded(role) ? "needed" : "no") : "", did = function (is) { return can.some(function (x) { return thinking(x) === is && took.indexOf(x.id) >= 0; }); };
+  const doneIq = did(true), doneJob = job ? took.indexOf(job.id) >= 0 : did(false);
+  return { iqs: can.filter(thinking).map(timed).sort(abc), jobs: can.filter(function (x) { return !thinking(x); }).map(timed).sort(abc), iq: examFor(a, role, all), job: job ? job.id : "", doneIq: doneIq, doneJob: doneJob,
+    /* site jobs get the job exam alone */
+    tickIq: !doneIq && test !== "waived" && (job && job.set === "job" ? job.iq !== false : test === "needed"), tickJob: !!job && !doneJob && test !== "waived", guides: guides.map(name).sort(abc), guide: page.guideFor(a, role || {}, guides), test: test };
 }
 
 module.exports = { CLOSE, NOBODY, noBackgroundPatch, closePatch, reopenPatch, NEXT, OPINIONS, PAPERS, attachPatch, backgroundPatch, fileRef, refilePatch, sayer, uploaded, meetOf, SOURCES, STAGES, STEPS, TILES, choicesFor, decidePatch, editPatch, finalGuide, keep, meetPatch, newPass, noPapersPatch, placeOf, readPass, recPatch, oncePerPerson, hiredText, rowOf, sayPatch, stamp, twins };

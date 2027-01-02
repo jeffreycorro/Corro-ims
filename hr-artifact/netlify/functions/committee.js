@@ -10,7 +10,7 @@
  *                         save {id, set}   rec {id, …}   decide {id, how, why}
  *                         say {id, say, note}   meet {id, at, reason}
  *                         review {id}
- *                         send {id, apply, examId}   stop {id, link}
+ *                         send {id, apply, examIds}   stop {id, link}
  *                         talk {id, type, guideId}   answers {id, link}
  *                         mark {id, link, marks}   unrecord {id, link}   upload {id, title, size}   attach {id, doc, title, path}
  *                         screen {id, link, does: views | send | back, screen}
@@ -33,6 +33,7 @@ const clock = require("../lib/time-clock");
 const { formatManilaDate } = require("../lib/manila");
 const hire = require("../lib/hire");
 const review = require("../lib/hire-review");
+const bank = require("../lib/exam-bank");
 const staff = require("../lib/staff");
 const lib = require("../lib/committee");
 const page = require("../../public/hr-hire.js");
@@ -85,7 +86,7 @@ function defaultStore() {
     },
     async doc(c, id) { const r = id ? await supabase.getDoc(c, String(id)) : null; return r && r.data ? Object.assign({ id: String(id) }, r.data) : null; },
     roles() { return docs("roles"); },
-    exams() { return docs("exams"); },
+    async exams() { await bank.ensure(); return docs("exams"); },
     async links() { return (await get(LINKS, "select=" + hire.LIST_COLUMNS.concat(["score:result->score"]).join(",") + "&order=created_at.desc&limit=1000")) || []; },
     async linksOf(id) { return (await get(LINKS, "ref_id=eq." + enc(id) + "&select=*&order=created_at.asc&limit=100")) || []; },
     async link(id) { return ((await get(LINKS, "id=eq." + enc(id) + "&select=*")) || [])[0] || null; },
@@ -228,7 +229,7 @@ function makeHandler(deps) {
       nobody: str(a.noBackground), nobodyWhy: lib.NOBODY,
       twins: lib.twins(a, got[1]), role: role ? { title: str(role.title), purpose: str(role.purpose), competencies: [].concat(role.competencies || []).map(str), quals: [].concat(role.quals || []).map(str) } : null,
       choices: lib.choicesFor(a, role, got[3]), papers: a.hiredEmpId ? null : lib.PAPERS, close: a.hiredEmpId || /^(hired|rejected|archived)$/i.test(str(a.stage).trim()) ? null : lib.CLOSE.map(function (x) { return x.k; }), reopen: !a.hiredEmpId && /^(rejected|archived)$/i.test(str(a.stage).trim()), roles: rolesOf(got[2]), stages: lib.STAGES, sources: lib.SOURCES,
-      links: ls.slice().reverse().map(function (l) { return { id: l.id, kind: l.kind, typed: l.kind === "interview" && l.by === "applicant", title: l.title, status: l.status, toMark: l.toMark, createdAt: l.createdAt, openedAt: l.openedAt, doneAt: l.doneAt, url: l.url }; }),
+      links: ls.slice().reverse().map(function (l) { return { id: l.id, kind: l.kind, typed: l.kind === "interview" && l.by === "applicant", title: l.title, examId: l.examId, status: l.status, toMark: l.toMark, createdAt: l.createdAt, openedAt: l.openedAt, doneAt: l.doneAt, url: l.url }; }),
       log: ((a.desk || {}).log || []).slice(-15).reverse().map(function (c) { return { at: c.at, by: c.by, f: c.f, from: typeof c.from === "object" ? "" : str(c.from).slice(0, 80), to: typeof c.to === "object" ? "" : str(c.to).slice(0, 80) }; }),
     });
   }
@@ -342,7 +343,7 @@ function makeHandler(deps) {
     if (action === "nobackground") return change(id, by, function (a) { return lib.noBackgroundPatch(a, body, by, today()); });
     if (action === "background") return change(id, by, function (a) { return lib.backgroundPatch(a, body); });
     if (action === "meet") return change(id, by, function (a) { return lib.meetPatch(a, body, by, now()); });
-    if (action === "send") return (await viaHire(who, event, { action: "packet", refId: id, apply: body.apply === true, examId: body.examId })).raw;
+    if (action === "send") return (await viaHire(who, event, { action: "packet", refId: id, apply: body.apply === true, examId: body.examId, examIds: body.examIds })).raw;
     if (action === "talk") {
       let link = str(body.link);
       if (link) { if (!(await mine(body))) return bad(404, "not_found", "That interview is not on file."); } else {

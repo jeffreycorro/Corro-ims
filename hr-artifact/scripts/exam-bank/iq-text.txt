@@ -1,0 +1,84 @@
+@1
+# Logic
+1|All the blue boxes are heavy. This box is blue. What must be true?|This box is heavy|All heavy boxes are blue|This box is not heavy|Some blue boxes are light
+2|Ana is taller than Ben. Carlo is shorter than Ben. Dina is taller than Ana. Who is second tallest?|Ana|Ben|Dina|Carlo
+2|If it rains, the pour is moved. The pour was not moved. What must be true?|It did not rain|It rained a little|The pour was finished|It will rain tomorrow
+2|Some of the guards are drivers. All of the drivers have a license. What must be true?|Some guards have a license|All guards have a license|All who have a license are drivers|No guard has a license
+3|Five people sit in a row. Ed is in the middle. Flor is beside Ed. Gio is at the left end. Hana is at the right end. Flor is not beside Gio. Who is between Gio and Ed?|The fifth person, Ian|Flor|Hana|Nobody
+3|Exactly one of these is true. Box A says: "The key is in this box." Box B says: "The key is not in this box." Box C says: "The key is not in box A." Where is the key?|In box B|In box A|In box C|It cannot be known
+2|Meeting 1 is before Meeting 2. Meeting 3 is after Meeting 2 but before Meeting 4. Which meeting is third?|Meeting 3|Meeting 1|Meeting 2|Meeting 4
+3|A says: "B is lying." B says: "C is lying." C says: "A and B are both lying." Exactly one of them tells the truth. Who?|B|A|C|It cannot be known
+# Words and reading
+1|Which word means almost the same as "accurate"?|Exact|Quick|Heavy|Polite
+1|Which word is the opposite of "expand"?|Shrink|Extend|Explain|Widen
+2|Hammer is to nail as key is to ___.|Lock|Door|Metal|Ring
+2|Which word does not belong with the others?|Ladder|Cement|Sand|Gravel
+2|"The report must be sent before noon unless the manager says otherwise." When may it be sent at 2 PM?|When the manager allows it|When the report is very long|At any time, if it is complete|Never, whatever the manager says
+2|"Only 3 of the 12 deliveries came on time, but none was incomplete." What is true?|Nine deliveries were late and complete|Three deliveries were incomplete|All the deliveries were on time|Nine deliveries were missing items
+3|"Although the first bid was the lowest, it was not chosen because it left out delivery." Why did it lose?|Its price did not cover everything|Its price was the highest of all|It was sent after the deadline|Its delivery was too slow
+3|"The crew will work on Sunday only if Saturday's pour is finished and the weather is good." The pour is finished, and it rains on Sunday. What happens?|The crew does not work on Sunday|The crew works on Sunday|The pour is done again on Sunday|The crew works for half of the day
+# Checking details
+1|Which one is exactly the same as "PO-20491-B"?|PO-20491-B|PO-20941-B|PO-20491-8|P0-20419-B
+1|Which list is in alphabetical order?|Cabrera, Cortes, Cruz, Cuenco|Cabrera, Cruz, Cortes, Cuenco|Cortes, Cabrera, Cruz, Cuenco|Cabrera, Cortes, Cuenco, Cruz
+2|How many times does the digit 7 appear in: 7 4 7 1 9 7 3 7 7 2 1 7 8?|6|5|7|4
+2|Original: "18 pcs GI sheet 0.4 mm x 2.4 m". Which copy has an error?|18 pcs GI sheet 0.4 mm x 2.4 mm|18 pcs GI sheet 0.4 mm x 2.4 m|Both of them|None of them
+2|₱320 + ₱1,150 + ₱85 is written as ₱1,655. What is right?|₱1,555|₱1,655 is right|₱1,545|₱1,565
+3|The codes follow one rule: A1-Z26, B2-Y25, C3-X24. Which one breaks the rule?|F6-V21|D4-W23|E5-V22|G7-T20
+2|Which date is the latest?|2026-11-09|2026-09-30|2026-10-31|2026-09-11
+3|Row 1: 45, 30, 75. Row 2: 28, 52, 80. Row 3: 64, 19, 73. Row 4: 37, 46, 83. The last number is the total of the first two. Which row is wrong?|Row 3|Row 1|Row 2|Row 4
+@2
+# Logic
+1|All the new tools are in the cabinet. This tool is new. What must be true?|This tool is in the cabinet|All the tools in the cabinet are new|This tool is not in the cabinet|Some new tools are outside
+2|Truck P is faster than Truck Q. Truck R is slower than Truck Q. Truck S is faster than Truck P. Which is the second fastest?|Truck P|Truck Q|Truck S|Truck R
+2|If the form is signed, it is filed. This form is not filed. What must be true?|It is not signed|It is signed but lost|It was filed yesterday|It will be signed today
+2|Some of the engineers are cyclists. All of the cyclists wear helmets. What must be true?|Some engineers wear helmets|All engineers wear helmets|All who wear helmets are cyclists|No engineer wears a helmet
+3|Five cars are parked in a row. The red car is in the middle. The blue car is beside the red one. The white car is at the left end. The black car is at the right end. The blue car is not beside the white one. Which car is between the white and the red?|The fifth car, a green one|The blue car|The black car|There is none
+3|Exactly one of these is true. Drawer 1 says: "The ring is here." Drawer 2 says: "The ring is not here." Drawer 3 says: "The ring is not in Drawer 1." Where is the ring?|In Drawer 2|In Drawer 1|In Drawer 3|It cannot be known
+2|The roof is done after the walls. The paint is done after the roof but before the cleaning. What is done third?|The paint|The walls|The roof|The cleaning
+3|Three boxes are marked Nails, Screws and Mixed. Every mark is wrong. You take one piece from the box marked Mixed, and it is a nail. What is in the box marked Screws?|Mixed|Nails|Screws|It cannot be known
+# Words and reading
+1|Which word means almost the same as "assist"?|Help|Stop|Watch|Hire
+1|Which word is the opposite of "scarce"?|Plenty|Rare|Small|Costly
+2|Pen is to write as knife is to ___.|Cut|Steel|Sharp|Kitchen
+2|Which word does not belong with the others?|Invoice|Monday|Friday|Sunday
+2|"Visitors may enter only with an escort, except during open house." When may a visitor enter alone?|During the open house|When the guard is busy|After they sign the book|On any working day
+2|"Of the 20 tiles in the box, 4 were cracked, and the rest were used." What is true?|Sixteen tiles were used|Twenty tiles were used|Four tiles were used|Sixteen tiles were cracked
+3|"The cheaper pump was returned because it could not reach the third floor, not because of its price." Why was it returned?|It was not strong enough|It was too expensive|It arrived too late|It was the wrong color
+3|"Overtime is paid only if it was approved before the work and the time record is signed." Leo's overtime was approved after the work, and his record is signed. What happens?|The overtime is not paid under this rule|The overtime is paid in full|The overtime is paid at half the rate|The record must be signed again
+# Checking details
+1|Which one is exactly the same as "TF-31807-D"?|TF-31807-D|TF-31870-D|TF-31807-0|FT-31807-D
+1|Which list is in alphabetical order?|Mendez, Mercado, Molina, Montes|Mercado, Mendez, Molina, Montes|Mendez, Molina, Mercado, Montes|Mendez, Mercado, Montes, Molina
+2|How many times does the letter E appear in: E F E B E F F E B E F?|5|4|6|7
+2|Original: "24 pcs plywood 12 mm x 1.2 m x 2.4 m". Which copy has an error?|24 pcs plywood 12 mm x 2.1 m x 2.4 m|24 pcs plywood 12 mm x 1.2 m x 2.4 m|Both of them|None of them
+2|₱475 + ₱1,280 + ₱95 is written as ₱1,950. What is right?|₱1,850|₱1,950 is right|₱1,840|₱1,750
+3|The codes follow one rule: A2, B4, C6, D8. Which one breaks the rule?|H18|F12|G14|J20
+2|Which date is the earliest?|2026-08-12|2026-12-08|2026-08-21|2026-10-02
+3|Row 1: 36, 47, 83. Row 2: 58, 27, 85. Row 3: 29, 44, 73. Row 4: 65, 28, 95. The last number is the total of the first two. Which row is wrong?|Row 4|Row 1|Row 2|Row 3
+@3
+# Logic
+1|All the members have a card. Rosa is a member. What must be true?|Rosa has a card|All who have a card are members|Rosa has no card|Some members have no card
+2|Box K is heavier than Box L. Box M is lighter than Box L. Box N is heavier than Box K. Which is the second heaviest?|Box K|Box L|Box N|Box M
+2|If the alarm is on, the red light is on. The red light is off. What must be true?|The alarm is off|The alarm is on|The light is broken|The alarm will start soon
+2|Some of the painters are singers. All of the singers can read music. What must be true?|Some painters can read music|All painters can read music|All who read music are singers|No painter can read music
+3|Five houses are in a row. The bakery is in the middle. The bank is beside the bakery. The school is at the left end. The clinic is at the right end. The bank is not beside the school. What is between the school and the bakery?|The fifth house, a store|The bank|The clinic|Nothing
+3|Exactly one of these is true. Room X says: "The prize is here." Room Y says: "The prize is not here." Room Z says: "The prize is not in Room X." Where is the prize?|In Room Y|In Room X|In Room Z|It cannot be known
+2|Lita finished before Mario. Nena finished after Mario but before Oscar. Who finished third?|Nena|Lita|Mario|Oscar
+3|Four friends each bring one dish: rice, fish, soup or fruit. Pia does not bring rice or fish. Quim brings soup. Ramon does not bring rice. Who brings rice?|The fourth friend, Sol|Pia|Ramon|Quim
+# Words and reading
+1|Which word means almost the same as "assemble"?|Build|Break|Carry|Count
+1|Which word is the opposite of "temporary"?|Permanent|Short|Careful|Modern
+2|Thermometer is to temperature as scale is to ___.|Weight|Number|Kitchen|Metal
+2|Which word does not belong with the others?|Window|Hammer|Saw|Drill
+2|"Bags may be left at the gate, provided they have a name tag." Which bag may be left?|A bag with a name tag|Any bag, if it is small|A bag without a name tag|No bag at all
+2|"Half of the 30 workers were trained in June, and ten more in July." How many are not yet trained?|Five|Ten|Fifteen|Twenty
+3|"The old road is shorter, yet most drivers avoid it because heavy trucks have damaged it." Why do drivers avoid it?|Its surface is in bad condition|It is longer than the new road|Trucks are not allowed on it|It is closed to all drivers
+3|"A refund is given only within 7 days and with the receipt." Nilo returns an item after 5 days without a receipt. What happens?|He gets no refund under this rule|He gets a full refund|He gets a refund after 2 more days|He gets half of the price
+# Checking details
+1|Which one is exactly the same as "RR-58213-K"?|RR-58213-K|RR-58231-K|RR-58213-X|RB-58213-K
+1|Which list is in alphabetical order?|Salas, Santos, Sarmiento, Sison|Santos, Salas, Sarmiento, Sison|Salas, Sarmiento, Santos, Sison|Salas, Santos, Sison, Sarmiento
+2|How many times does the digit 3 appear in: 3 8 3 5 3 8 8 3 5 3 3 8 3?|7|6|8|5
+2|Original: "36 pcs rebar 10 mm x 6 m, grade 40". Which copy has an error?|36 pcs rebar 10 mm x 6 m, grade 60|36 pcs rebar 10 mm x 6 m, grade 40|Both of them|None of them
+2|₱640 + ₱1,370 + ₱75 is written as ₱2,185. What is right?|₱2,085|₱2,185 is right|₱2,075|₱1,985
+3|The codes follow one rule: A3, B6, C9, D12. Which one breaks the rule?|G22|E15|F18|H24
+2|Which time is the latest?|19:05|18:50|15:45|18:59
+3|Row 1: 54, 38, 92. Row 2: 47, 35, 82. Row 3: 26, 58, 94. Row 4: 63, 29, 92. The last number is the total of the first two. Which row is wrong?|Row 3|Row 1|Row 2|Row 4

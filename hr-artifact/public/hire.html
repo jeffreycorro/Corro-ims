@@ -600,8 +600,9 @@
   function lookHtml(x) {
     var exams = x.exams.length ? x.exams.map(function (e) {
       var ok = e.score != null && e.passing != null ? (e.score >= e.passing ? "good" : "low") : "";
-      return '<div class="ex" style="display:flex;justify-content:space-between;gap:12px;padding:6px 0"><span><b>' + esc(e.title) + "</b>" + (e.byCat.length || e.on ? '<br><small class="muted">' + esc([e.on].concat(e.byCat).filter(Boolean).join(" · ")) + "</small>" : "") + '</span><b class="' + ok + '" style="white-space:nowrap;text-align:right">' + (e.score == null ? "To be marked" : esc(e.score) + (e.max ? " / " + esc(e.max) : "") + (ok ? "<br><small>" + (ok === "good" ? "Passed" : "Below " + esc(e.passing)) + "</small>" : "")) + "</b></div>";
-    }).join("") : '<p class="hint">No exam taken yet.</p>';
+      return '<div class="ex" style="display:flex;justify-content:space-between;gap:12px;padding:6px 0"><span><b>' + esc(e.title) + "</b>" + (e.byCat.length || e.on ? '<br><small class="muted">' + esc([e.on].concat(e.byCat).filter(Boolean).join(" · ")) + "</small>" : "") + '</span><b class="' + ok + '" style="white-space:nowrap;text-align:right">' + (e.score == null ? "To be marked" : esc(e.score) + (e.max ? " / " + esc(e.max) : "") + (ok ? "<br><small>" + (ok === "good" ? "Passed" : "Below " + esc(e.passing)) + "</small>" : "")) + "</b></div>"
+        + (e.analysis ? (V.type === "Final" ? "<p>" + esc(e.analysis.headline) + "</p>" + pts("Needs attention", e.analysis.watch) : "") + pts("Ask, because of this exam", e.analysis.ask.map(function (q) { return q.q; })) : "");
+    }).join("") + (V.type === "Final" && x.together ? "<p><b>" + esc(x.together) + "</b></p>" : "") : '<p class="hint">No exam taken yet.</p>';
     var talks = x.interviews.map(function (n) {
       return "<details><summary>" + esc([n.type, n.by ? "by " + n.by : "", n.on].filter(Boolean).join(" · ")) + (n.overall ? " · " + esc(n.overall) + " / 5" : "") + (n.verdict ? " · " + esc(n.verdict) : "") + "</summary>" + (n.notes ? '<p style="white-space:pre-wrap">' + esc(n.notes) + "</p>" : "") + qa(n.answers) + "</details>";
     }).join("") + (x.initial ? "<details open><summary>Initial interview" + esc([x.initial.status ? ": " + x.initial.status : "", x.initial.by ? " · by " + x.initial.by : "", x.initial.on ? " · " + x.initial.on : ""].join("")) + "</summary>" + (x.initial.notes ? '<p style="white-space:pre-wrap">' + esc(x.initial.notes) + "</p>" : "") + "</details>" : "");
@@ -616,7 +617,7 @@
     var box = document.getElementById("ai"), r = V.review;
     if (!box) return;
     if (!r) { box.innerHTML = '<h3>AI review</h3><p class="hint">There are no answers to review yet.</p>'; return; }
-    box.innerHTML = "<h3>" + (r.whole ? "AI comment" : "AI: what to clarify") + "</h3>" + (r.at ? (r.whole ? '<span class="v">' + esc(r.verdict) + "</span><p>" + esc(r.comment) + "</p>" + pts("Strong points", r.strengths) : "") + pts("Ask the applicant", r.clarify) + pts("Does not match", r.mismatch) + (!r.whole && !(r.clarify || []).length && !(r.mismatch || []).length ? "<p>Nothing to clarify.</p>" : "") : "")
+    box.innerHTML = "<h3>" + (r.whole ? "AI comment" : "AI: what to clarify") + "</h3>" + (r.at ? (r.whole ? '<span class="v">' + esc(r.verdict) + "</span><p>" + esc(r.comment) + "</p>" + (r.exams ? "<b>What the exams show</b><p>" + esc(r.exams) + "</p>" : "") + pts("Strong points", r.strengths) : "") + pts("Ask the applicant", r.clarify) + pts("Does not match", r.mismatch) + (!r.whole && !(r.clarify || []).length && !(r.mismatch || []).length ? "<p>Nothing to clarify.</p>" : "") : "")
       + (state === "busy" ? '<p class="hint" role="status">Reading the answers. This takes about 20 seconds.</p>' : state ? '<p class="hint" role="status">' + esc(state) + '</p><button type="button" id="ai-go">Try again</button>' : '<small class="muted">Written by AI from the answers on file. It can be wrong. You decide.</small>');
     var b = document.getElementById("ai-go");
     if (b) b.onclick = makeReview;

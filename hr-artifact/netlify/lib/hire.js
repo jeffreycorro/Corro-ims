@@ -40,6 +40,7 @@ const notice = require("./notice-sign");
 const { formatManilaDate } = require("./manila");
 const page = require("../../public/hr-hire.js");
 const { sessionSecret, signSession, verifySession } = require("./session");
+const exam = require("./exam-analysis");
 
 const INTERVIEW_ONLY = "Interview questions open only on the Hiring Committee page. Applicants: HR will message you the interview schedule.";
 const KINDS = Object.freeze({
@@ -148,12 +149,18 @@ function examPayload(x) {
     payload: {
       examId: str(x.id), examTitle: line(x.title), form: line(x.form, 10), minutes: Math.min(240, Math.max(1, Number(x.timeMin) || 45)),
       passing: x.passing != null && x.passing !== "" ? Number(x.passing) : Math.ceil(max * 0.6), max: max,
-      items: items.map(function (it) { return { q: str(it.q), opts: it.opts.map(str), a: it.a, c: str(it.c) || "General", img: safePath(it.img) }; }),
+      items: items.map(function (it) { return Object.assign({ q: str(it.q), opts: it.opts.map(str), a: it.a, c: str(it.c) || "General", img: safePath(it.img) }, [1, 2, 3].indexOf(it.d) >= 0 ? { d: it.d } : {}); }),
       written: written.map(function (w) { return { q: str(w.q), model: str(w.model), pts: writtenPoints(w), img: safePath(w.img) }; }),
-      notice: PRIVACY.exam,
+      notice: PRIVACY.exam, set: str(x.set), about: aboutOf(x.about),
       order: x.shuffle !== false ? shuffled(items.length) : items.map(function (_, i) { return i; }),
     },
   };
+}
+/* What each skill of an exam means, for the result. HR only. */
+function aboutOf(all) {
+  const out = {};
+  Object.keys(all || {}).slice(0, 20).forEach(function (k) { const v = all[k] || {}; out[k] = { use: line(v.use, 200), ask: line(v.ask, 400), train: line(v.train, 300) }; });
+  return out;
 }
 function writtenPoints(w) { return Math.min(100, Math.max(1, Number(w && w.pts) || 2)); }
 
@@ -336,7 +343,7 @@ function sheetOf(applicant, rows) {
     /* Records saved by Recruitment before 2027-01-02 lost their link id. */
     const same = (a.exams || []).filter(function (x) { return x && !x.linkId && seen.old.indexOf(x) < 0 && str(x.examId) === str(r.payload.examId) && str(x.takenOn || x.on).slice(0, 10) === str(r.result.on).slice(0, 10); })[0];
     if (same) seen.old.push(same);
-    return { title: str(r.title), score: r.result.score == null ? null : r.result.score, max: r.result.max, passing: r.result.passing, on: str(r.result.on), byCat: cats(r.result.byCat), id: r.id };
+    return { title: str(r.title), score: r.result.score == null ? null : r.result.score, max: r.result.max, passing: r.result.passing, on: str(r.result.on), byCat: cats(r.result.byCat), id: r.id, analysis: exam.analyse(r) };
   }).concat((a.exams || []).filter(function (x) { return x && !seen[x.linkId] && seen.old.indexOf(x) < 0; }).map(function (x) {
     return { title: str(x.title || "Exam"), score: x.score == null || x.score === "" ? null : Number(x.score), max: Number(x.max || x.maxScore) || null, passing: x.passing == null || x.passing === "" ? null : Number(x.passing), on: str(x.on || x.takenOn || x.date), byCat: cats(x.byCat), id: "" };
   }));
@@ -359,7 +366,7 @@ function sheetOf(applicant, rows) {
     docs: docsOf(a, done),
     position: line(a.position || f.position, 120), mobile: line(a.mobile || f.mobile, 60), email: line(a.email || f.email, 160), address: line(f.address, 400),
     expected: line(a.expected || f.expected, 120), available: line(f.available, 120), sites: line(f.sites, 60), education: block(a.education || f.education, 800), skills: block(f.skills, 800), years: line(a.years, 40),
-    work: f.work || [], refs: f.refs || [], exams: exams,
+    work: f.work || [], refs: f.refs || [], exams: exams, together: exam.together(exams.map(function (e) { return e.analysis; })),
   };
 }
 
@@ -676,7 +683,7 @@ function summary(row, origin, secret, now) {
   const old = row.kind === "interview" && str(row.by || (row.payload || {}).by) === "applicant" && row.status !== "Done";
   const live = !old && (row.status === "Started" || (row.status === "Open" && Date.parse(row.expires_at) > now.getTime()));
   return {
-    id: row.id, kind: row.kind, by: str(row.by || (row.payload || {}).by), refId: str(row.ref_id), name: str(row.person_name), title: str(row.title),
+    id: row.id, kind: row.kind, by: str(row.by || (row.payload || {}).by), refId: str(row.ref_id), name: str(row.person_name), title: str(row.title), examId: str((row.payload || {}).examId),
     status: old ? "Stopped" : row.status === "Open" && !live ? "Expired" : row.status,
     createdAt: str(row.created_at), openedAt: str(row.opened_at), startedAt: str(row.started_at), doneAt: str(row.done_at), filedAt: str(row.filed_at),
     url: live ? linkOf(row, origin, secret) : "",

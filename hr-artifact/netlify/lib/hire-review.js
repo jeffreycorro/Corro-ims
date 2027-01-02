@@ -14,6 +14,7 @@
  */
 
 const hire = require("./hire");
+const exam = require("./exam-analysis");
 const { callAnthropic, parseJsonText } = require("./anthropic");
 
 const MAX_INPUT = 60000;
@@ -29,7 +30,10 @@ function inputOf(applicant, rows, role) {
   const out = [];
   const add = function (title, lines) { const l = lines.filter(Boolean); if (l.length) out.push(title + "\n" + l.join("\n")); };
   const said = function (n, v) { return v ? n + ": " + str(v).replace(/\n/g, " ") : ""; };
-  add("EXAMS", s.exams.map(function (e) { return "- " + e.title + ": " + (e.score == null ? "typed answers not marked yet" : e.score + (e.max ? "/" + e.max : "") + (e.passing == null ? "" : ", passing mark " + e.passing)) + (e.byCat.length ? " (" + e.byCat.join(", ") + ")" : ""); }));
+  add("EXAMS", s.exams.map(function (e) { return "- " + e.title + ": " + (e.score == null ? "typed answers not marked yet" : e.score + (e.max ? "/" + e.max : "") + (e.passing == null ? "" : ", passing mark " + e.passing)) + (e.byCat.length ? " (" + e.byCat.join(", ") + ")" : "") + (e.analysis ? "\n" + exam.linesFor(e.analysis).join("\n") : ""); }).concat(s.together ? ["Both together: " + s.together] : []));
+  rows.filter(function (r) { return r.kind === "exam" && r.status === "Done"; }).forEach(function (r) {
+    add("TYPED ANSWERS, " + str(r.title), (r.result.written || []).filter(function (w) { return w.a; }).map(function (w) { return "Q: " + w.q + "\nThey wrote" + (w.mark == null ? "" : " (marked " + w.mark + " of " + w.pts + ")") + ": " + text(w.a, 3000); }));
+  });
   s.interviews.forEach(function (n) {
     add("INTERVIEW, " + n.type + (n.on ? ", " + n.on : ""), [n.overall ? "Overall rating " + n.overall + "/5" : "", said("Interviewer's remarks", n.notes)].concat(n.answers.map(function (a) { return "Q: " + a.q + "\nWhat they said" + (a.r ? " (rated " + a.r + "/5)" : "") + ": " + (a.a || "(nothing written)"); })));
   });
@@ -52,6 +56,7 @@ function promptFor(input) {
     + "Return one JSON object with these keys only:\n"
     + '"verdict": one of ' + hire.VERDICTS.map(function (v) { return '"' + v + '"'; }).join(", ") + ".\n"
     + '"comment": two to four plain sentences for the owner: how well this person fits the job and why, naming the answers or scores that show it.\n'
+    + '"exams": three to five plain sentences on what the exams show: how this person thinks, what they know of the job, what the wrong answers have in common, and whether the interviews and work history agree with it. Do not repeat the scores one by one and do not name an IQ. Empty when no exam was taken.\n'
     + '"strengths": up to 3 short points, each tied to an answer or a score.\n'
     + '"mismatch": up to 4 short points where the file does not agree with itself or leaves something out, such as gaps in the work history or an answer that does not fit the experience given. Empty when there are none.\n'
     + '"clarify": up to 5 questions to ask the applicant, ready to read aloud, each settling something unclear, evasive, unanswered or unproven.\n\n'
@@ -65,7 +70,7 @@ function clean(out, input, now) {
   const o = out && typeof out === "object" ? out : {};
   const comment = text(o.comment, 1500);
   if (!comment) throw Object.assign(new Error("The AI review did not come back complete. Try again."), { statusCode: 502 });
-  return { at: now.toISOString(), basis: basisOf(input), verdict: hire.VERDICTS.indexOf(str(o.verdict)) >= 0 ? str(o.verdict) : "", comment: comment, strengths: list(o.strengths, 3), mismatch: list(o.mismatch, 4), clarify: list(o.clarify, 5) };
+  return { at: now.toISOString(), basis: basisOf(input), verdict: hire.VERDICTS.indexOf(str(o.verdict)) >= 0 ? str(o.verdict) : "", comment: comment, exams: text(o.exams, 1500), strengths: list(o.strengths, 3), mismatch: list(o.mismatch, 4), clarify: list(o.clarify, 5) };
 }
 
 async function ask(input, now) {

@@ -3,7 +3,7 @@
 /**
  * /.netlify/functions/hire — paperless hiring links (see netlify/lib/hire.js).
  *
- * POST, HR signed in:  create {kind, refId, …}   packet {refId, apply, examId}   list {ids?}   get {id}
+ * POST, HR signed in:  create {kind, refId, …}   packet {refId, apply, examIds}   list {ids?}   get {id}
  *                      stop {id}  filed {id}  mark {id, marks}  unrecord {id}  library {path}
  * POST, with a link:   view {token}   start {token}   save {token, draft}
  *                      upload {token, key, name, data | remove}
@@ -31,6 +31,7 @@ const lib = require("../lib/hire");
 const page = require("../../public/hr-hire.js");
 const { recordHtml } = require("../lib/hire-record");
 const review = require("../lib/hire-review");
+const bank = require("../lib/exam-bank");
 
 const TABLE = "/rest/v1/hr_hire_links";
 const FILE_SECONDS = 3600;
@@ -59,6 +60,7 @@ function defaultStore() {
     async forPerson(ids) {
       return (await supabase.rest({ method: "GET", path: TABLE, query: "ref_id=in.(" + ids.map(function (i) { return enc('"' + String(i).replace(/["\\]/g, "") + '"'); }).join(",") + ")&select=*&order=created_at.asc&limit=100" })) || [];
     },
+    ensureExams() { return bank.ensure(); },
     async putFile(path, bytes, mime) { await storage.putObject(path, bytes, mime); },
     async dropFile(path) { await storage.removeObject(path); },
     async fileUrl(path, seconds) { return (await storage.signDownload(path, seconds || FILE_SECONDS)).signedUrl; },
@@ -321,14 +323,19 @@ function makeHandler(deps) {
     const want = [];
     if (body.apply === true && !page.papersIn(a)) return papersFirst();
     if (body.apply === true) want.push({ input: { kind: "apply" }, src: { applicant: a }, same: function (r) { return r.kind === "apply"; } });
-    if (body.examId) want.push({ input: { kind: "exam" }, src: { applicant: a, exam: await store.doc("exams", body.examId) }, same: function (r) { return r.kind === "exam" && r.payload.examId === String(body.examId); } });
+    /* the IQ test and the exam of the job, one after the other */
+    const ids = (Array.isArray(body.examIds) ? body.examIds : []).concat(body.examId || []).map(String).filter(function (x, i, all) { return x && all.indexOf(x) === i; }).slice(0, 3);
+    for (const id of ids) want.push({ input: { kind: "exam" }, src: { applicant: a, exam: await store.doc("exams", id) }, same: function (r) { return r.kind === "exam" && r.payload.examId === id; } });
     if (!want.length) return json(400, { code: "bad_request", error: "Tick at least one." });
     const at = now();
     const open = (await store.forPerson([body.refId])).filter(function (r) { return r.status === "Open" && Date.parse(r.expires_at) > at.getTime() + 86400000; });
     const made = [];
+    let n = 0;
     for (const w of want) {
       const old = open.filter(w.same).pop();
-      const out = old ? { status: 200, row: old, old: true } : lib.createRow(w.input, w.src, who, at, secret);
+      /* a millisecond apart, so that the applicant's steps keep this order */
+      const out = old ? { status: 200, row: old, old: true } : lib.createRow(w.input, w.src, who, new Date(at.getTime() + n), secret);
+      n += 1;
       if (out.status !== 200) return no(out);
       if (!old) out.row.expires_at = new Date(at.getTime() + 14 * 86400000).toISOString();
       made.push(out);
@@ -338,6 +345,7 @@ function makeHandler(deps) {
   }
 
   async function list(event) {
+    if (store.ensureExams) await store.ensureExams();
     const rows = [];
     for (const r of await store.list()) {
       const over = r.kind === "exam" && r.status === "Started" && Date.parse(r.deadline_at) + lib.GRACE_MS < now().getTime();
