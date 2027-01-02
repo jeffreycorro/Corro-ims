@@ -69,16 +69,22 @@ async function rest(url, key, method, path, body) {
 
 function loadDir(dir) {
   const files = [];
+  const ignored = [];
   readdirSync(dir).forEach((name) => {
     const full = join(dir, name);
     if (!statSync(full).isFile()) return;
     if (!/\.(csv|json)$/i.test(name)) return;
+    if (!sheet.expectedTab(name)) {
+      ignored.push(name);
+      return;
+    }
     files.push({
       name: name,
       tab: name.replace(/\.(csv|json)$/i, ""),
       text: readFileSync(full, "utf8"),
     });
   });
+  files.ignored = ignored;
   return files;
 }
 
@@ -94,7 +100,27 @@ async function loadPortalVrfs(url, key) {
     status: rec.data && rec.data.status,
     amount: rec.data && rec.data.budget,
     liters: rec.data && rec.data.litres,
+    date: rec.data && rec.data.date,
   }));
+}
+
+async function loadPortalLedger(url, key) {
+  const rows = await rest(
+    url,
+    key,
+    "GET",
+    "/rest/v1/motorpool_records?kind=eq.ledger&select=vrf_no,data"
+  );
+  const out = [];
+  (Array.isArray(rows) ? rows : []).forEach((rec) => {
+    const lines = rec.data && Array.isArray(rec.data.rows) ? rec.data.rows : [];
+    const first = lines[0] || {};
+    out.push({
+      vrf: rec.vrf_no || first.vrf,
+      date: first.date || "",
+    });
+  });
+  return out;
 }
 
 async function main() {
@@ -114,17 +140,20 @@ async function main() {
   }
   const url = envUrl();
   const key = envKey();
-  let portal = { vrfs: [] };
+  let portal = { vrfs: [], ledger: [], checked: false };
   if (url && key) {
     try {
       portal.vrfs = await loadPortalVrfs(url, key);
+      portal.ledger = await loadPortalLedger(url, key);
+      portal.checked = true;
     } catch (err) {
-      console.log("Could not read portal VRFs (" + (err.message || err) + "). Matching will list every numbered row as unmatched.");
+      console.log("Could not read portal VRFs (" + (err.message || err) + "). VRF not checked (offline).");
     }
   } else {
-    console.log("No Supabase credentials in the environment. Dry-run will not match against live VRFs.");
+    console.log("No Supabase credentials in the environment. VRF not checked (offline).");
   }
   const plan = sheet.planImport(files, portal);
+  plan.ignoredFiles = (plan.ignoredFiles || []).concat(files.ignored || []);
   console.log(sheet.summarize(plan));
   if (!apply) {
     console.log("");

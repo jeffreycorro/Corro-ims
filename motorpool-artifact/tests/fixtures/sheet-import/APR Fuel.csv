@@ -1,0 +1,8 @@
+
+,,Vehicle Logs Report
+,,Dec-25
+Log Date,ID,Name (Year), Category ,Sub-Category,VRF No.,Liters,Purpose,Tolls PHP,Notes
+04/29/2026,SV-04,Fixture van,Fuel,Fuel — Diesel,9501,30,April fill,1500.00,Month first
+04/17/2026,SV-04,Fixture van,Fuel,Fuel — Diesel,9502,28,April fill,1400.00,Month first
+2026-04-04,SV-05,Fixture van,Fuel,Fuel — Diesel,9503,22,April fill,1100.00,ISO
+2026-01-04,SV-05,Fixture van,Fuel,Fuel — Diesel,9504,22,Wrong month,1100.00,Outside April

@@ -255,23 +255,33 @@
   function mergeImported(live, imported) {
     var byVrfKind = {};
     live.forEach(function (row) {
+      if (row.vrf) byVrfKind[row.kind + ":" + row.vrf + ":" + (row.date || "")] = row;
       if (row.vrf) byVrfKind[row.kind + ":" + row.vrf] = row;
     });
     var extra = [];
+    var overlaps = [];
     imported.forEach(function (row) {
-      var key = row.vrf ? row.kind + ":" + row.vrf : "";
-      if (key && byVrfKind[key]) {
-        var liveRow = byVrfKind[key];
+      var dated = row.vrf ? row.kind + ":" + row.vrf + ":" + (row.date || "") : "";
+      var loose = row.vrf ? row.kind + ":" + row.vrf : "";
+      var liveRow = (dated && byVrfKind[dated]) || (loose && byVrfKind[loose]) || null;
+      if (liveRow) {
         if (!liveRow.wsNo && row.wsNo) liveRow.wsNo = row.wsNo;
         if (!liveRow.billRef && row.billRef) liveRow.billRef = row.billRef;
         if (row.voided) {
           liveRow.voided = true;
           liveRow.status = "void";
         }
+        overlaps.push({
+          vrf: row.vrf,
+          date: row.date || "",
+          kind: row.kind,
+          reason: "imported " + row.kind + " overlaps live portal VRF " + row.vrf + "; live entry kept"
+        });
         return;
       }
       extra.push(row);
     });
+    mergeImported.overlaps = overlaps;
     return live.concat(extra);
   }
 
@@ -346,7 +356,9 @@
     opts = opts || {};
     var live = livePurchases(src).concat(liveWithdrawals(src));
     var imported = importedRows(src.imported || src.stockRows || []);
-    var merged = sortRows(mergeImported(live, imported));
+    var mergedLive = mergeImported(live, imported);
+    var overlaps = mergeImported.overlaps || [];
+    var merged = sortRows(mergedLive);
     var book = applyFifo(merged);
     var filtered = book.rows.filter(function (row) {
       return inRange(row.date, opts.from, opts.to);
@@ -361,7 +373,8 @@
       purchasedValue: book.purchasedValue,
       consumedL: book.consumedL,
       costOfUse: book.costOfUse,
-      lots: book.lots
+      lots: book.lots,
+      overlaps: overlaps
     };
   }
 

@@ -2,4 +2,16 @@
 ,,Vehicle Logs Report
 ,,Jan-26
 Log Date,ID,Name (Year), Category ,Sub-Category,VRF No.,Liters,Purpose,Tolls PHP,Notes
-1/5/2026,SV-01,Fixture van,Fuel,Fuel — Diesel,9301,25,Fixture fill,1250.00,Jan fill
+5/1/2026,SV-01,Fixture van,Fuel,Fuel — Diesel,9301,25,Fixture fill,1250.00,Jan fill
+18/3/20296,SV-01,Fixture van,Fuel,Fuel — Diesel,9302,20,Bad year,1000.00,Reject year
+16/12/202025,SV-01,Fixture van,Fuel,Fuel — Diesel,9303,20,Bad year,1000.00,Reject year
+23/3/2029,SV-01,Fixture van,Fuel,Fuel — Diesel,9304,20,Bad year,1000.00,Reject year
+29/11/2028,SV-01,Fixture van,Fuel,Fuel — Diesel,9305,20,Bad year,1000.00,Reject year
+20/1/2026,SV-01,Fixture van,Engine Oil,Engine Oil,9306,4,Oil,800.00,Not fuel
+21/1/2026,SV-02,Fixture van,Fuel,Fuel — Diesel,9307,40,Qty mismatch,2000.00,Liters above qty
+21/1/2026,SV-02,Fixture van,Fuel,Fuel — Diesel,9307,10,Second fill same VRF,500.00,Collision row
+22/1/2026,BH-01,Fixture backhoe,Fuel,Fuel — Diesel,9308,1210,Amount copied,1210.00,Liters equal pesos
+23/1/2026,SV-03,Fixture van,Fuel,Fuel — Diesel,9309,620,Over cap,31000.00,Over 500 L
+24/1/2026,DT-01,Fixture truck,Fuel,Fuel — Diesel,9101,40,Fuel-Reserve,2000.00,Reserve fill
+25/1/2026,,,,,,,,,
+26/1/2026,,,,,,,,,
