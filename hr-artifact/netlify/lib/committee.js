@@ -138,9 +138,30 @@ function keep(stored, payload) {
     const lost = (Array.isArray(stored[k]) ? stored[k] : []).filter(function (x) { return x && x.linkId && !mine.some(function (y) { return y && y.linkId === x.linkId; }); });
     if (lost.length) out[k] = mine.concat(lost);
   });
+  /* papers dropped here, when HR's older copy had other papers of its own */
+  Object.keys(stored.docs || {}).forEach(function (k) {
+    const was = stored.docs[k] || {}, mine = (out.docs || {})[k] || {}, has = Array.isArray(mine.links) ? mine.links : [];
+    const lost = (Array.isArray(was.links) ? was.links : []).filter(function (x) { return x && /files\?path=hire-/.test(str(x.url)) && !has.some(function (y) { return y && y.url === x.url; }); });
+    if (lost.length) out.docs = Object.assign({}, out.docs, { [k]: Object.assign({}, was, mine, { s: "on", link: mine.link || was.link, filed: mine.filed || was.filed, links: has.concat(lost) }) });
+  });
   if (stored.application && !out.application) out.application = stored.application;
   if (stored.aiReview && str((out.aiReview || {}).at) < str(stored.aiReview.at)) return page.fileReview(out, stored.aiReview, str(stored.aiOn));
   return out;
+}
+
+/* A paper dropped on the page: a row of the applicant's documents, by the same
+   keys as the 201 checklist, so it follows them there when hired. */
+const PAPERS = Object.freeze(Object.assign({}, hire.UPLOADS, { iqtest: "IQ test", initint: "Interview paper", recoletter: "Recommendation letter", endorse: "Endorsement letter" }));
+function attachPatch(a, body, today) {
+  const k = str(body.doc);
+  if (!Object.prototype.hasOwnProperty.call(PAPERS, k)) return fail(400, "bad_request", "Pick what the document is.");
+  if (a.hiredEmpId) return fail(409, "done", "This person already has a 201. Use the Drop box in the HR portal.");
+  const url = "/.netlify/functions/files?path=" + encodeURIComponent(str(body.path)), was = (a.docs || {})[k] || {}, links = Array.isArray(was.links) ? was.links : [];
+  if (links.some(function (x) { return x && x.url === url; })) return { status: 200, next: a };
+  const row = Object.assign({ expiry: "" }, was, { s: "on", link: was.link || url, filed: was.filed || today, links: links.concat([{ url: url, title: PAPERS[k] + ": " + line(body.title, 100), on: today }]) });
+  const n = Object.assign({}, a, { docs: Object.assign({}, a.docs, { [k]: row }) });
+  if (k === "resume" && !str(a.resumeLink)) n.resumeLink = url;
+  return { status: 200, next: n };
 }
 
 /* What the boxes on the page may change. */
@@ -231,4 +252,4 @@ function choicesFor(a, role, all) {
   return { exams: all.filter(sittable).map(name).sort(abc), exam: examFor(a, role, all), own: ((role || {}).examIds || []).some(function (id) { return all.some(function (x) { return x.id === id && sittable(x); }); }), guides: guides.map(name).sort(abc), guide: page.guideFor(a, role || {}, guides), test: role ? (a.examWaived ? "waived" : testNeeded(role) ? "needed" : "no") : "" };
 }
 
-module.exports = { MEMBERS, NEXT, OPINIONS, SOURCES, STAGES, STEPS, TILES, choicesFor, decidePatch, editPatch, finalGuide, isMember, keep, meetPatch, newPass, placeOf, readPass, recPatch, rowOf, sayPatch, setMember, stamp, twins };
+module.exports = { MEMBERS, NEXT, OPINIONS, PAPERS, attachPatch, SOURCES, STAGES, STEPS, TILES, choicesFor, decidePatch, editPatch, finalGuide, isMember, keep, meetPatch, newPass, placeOf, readPass, recPatch, rowOf, sayPatch, setMember, stamp, twins };

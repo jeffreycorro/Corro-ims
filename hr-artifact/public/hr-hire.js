@@ -90,6 +90,12 @@
     if (!n.resumeLink && cv && cv.length) n.resumeLink = "/.netlify/functions/files?path=" + encodeURIComponent(cv[cv.length - 1].path);
     var face = (got.result.uploads || {}).photo;
     if (face && face.length) n.photoLink = "/.netlify/functions/files?path=" + encodeURIComponent(face[face.length - 1].path);
+    /* kept by the 201's own row, so they follow the person there when hired */
+    var certs = ((got.result.uploads || {}).certs || []).map(function (f, i) { return { url: "/.netlify/functions/files?path=" + encodeURIComponent(f.path), title: "Certificate " + (i + 1), on: got.result.on }; });
+    if (certs.length) {
+      var had = (n.docs || {}).certs || {}, old = Array.isArray(had.links) ? had.links : [], more = certs.filter(function (x) { return !old.some(function (y) { return y && y.url === x.url; }); });
+      n.docs = Object.assign({}, n.docs, { certs: Object.assign({ expiry: "" }, had, { s: "on", link: had.link || certs[0].url, filed: had.filed || got.result.on, links: old.concat(more) }) });
+    }
     n.application = { linkId: got.id, on: got.result.on, address: f.address };
     return n;
   }
@@ -906,7 +912,7 @@
 
   var api = {
     VIEW: VIEW, applicantPanel: applicantPanel, attach: attach, boardStep: boardStep, goList: goList, onBoard: onBoard, blankApplicant: blankApplicant, employeePanel: employeePanel, examButton: examButton, examProblem: examProblem, guideFor: guideFor,
-    fileApplication: fileApplication, fileExam: fileExam, fileInterview: fileInterview, fileReview: fileReview, nextStep: nextStep, progressOf: progressOf, reviewText: reviewText, fileWritten: fileWritten, interviewCell: interviewCell, onboardDiff: onboardDiff, onboardLinks: onboardLinks, resourceButton: resourceButton, sameAs: sameAs, state: st,
+    store: store, fileApplication: fileApplication, fileExam: fileExam, fileInterview: fileInterview, fileReview: fileReview, nextStep: nextStep, progressOf: progressOf, reviewText: reviewText, fileWritten: fileWritten, interviewCell: interviewCell, onboardDiff: onboardDiff, onboardLinks: onboardLinks, resourceButton: resourceButton, sameAs: sameAs, state: st,
   };
   return api;
 });

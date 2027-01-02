@@ -55,6 +55,7 @@
   .pick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 10px}.pick button{padding:8px}.pick button[aria-pressed=true]{background:var(--brand);color:#fff;border-color:var(--brand)}
   dialog{border:0;border-radius:14px;padding:0;width:min(620px,calc(100vw - 20px));max-height:calc(100dvh - 20px);color:var(--ink)}dialog::backdrop{background:rgba(20,28,42,.55)}
   dialog .in{padding:18px}dialog .foot{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px}
+  .drop{display:block;border:2px dashed #9aa6b6;border-radius:12px;padding:22px 14px;text-align:center;cursor:pointer;margin:0 0 12px}.drop .hint{display:block;font-weight:500}.drop input{position:absolute;width:1px;height:1px;opacity:0;padding:0}.drop:focus-within{outline:3px solid #6d8fd6}
   .tick{display:flex;gap:12px;align-items:center;min-height:44px;margin:0}.opt{border:1px solid var(--line);border-radius:10px;padding:8px 12px 10px;margin:0 0 10px}
   .qr{text-align:center}.qr svg{max-width:100%;height:auto}
   .over{position:fixed;inset:0;z-index:20;background:var(--ground);display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px)}
@@ -202,7 +203,7 @@
       + fact("Mobile", f.mobile ? '<a href="tel:' + esc(f.mobile.replace(/[^+\d]/g, "")) + '">' + esc(f.mobile) + "</a>" : "") + fact("Email", esc(f.email)) + fact("Address", esc(s.address)) + fact("Expected pay", esc(f.expected || s.expected)) + fact("Can start", esc(s.available)) + fact("Willing to go to any site", esc(s.sites)) + fact("Where they heard of us", esc(f.source)) + "</dl>"
       + (bio ? "<details><summary>Work, education and skills</summary><dl>" + s.work.map(function (w) { return fact(esc([w.from, w.to].filter(Boolean).join(" to ") || "Work"), esc([w.position, w.company, w.reason ? "Left: " + w.reason : ""].filter(Boolean).join("\n"))); }).join("") + fact("Education", esc(s.education)) + fact("Skills and licenses", esc(s.skills)) + fact("Languages", esc(s.languages)) + s.refs.map(function (r) { return fact("Reference", esc([r.name, r.relation, r.mobile].filter(Boolean).join("\n"))); }).join("") + "</dl></details>" : "")
       + (A.role && (A.role.purpose || A.role.competencies.length) ? "<details><summary>About this position</summary>" + (A.role.purpose ? '<p class="pre">' + esc(A.role.purpose) + "</p>" : "") + pts("Looking for", A.role.competencies) + pts("Qualifications", A.role.quals) + "</details>" : "") + "</section>"
-      + '<section class="card"><h2>Documents (' + s.docs.length + ')</h2><ul class="docs">' + (s.docs.map(function (x, i) { return "<li>" + (x.id || x.pic || x.audio ? '<button type="button" data-doc="' + i + '">' : '<a target="_blank" rel="noopener noreferrer" href="' + esc(x.url) + '">') + esc(x.t) + (x.on ? "<small>" + esc(day(x.on)) + "</small>" : "") + (x.id || x.pic || x.audio ? "</button>" : "</a>") + (x.audio && (s.docs[i + 1] || {}).of !== x.of ? btn("unrec", "Delete this recording", "", x.of) : "") + "</li>"; }).join("") || '<li class="hint">Nothing yet. Files the applicant sends show here.</li>') + "</ul></section>"
+      + '<section class="card"><h2>Documents (' + s.docs.length + ')</h2><ul class="docs">' + (s.docs.map(function (x, i) { return "<li>" + (x.id || x.pic || x.audio ? '<button type="button" data-doc="' + i + '">' : '<a target="_blank" rel="noopener noreferrer" href="' + esc(x.url) + '">') + esc(x.t) + (x.on ? "<small>" + esc(day(x.on)) + "</small>" : "") + (x.id || x.pic || x.audio ? "</button>" : "</a>") + (x.audio && (s.docs[i + 1] || {}).of !== x.of ? btn("unrec", "Delete this recording", "", x.of) : "") + "</li>"; }).join("") || '<li class="hint">Nothing yet. Files the applicant sends show here.</li>') + "</ul>" + (A.papers ? btn("papers", "Add documents") : "") + "</section>"
       + (A.twins.length ? '<section class="card"><h2>Applied before?</h2><p class="hint">Same name, number or email.</p>' + A.twins.map(function (x) { return '<div class="who"><span class="n">' + esc(x.name) + "<small>" + esc([x.position, x.on ? day(x.on) : "", x.stage].filter(Boolean).join(" · ")) + '</small></span><a class="btn" href="#a=' + esc(x.id) + '">Open</a></div>'; }).join("") + "</section>" : "") + "</div>"
       + '<div><section class="card"><h2>What they say</h2><div class="says2"><div class="says" id="ai"></div><div class="says"><h3>HR recommendation</h3>' + (s.hr ? '<span class="v">' + esc(s.hr.verdict || "No verdict yet") + (s.hr.rating ? " · " + esc(s.hr.rating) + " / 5" : "") + "</span>" + (s.hr.notes ? '<p class="pre">' + esc(s.hr.notes) + "</p>" : "") + (s.hr.by ? '<small class="muted">' + esc(s.hr.by) + "</small>" : "") : '<p class="hint">Not written yet.</p>') + (A.steps.interview && !f.hired ? '<div style="margin-top:8px">' + btn("rec", s.hr ? "Change it" : "Write it") + "</div>" : "") + "</div></div>"
       + "<h3>Committee</h3>" + (A.said.map(function (x) { return '<div class="ex"><span><b>' + esc(x.by) + "</b>" + (x.note ? '<br><span class="pre">' + esc(x.note) + "</span>" : "") + '</span><b class="' + (x.say === "Hire" ? "good" : x.say === "Do not hire" ? "low" : "") + '" style="white-space:nowrap">' + esc(x.say) + "</b></div>"; }).join("") || '<p class="hint">No member has given an opinion yet.</p>')
@@ -214,7 +215,7 @@
       + (A.log.length ? '<section class="card"><details style="border:0"><summary>Who changed what</summary>' + A.log.map(function (c) { return '<p class="hint"><b>' + esc(c.by) + "</b>, " + esc(day(c.at, 1)) + "<br>" + esc((NAMES[c.f] || "Details") + (c.from || c.to ? ": " + (c.from || "blank") + " to " + (c.to || "blank") : "")) + "</p>"; }).join("") + "</details></section>" : "") + "</div></div>";
     drawReview("");
   }
-  var NAMES = { name: "Name", roleId: "Role", position: "Position", stage: "Stage", appliedOn: "Applied on", source: "Source", expected: "Expected pay", mobile: "Mobile", email: "Email", hrVerdict: "Recommendation", hrNotes: "Recommendation notes", hrRating: "Rating", hrBy: "Recommended by", hrOn: "Recommended on", initialInterview: "Interview date", decision: "Decision", photoLink: "Photo", resumeLink: "Resume", education: "Education" };
+  var NAMES = { docs: "Documents", name: "Name", roleId: "Role", position: "Position", stage: "Stage", appliedOn: "Applied on", source: "Source", expected: "Expected pay", mobile: "Mobile", email: "Email", hrVerdict: "Recommendation", hrNotes: "Recommendation notes", hrRating: "Rating", hrBy: "Recommended by", hrOn: "Recommended on", initialInterview: "Interview date", decision: "Decision", photoLink: "Photo", resumeLink: "Resume", education: "Education" };
 
   /* ---- the AI comment ---- */
 
@@ -317,7 +318,42 @@
   function saved(text) { var id = A.id; L = null; return function () { close(); return open(id, true).then(function () { if (!A || A.id !== id) return; $("msg").innerHTML = '<div class="msg ok" role="status">' + esc(text) + "</div>"; window.scrollTo(0, 0); }); }; }
   function val(id) { return $(id).value.trim(); }
   function need(t) { return Promise.reject(new Error(t)); }
+  /* ---- papers dropped by HR or a member ---- */
+  var drops = [];
+  var SAYS = [[/resume|biodata|\bcv\b/, "resume"], [/diploma|transcript|\btor\b/, "tor"], [/\bnbi\b/, "nbi"], [/barangay|brgy|police/, "brgy"], [/birth|\bpsa\b/, "psa"], [/licen[sc]e/, "license"], [/\bsss\b/, "sss"], [/phil ?health/, "phic"], [/pag ?ibig|hdmf/, "hdmf"], [/\btin\b|2316|1902/, "tin"], [/iq test/, "iqtest"], [/interview/, "initint"], [/recommendation/, "recoletter"], [/endorse/, "endorse"], [/drug/, "drug"], [/medical|med cert/, "med"], [/\bcoe\b|certificate of employment/, "coeemp"], [/sketch/, "sketch"], [/2x2|1x1|photo/, "photo"], [/valid id|passport|national id|umid/, "govid"], [/certificate|tesda|\bcert/, "certs"]];
+  function guess(name) { var t = name.toLowerCase().replace(/[^a-z0-9]+/g, " "), hit = SAYS.filter(function (x) { return x[0].test(t); })[0]; return hit ? hit[1] : ""; }
+  function papersWin() {
+    drops = [];
+    ask("Add documents of " + A.f.name, '<label class="drop" id="drop"><b>Drop scans and photos here, or press to choose them</b><span class="hint">Many at once. PDF, pictures, Word or Excel, up to 25 MB each.</span><input type="file" id="drop-f" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx,.xls,.xlsx,image/*,application/pdf"></label><div id="drop-l"></div>', btn("papers-go", "Save the documents", "pri"));
+    drawDrops();
+  }
+  function addDrops(files) { Array.from(files).forEach(function (f) { if (!drops.some(function (d) { return d.f.name === f.name && d.f.size === f.size; })) drops.push({ f: f, doc: guess(f.name), e: "" }); }); drawDrops(); }
+  function drawDrops() {
+    $("drop-l").innerHTML = drops.map(function (d, i) {
+      return '<div class="opt"><label for="dr' + i + '">' + esc(d.f.name) + '</label><div class="row" style="flex-wrap:nowrap"><select id="dr' + i + '" data-drop="' + i + '"><option value="">What is it?</option>' + Object.keys(A.papers).map(function (k) { return '<option value="' + k + '"' + (k === d.doc ? " selected" : "") + ">" + esc(A.papers[k]) + "</option>"; }).join("") + "</select>" + btn("undrop", "Remove", "", String(i)) + "</div>" + (d.e ? '<p class="low">' + esc(d.e) + "</p>" : "") + "</div>";
+    }).join("");
+  }
+  function saveDrops() {
+    if (!drops.length) return need("Drop or choose a file first.");
+    if (drops.some(function (d) { return !d.doc; })) return need("Pick what each document is.");
+    var id = A.id, all = drops.length, left = [];
+    return drops.reduce(function (p, d, i) {
+      return p.then(function () {
+        $("dmsg").innerHTML = '<div class="msg ok" role="status">Saving ' + (i + 1) + " of " + all + "…</div>";
+        return call({ action: "upload", id: id, title: d.f.name, size: d.f.size }).then(function (j) {
+          return fetch(j.url, { method: "PUT", credentials: "omit", headers: { "content-type": d.f.type || "application/octet-stream", "x-upsert": "true" }, body: d.f }).then(function (r) { if (!r.ok) throw new Error("The file did not upload. Try again."); return call({ action: "attach", id: id, doc: d.doc, title: d.f.name, path: j.path }); });
+        }).catch(function (err) { d.e = err.message; left.push(d); });
+      });
+    }, Promise.resolve()).then(function () {
+      if (!left.length) return saved(all === 1 ? "The document is saved." : all + " documents are saved.")();
+      drops = left; drawDrops(); return need(left.length + " of " + all + " were not saved. Press Save again.");
+    });
+  }
+  document.addEventListener("dragover", function (ev) { if ($("drop")) ev.preventDefault(); });
+  document.addEventListener("drop", function (ev) { if ($("drop")) { ev.preventDefault(); addDrops(ev.dataTransfer.files); } });
   var DO = {
+    papers: papersWin, "papers-go": saveDrops,
+    undrop: function (b) { drops.splice(+b.dataset.of, 1); drawDrops(); },
     again: function () { route(); },
     more: function () { shown += 60; drawRows(); },
     close: close,
@@ -394,7 +430,7 @@
     }
   });
   document.addEventListener("input", function (ev) { if (ev.target.id === "find") { find = ev.target.value; shown = 40; drawRows(); document.querySelectorAll("[data-tile]").forEach(function (x) { x.setAttribute("aria-pressed", String(!find && x.dataset.tile === tile)); }); } });
-  document.addEventListener("change", function (ev) { if (ev.target.id === "job") { role = ev.target.value; drawHome(); } });
+  document.addEventListener("change", function (ev) { var d = ev.target.dataset.drop; if (ev.target.id === "drop-f") { addDrops(ev.target.files); ev.target.value = ""; } else if (d) drops[+d].doc = ev.target.value; else if (ev.target.id === "job") { role = ev.target.value; drawHome(); } });
   /* back from the interview page */
   document.addEventListener("visibilitychange", function () { if (document.visibilityState !== "visible" || dlg.open || !pass || ($("say-more") && !$("say-more").hidden) || document.querySelector(".over") || document.activeElement === $("find")) return; if (A) open(A.id, true); else if (L) home(true); });
 

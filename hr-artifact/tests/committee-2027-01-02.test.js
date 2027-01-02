@@ -34,13 +34,14 @@ function world() {
   const all = (k) => Object.entries(w.docs[k]).map(([id, d]) => ({ ...copy(d), id }));
   const doc = async (k, id) => (w.docs[k] && w.docs[k][id] ? { id, ...copy(w.docs[k][id]) } : null);
   const byId = async (id) => copy(w.rows.find((r) => r.id === id)) || null;
-  w.dropped = [];
+  w.dropped = []; w.there = new Set();
   const hs = { dropFile: async (p) => { if (w.dropFails) throw new Error("storage is away"); w.dropped.push(p); }, doc, byId, byToken: async (h) => copy(w.rows.find((r) => r.token_hash === h)) || null, insert: async (r) => { w.rows.push(copy(r)); }, patch: async (row, p) => { const r = w.rows.find((x) => x.id === row.id); if (!r || r.rev !== row.rev) return null; Object.assign(r, copy(p), { rev: r.rev + 1 }); return copy(r); }, list: async () => copy(w.rows), forPerson: async (ids) => copy(w.rows.filter((r) => ids.includes(r.ref_id))), fileUrl: async (p) => "https://files.example.test/" + p };
   const store = {
     applicants: async () => all("applicants"),
     applicant: async (id) => (w.docs.applicants[id] ? { a: { ...copy(w.docs.applicants[id]), id }, at: String(w.rev[id] || 0) } : null),
     put: async (got, n) => { if (w.clash > 0) { w.clash -= 1; w.rev[n.id] = (w.rev[n.id] || 0) + 1; w.docs.applicants[n.id].notes = "HR typed this"; return false; } if (String(w.rev[n.id] || 0) !== got.at) return false; w.docs.applicants[n.id] = copy(n); w.rev[n.id] = (w.rev[n.id] || 0) + 1; return true; },
     add: async (n) => { if (w.docs.applicants[n.id]) return false; w.docs.applicants[n.id] = copy(n); return true; },
+    upload: async (p) => "https://files.example.test/put/" + p, there: async (p) => w.there.has(p),
     doc, roles: async () => all("roles"), exams: async () => all("exams"), links: async () => copy(w.rows).map((r) => ({ ...r, by: r.payload.by, score: (r.result || {}).score })), linksOf: async (id) => copy(w.rows.filter((r) => r.ref_id === id)), link: byId,
     employees: async () => copy(w.employees), tombstones: async () => ({}), access: async () => ({ pin_hash: "x", pin_version: w.pin }), fileUrl: hs.fileUrl,
   };
@@ -288,4 +289,19 @@ test("a recording can be deleted, and the paper says who did it", async () => {
   assert.equal(w.rows[0].result.audio, undefined); assert.equal(w.rows[0].result.audioGone.by, "Lim, Cora"); assert.equal(w.rows[0].result.notes, "Good");
   assert.match((await w.post("paper", { id: "a1", paper: link })).body.html, /Deleted by Lim, Cora/);
   assert.equal((await w.post("unrecord", { id: "a1", link })).status, 404);
+});
+
+test("papers are dropped on an applicant, only from that applicant's own folder", async () => {
+  const w = world();
+  assert.equal((await w.post("upload", { id: "a1", title: "x.exe", size: 5 })).status, 400);
+  assert.equal((await w.post("upload", { id: "a1", title: "x.pdf", size: 99e6 })).status, 400);
+  assert.equal((await w.post("upload", { id: "zz", title: "x.pdf", size: 5 })).status, 404);
+  const up = (await w.post("upload", { id: "a1", title: "NBI.pdf", size: 5 })).body;
+  assert.match(up.path, /^hire-a1\/\d{4}-\d{2}\//);
+  assert.equal((await w.post("attach", { id: "a1", doc: "nbi", title: "NBI.pdf", path: up.path })).status, 400, "before it arrived");
+  w.there.add(up.path); w.there.add("hire-a2/2027-01/x.pdf"); w.there.add("hire-a1/../pay.pdf");
+  for (const path of ["hire-a2/2027-01/x.pdf", "hire-a1/../pay.pdf"]) assert.equal((await w.post("attach", { id: "a1", doc: "nbi", path })).status, 400, path);
+  assert.equal((await w.post("attach", { id: "a1", doc: "nbi", title: "NBI.pdf", path: up.path })).status, 200);
+  const one = (await w.post("one", { id: "a1" })).body;
+  assert.ok(one.sheet.docs.some((d) => d.t === "NBI clearance: NBI.pdf" && d.url)); assert.ok(one.papers.nbi);
 });

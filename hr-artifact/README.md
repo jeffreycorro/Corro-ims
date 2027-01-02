@@ -350,6 +350,15 @@ Jeffrey asked for the Applicant window's data and choices on the second HR site,
 - **Jeffrey and HR sign in with their email** at `corcondev-hr.netlify.app/go.html?to=hiring` or `?to=staff` (`public/go.html`), linked from the staff page and the hiring page. It uses the HR portal's own sign-in and gives the same short door link, so no employee number or PIN is needed.
 - **Delete this recording**, under Documents, deletes the sound files for good (`unrecord`). The files go first; the interview's paper keeps who deleted them and when.
 
+## Drop box for HR papers (2027-01-02)
+
+Jeffrey: "where can HR attach and drop in drop box", "make them choose what is the uploaded document also", "all dropdown and spoon feeding". **201 Files, Drop box** (`public/hr-dropbox.js`): drop many files, pick whose each is and what it is, press File. It then lists what the 201 still lacks. HR papers do not go in the main portal's Drop box, where most office staff can open filed documents.
+
+- The lists are filled in from the file name only: the employee number in front ("1394 - RESUME.pdf") or the surname with a first name, and `guessDoc` for the document. If two people fit, it stays blank. No AI reads the papers.
+- Nothing is sent before File is pressed. Files not yet filed are lost when the page closes, after a warning.
+- On the hiring page, **Add documents** does the same for one applicant (`upload`, `attach` in `committee.js`), on the same document keys (`PAPERS`).
+- **Making the 201 from an applicant now carries the applicant's papers** to their rows (`carry`): resume, signed bio-data, photo, exams, interviews and everything under `docs`. Before this, a new 201 started with an empty checklist.
+
 ## Send to screen (2027-01-02)
 
 Jeffrey: "also aside from QR , can it be copy to screen ? so that similar to Finance ?" A paper opens by itself on an office tablet. `netlify/lib/screen.js`, `netlify/functions/screen.js`, `public/screen.html` (the tablet, `/screen`), `public/hr-screen.js` (the button). No SQL: one row of `docs` per screen, collection `hr_screens`, read only by these functions.

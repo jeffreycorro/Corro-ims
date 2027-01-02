@@ -12,7 +12,7 @@
  *                         review {id}
  *                         send {id, apply, examId, guideId}   stop {id, link}
  *                         talk {id, type, guideId}   answers {id, link}
- *                         mark {id, link, marks}   unrecord {id, link}
+ *                         mark {id, link, marks}   unrecord {id, link}   upload {id, title, size}   attach {id, doc, title, path}
  *                         screen {id, link, does: views | send | back, screen}
  *
  * HR ticks who is on the committee under Staff Training, Sign-in cards (staff
@@ -39,6 +39,7 @@ const page = require("../../public/hr-hire.js");
 const { recordHtml } = require("../lib/hire-record");
 const hireFn = require("./hire");
 const screenLib = require("../lib/screen");
+const files = require("./files");
 
 const DOCS = "/rest/v1/docs";
 const LINKS = "/rest/v1/hr_hire_links";
@@ -91,6 +92,8 @@ function defaultStore() {
     },
     async tombstones() { const r = await supabase.getDoc("meta", "employeeTombstones"); return (r && r.data && r.data.byId) || {}; },
     async access(id) { return ((await get("/rest/v1/hr_staff_access", "emp_id=eq." + enc(id) + "&select=emp_id,pin_hash,pin_version")) || [])[0] || null; },
+    async upload(path) { return (await storage.signUpload(path)).uploadUrl; },
+    async there(path) { return !!(await storage.statObject(path)); },
     async fileUrl(path) { return (await storage.signDownload(path, FILE_SECONDS)).signedUrl; },
   };
 }
@@ -217,7 +220,7 @@ function makeHandler(deps) {
       rec: { verdict: str(a.hrVerdict) || str(last.verdict), rating: str(a.hrVerdict ? a.hrRating : last.overall) || "3", notes: str(a.hrNotes) || str(last.notes), from: a.hrVerdict || !last.verdict ? "" : str(last.type || "interview") + " by " + str(last.interviewer || "HR") },
       meet: { at: str(first.at).slice(0, 16), status: str(first.status) }, said: a.committee || [], decision: a.decision || null,
       twins: lib.twins(a, got[1]), role: role ? { title: str(role.title), purpose: str(role.purpose), competencies: [].concat(role.competencies || []).map(str), quals: [].concat(role.quals || []).map(str) } : null,
-      choices: lib.choicesFor(a, role, got[3]), roles: rolesOf(got[2]), stages: lib.STAGES, sources: lib.SOURCES,
+      choices: lib.choicesFor(a, role, got[3]), papers: a.hiredEmpId ? null : lib.PAPERS, roles: rolesOf(got[2]), stages: lib.STAGES, sources: lib.SOURCES,
       links: ls.slice().reverse().map(function (l) { return { id: l.id, kind: l.kind, typed: l.kind === "interview" && l.by === "applicant", title: l.title, status: l.status, toMark: l.toMark, createdAt: l.createdAt, openedAt: l.openedAt, doneAt: l.doneAt, url: l.url }; }),
       log: ((a.desk || {}).log || []).slice(-15).reverse().map(function (c) { return { at: c.at, by: c.by, f: c.f, from: typeof c.from === "object" ? "" : str(c.from).slice(0, 80), to: typeof c.to === "object" ? "" : str(c.to).slice(0, 80) }; }),
     });
@@ -276,6 +279,21 @@ function makeHandler(deps) {
     }) });
   }
 
+  /* A file goes straight to private storage, then its path is put on the record. */
+  async function upload(body) {
+    const title = str(body.title), size = Number(body.size);
+    if (!/\.(pdf|jpe?g|png|webp|heic|docx?|xlsx?)$/i.test(title)) return bad(400, "bad_file", "Only PDF, pictures, Word and Excel files.");
+    if (!(size > 0 && size <= 25 * 1024 * 1024)) return bad(400, "bad_file", "That file is empty or over 25 MB.");
+    if (!(await store.applicant(body.id))) return gone();
+    const path = files.buildUploadPath({ parentId: "hire-" + str(body.id), title: title, now: now() });
+    return json(200, { ok: true, path: path, url: await store.upload(path) });
+  }
+  async function attachPaper(body, by) {
+    const path = str(body.path);
+    if (path.indexOf(files.parentSegment("hire-" + str(body.id)) + "/") !== 0 || /\.\.|[\\?#]/.test(path) || !(await store.there(path))) return bad(400, "bad_file", "That file did not arrive. Try again.");
+    return change(str(body.id), by, function (a) { return lib.attachPatch(a, body, today()); });
+  }
+
   async function act(who, action, body, event) {
     const id = str(body.id), by = who.name;
     if (action === "list") return list(who, event);
@@ -283,6 +301,8 @@ function makeHandler(deps) {
     if (action === "one") return one(who, event, id);
     if (action === "paper") return paper(body);
     if (action === "review") return read(who, body);
+    if (action === "upload") return upload(body);
+    if (action === "attach") return attachPaper(body, by);
     if (action === "save") { const roles = await store.roles(); return change(id, by, function (a) { return lib.editPatch(a, body.set, roles); }); }
     if (action === "rec") return change(id, by, function (a) { return lib.recPatch(a, body, by, today()); });
     if (action === "decide") return change(id, by, function (a) { return lib.decidePatch(a, body, by, today()); });
