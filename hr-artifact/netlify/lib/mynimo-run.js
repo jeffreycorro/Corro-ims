@@ -5,6 +5,7 @@
  * the timer (functions/mynimo-sync.js) and by the button (functions/mynimo.js).
  */
 
+const crypto = require("crypto");
 const supabase = require("./supabase");
 const storage = require("./supabase-storage");
 const committee = require("./committee");
@@ -15,7 +16,7 @@ const lib = require("./mynimo");
 const DOCS = "/rest/v1/docs";
 /* HR's button answers within 10 seconds. The timer has 30; Netlify calls it
    again when it has not answered in 15, and BUSY_MS turns that call away. */
-const WORK_MS = 8000, TIMER_MS = 20000, BUSY_MS = 60000;
+const WORK_MS = 8000, TIMER_MS = 20000, FILL_MS = 720000, BUSY_MS = 60000, SAVE_MS = 15000;
 const TRIES = 3;
 const BY = "Mynimo e-mail";
 
@@ -117,8 +118,14 @@ function make(deps) {
     state.busy = began;
     if (!state.since) state.since = new Date(began - lib.NEW_DAYS * day).toISOString();
     if (!state.from) state.from = new Date(began - lib.BACK_DAYS * day).toISOString();
-    await store.save("state", state);
-    let box = null, left = 0;
+    /* kept while it works, so a long look keeps its place and its "busy" */
+    const was = { on: state.n_on || 0, new: state.n_new || 0, ask: state.n_ask || 0, old: state.n_old || 0 };
+    const keep = async function () {
+      Object.keys(was).forEach(function (k) { state["n_" + k] = was[k] + done[k]; });
+      await store.save("state", state);
+    };
+    await keep();
+    let box = null, left = 0, saved = began;
     try {
       box = await open(set);
       const where = set.user.toLowerCase() + "|" + box.validity;
@@ -145,6 +152,7 @@ function make(deps) {
             }
           }
           state.last = Math.max(state.last || 0, uid);
+          if (now().getTime() - saved > SAVE_MS) { saved = state.busy = now().getTime(); state.left = todo.length - i - 1; await keep(); }
         }
       }
       state.error = "";
@@ -158,8 +166,7 @@ function make(deps) {
     state.busy = 0;
     state.left = left;
     state.at = now().toISOString();
-    ["on", "new", "ask", "old"].forEach(function (k) { state["n_" + k] = (state["n_" + k] || 0) + done[k]; });
-    await store.save("state", state);
+    await keep();
     return { on: true, done: done, left: left, error: state.error };
   }
 
@@ -200,4 +207,11 @@ function make(deps) {
   return { pick, run, view };
 }
 
-module.exports = { TIMER_MS, make };
+/* The timer hands a long list to functions/mynimo-fill-background.js. Only this
+   site can call it. */
+function fillKey() {
+  const k = process.env.SUPABASE_SERVICE_ROLE || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  return k ? crypto.createHmac("sha256", k).update("mynimo-fill").digest("hex") : "";
+}
+
+module.exports = { FILL_MS, TIMER_MS, fillKey, make };

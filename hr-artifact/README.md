@@ -375,6 +375,7 @@ Jeffrey: "can we link all documents send in mynimo to the applicant so that hr w
 - Do **not** set `HR_APPLICANTS_IMAP_*` for this. That switches on the older Pull in `applicants-email.js`, which makes an applicant out of every sender in the inbox and would put all Mynimo applicants in one record, because they share one sender address.
 - **Whose it is:** only the same e-mail address or mobile number files by itself. The same name with other contact details, two people who fit, or a closed applicant who applies again more than 30 days later waits under the button for HR to pick.
 - **First run:** looks back 60 days to fill in people already on file, and adds new people only from the last 7 days.
+- **A long list** (each e-mail takes about 4 seconds): the timer works 20 seconds, then hands the rest to `functions/mynimo-fill-background.js`, 12 minutes at a time. `busy` in the `state` row stops two from working at once.
 - Each e-mail is used once, by its Message-ID (`mynimo` on the applicant). Saved through `stamp`, so an HR screen left open cannot undo it.
 - mailparser gives no text for an HTML e-mail with an attachment; `plain` does it.
 
