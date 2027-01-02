@@ -25,6 +25,7 @@ const dailyMerge = require("../../public/hr-daily-merge");
 const printLock = require("../../public/hr-print-lock");
 const signRequest = require("../lib/sign-request");
 const hrOperator = require("../lib/hr-operator");
+const committee = require("../lib/committee");
 const dailyLog = require("../lib/daily-edit-log");
 
 /* Who a reasoned phone-time edit is filed under (2026-12-09f). */
@@ -304,6 +305,11 @@ const handler = async (event) => {
             : {}),
           ...body.data,
         };
+      }
+      if (collection === "applicants") {
+        /* what the hiring committee changed after this screen was opened stays */
+        const existing = await getDoc(collection, id);
+        payload = committee.keep(existing && existing.data, payload);
       }
       if (collection === "advances") {
         const result = await caNumbers.assignCashAdvance(

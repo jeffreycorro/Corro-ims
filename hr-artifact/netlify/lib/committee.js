@@ -1,0 +1,231 @@
+"use strict";
+
+/**
+ * The hiring committee's own page (2027-01-02), /committee on the second HR
+ * site. Jeffrey, 2 Jan 2027: "these kinds of data and choices should all be in
+ * the second page of hr so that the hiring commitee will their own page", "make
+ * the process and system for hiring very easy step by step", "with proper tiles
+ * on their status".
+ *
+ * Which step an applicant is on is nextStep in public/hr-hire.js, the same rule
+ * the HR portal uses, so both places always agree.
+ *
+ * The HR portal saves a whole applicant at once. So that a screen left open
+ * there cannot undo what was done here, every change made here is also written
+ * down on the applicant (desk.log) and put back by keep(), which db.js calls on
+ * each save of an applicant.
+ */
+
+const { signSession, verifySession, sessionSecret } = require("./session");
+const hire = require("./hire");
+const page = require("../../public/hr-hire.js");
+
+const MEMBERS = "hiringCommittee"; /* docs meta/hiringCommittee {ids} */
+const STAGES = ["Applied", "Screening", "Shortlisted", "On Hold", "Written Exam", "Interview", "Background Check", "Final Interview", "Offer", "Hired", "Rejected"];
+const SOURCES = ["Walk-in", "Email", "Referral", "Facebook / Online", "JobStreet", "PESO / LGU", "School", "Agency"]; /* appEditor in index.html */
+const TILES = [
+  { k: "send", t: "Send the link", d: "Bio-data, exam and questions in one link" },
+  { k: "answer", t: "Answering", d: "Waiting for the applicant, or an exam to mark" },
+  { k: "interview", t: "Interview", d: "Answers are in. Interview them" },
+  { k: "rec", t: "Recommend", d: "Interviewed. Write the recommendation" },
+  { k: "final", t: "Final interview", d: "Recommended. Ready for the final" },
+  { k: "decide", t: "Decide", d: "Final interview done. Hire or not" },
+  { k: "offer", t: "To hire", d: "Accepted. HR makes the 201" },
+  { k: "follow", t: "Follow up", d: "Did not come, or did not pass" },
+  { k: "hold", t: "On hold", d: "Kept for later" },
+  { k: "old", t: "Older applicants", d: "No movement for 60 days" },
+  { k: "closed", t: "Closed", d: "Hired, not hired or archived" },
+];
+const NEXT = {
+  send: ["Send the link", "Send one link. The applicant does the bio-data with a photo, then the exam, then the interview questions."],
+  wait: ["Show the link", "The applicant is still answering. Show the QR again, or interview now if they are already here."],
+  mark: ["Mark the exam", "The applicant typed some exam answers. Give each one its points."],
+  talk: ["Start the interview", "The answers are in. What the applicant typed shows beside each question."],
+  enter: ["Continue the interview", "An interview was started. Go back to it. What was typed is saved."],
+  rec: ["Write the recommendation", "The interview is done. What the interviewer said is filled in for you."],
+  final: ["Start the final interview", "Everything is ready. Press this when the applicant is in front of the one who decides."],
+  decide: ["Decide", "The final interview is finished. Hire, keep for later, or do not hire."],
+  follow: ["Interview again or close", "The applicant did not come to the interview, or did not pass it."],
+  offer: ["Waiting for HR", "HR opens this applicant in the HR portal and presses Hire and create the 201."],
+  hold: ["Put back in the process", "This applicant is kept for later."],
+  none: ["Closed", "There is nothing to do."],
+};
+const OLD_MS = 60 * 86400000;
+const LOG_MAX = 40;
+const STEPS = ["send", "answer", "interview", "rec", "final", "decide"];
+/* What the page may change directly, with the longest text each may hold. */
+const EDIT = { name: 160, roleId: 60, stage: 40, appliedOn: 10, source: 60, expected: 120, mobile: 40, email: 160 };
+const OPINIONS = ["Hire", "Not sure", "Do not hire"];
+
+function str(v) { return v == null ? "" : String(v); }
+function line(v, max) { return str(v).replace(/[\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max || 200); }
+function block(v, max) { return str(v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim().slice(0, max || 4000); }
+function fail(status, code, error) { return { status: status, error: { code: code, error: error } }; }
+function same(a, b) { return JSON.stringify(a == null ? "" : a) === JSON.stringify(b == null ? "" : b); }
+
+/* ---- who gets in ---- */
+
+const PASS_MS = { door: 2 * 60000, pass: 8 * 3600000 };
+function passKey(secret) { const base = secret || sessionSecret(); return base ? hire.sha256("hr-committee:" + base) : ""; }
+/* who: {emp, pv, name}. No emp for Jeffrey and HR, who come from the HR portal. */
+function newPass(kind, who, now, secret) {
+  return signSession({ kind: "committee-" + kind, emp: str(who.emp), pv: who.pv == null ? 0 : who.pv, by: line(who.name, 120) || "HR", exp: now.getTime() + PASS_MS[kind] }, passKey(secret));
+}
+function readPass(token, kind, now, secret) {
+  const p = verifySession(str(token), passKey(secret));
+  return p && p.exp > now.getTime() && p.kind === "committee-" + kind ? { emp: str(p.emp), pv: p.pv, name: line(p.by, 120) } : null;
+}
+function isMember(doc, empId) { return !!empId && Array.isArray((doc || {}).ids) && doc.ids.indexOf(empId) >= 0; }
+function setMember(doc, empId, on) {
+  const ids = (Array.isArray((doc || {}).ids) ? doc.ids : []).filter(function (x) { return x !== empId; });
+  return Object.assign({}, doc, { ids: on ? ids.concat([empId]) : ids });
+}
+
+/* ---- where each applicant is ---- */
+
+function placeOf(a, links, now) {
+  const stage = str(a.stage).trim();
+  if (/^(hired|rejected|archived)$/i.test(stage)) return { tile: "closed", k: "none" };
+  if (/^offer$/i.test(stage)) return { tile: "offer", k: "offer" };
+  if (/^on hold$/i.test(stage)) return { tile: "hold", k: "hold" };
+  const n = page.nextStep(a, links);
+  const k = n.k === "decide" && !page.progressOf(a, links).finished ? "follow" : n.k;
+  const tile = { wait: "answer", mark: "answer", talk: "interview", enter: "interview" }[k] || k;
+  const moved = Math.max.apply(null, [a.appliedOn, (a.initialInterview || {}).at, (a.desk || {}).at, a.hrOn].concat(links.map(function (l) { return l.createdAt; })).map(function (d) { return Date.parse(str(d)) || 0; }));
+  if (moved && moved < now.getTime() - OLD_MS) return { tile: "old", k: k, id: n.id };
+  return { tile: tile, k: k, id: n.id };
+}
+
+function rowOf(a, links, now) {
+  const p = placeOf(a, links, now), first = a.initialInterview || {};
+  return { id: a.id, name: line(a.name, 160) || "No name yet", position: line(a.position, 120), stage: line(a.stage, 40) || "Applied", on: str(a.appliedOn).slice(0, 10), tile: p.tile, next: NEXT[p.k][0],
+    meet: /^(scheduled|rescheduled)$/i.test(str(first.status)) && Date.parse(str(first.at)) > now.getTime() - 86400000 ? str(first.at).slice(0, 16) : "", hr: line(a.hrVerdict, 80), ai: line(a.aiVerdict, 80), digits: str(a.mobile).replace(/\D/g, "").slice(-10) };
+}
+
+/* Everyone who looks like the same person: same number, e-mail or name. */
+function twins(a, list) {
+  return list.filter(function (x) { return x.id !== a.id && (page.sameAs(a, [x]) || (str(a.email).trim() && str(a.email).trim().toLowerCase() === str(x.email).trim().toLowerCase())); })
+    .map(function (x) { return { id: x.id, name: line(x.name, 160), position: line(x.position, 120), stage: line(x.stage, 40) || "Applied", on: str(x.appliedOn).slice(0, 10) }; })
+    .sort(function (x, y) { return x.on < y.on ? 1 : -1; }).slice(0, 10);
+}
+
+/* ---- changing an applicant ---- */
+
+const QUIET = ["desk", "committee", "exams", "interviews", "written", "aiReview", "aiSummary", "aiVerdict", "aiOn", "application", "id"];
+/* Writes down what changed between two copies. */
+function stamp(before, after, by, now) {
+  const old = before.desk || {}, at = now.toISOString();
+  const add = Object.keys(after).filter(function (k) { return QUIET.indexOf(k) < 0 && !same(before[k], after[k]); })
+    .map(function (k) { return { at: at, by: line(by, 120), f: k, from: before[k] == null ? "" : before[k], to: after[k] }; });
+  return Object.assign({}, after, { desk: { at: at, log: (old.log || []).concat(add).slice(-LOG_MAX) } });
+}
+
+/* One whole save from the HR portal, over what is stored. A copy that was
+   opened before the last change made here gets that change back, except where
+   HR typed something else in the same box. */
+function keep(stored, payload) {
+  if (!stored || !stored.desk || !payload || typeof payload !== "object") return payload;
+  const seen = str((payload.desk || {}).at);
+  const out = Object.assign({}, payload, { desk: stored.desk });
+  if (stored.committee) out.committee = stored.committee;
+  if (seen >= str(stored.desk.at)) return out;
+  (stored.desk.log || []).forEach(function (c) { if (c.at > seen && same(out[c.f], c.from)) out[c.f] = c.to; });
+  ["exams", "interviews", "written"].forEach(function (k) {
+    const mine = Array.isArray(out[k]) ? out[k] : [];
+    const lost = (Array.isArray(stored[k]) ? stored[k] : []).filter(function (x) { return x && x.linkId && !mine.some(function (y) { return y && y.linkId === x.linkId; }); });
+    if (lost.length) out[k] = mine.concat(lost);
+  });
+  if (stored.application && !out.application) out.application = stored.application;
+  if (stored.aiReview && str((out.aiReview || {}).at) < str(stored.aiReview.at)) return page.fileReview(out, stored.aiReview, str(stored.aiOn));
+  return out;
+}
+
+/* What the boxes on the page may change. */
+function editPatch(a, set, roles) {
+  const n = Object.assign({}, a);
+  for (const k of Object.keys(set || {})) {
+    if (!Object.prototype.hasOwnProperty.call(EDIT, k)) return fail(400, "bad_request", "That cannot be changed here.");
+    const v = line(set[k], EDIT[k]);
+    if (k === "name" && !v) return fail(400, "bad_request", "Type the name.");
+    if (k === "stage" && v !== str(a.stage) && (STAGES.indexOf(v) < 0 || v === "Hired")) return fail(400, "bad_request", "HR marks a person Hired when the 201 is made.");
+    if (k === "appliedOn" && v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return fail(400, "bad_request", "Choose the date again.");
+    if (k === "roleId" && v !== str(a.roleId)) {
+      const r = roles.filter(function (x) { return x.id === v; })[0];
+      if (v && !r) return fail(400, "bad_request", "That role is no longer on the list.");
+      if (r) { n.position = str(r.title); if (r.dept) n.dept = r.dept; }
+    }
+    n[k] = v;
+  }
+  if (/^hired$/i.test(str(a.stage)) && n.stage !== a.stage) return fail(409, "done", "This person is already hired. Changes go through the 201 in the HR portal.");
+  return { status: 200, next: n };
+}
+
+function recPatch(a, body, by, today) {
+  const why = block(body.why), rate = line(body.rating, 1);
+  if (hire.VERDICTS.indexOf(str(body.verdict)) < 0) return fail(400, "bad_request", "Choose if you recommend this person.");
+  if (!why) return fail(400, "bad_request", "Write why, in one or two sentences.");
+  if (!/^[1-5]$/.test(rate)) return fail(400, "bad_request", "Choose a rating.");
+  if (body.go === true && !/^Recommend/.test(body.verdict)) return fail(400, "bad_request", "You chose \u201c" + body.verdict + "\u201d. Press Save only, or change your answer.");
+  return { status: 200, next: Object.assign({}, a, { hrVerdict: body.verdict, hrRating: rate, hrNotes: why, hrBy: line(by, 120), hrOn: today }, body.go === true ? { stage: "Final Interview" } : {}) };
+}
+
+const DECIDE = { hire: "Offer", hold: "On Hold", no: "Rejected", back: "Shortlisted" };
+function decidePatch(a, body, by, today) {
+  const to = DECIDE[str(body.how)], why = block(body.why, 1000);
+  if (!to) return fail(400, "bad_request", "Choose what to do.");
+  if (/^hired$/i.test(str(a.stage))) return fail(409, "done", "This person is already hired.");
+  if (body.how === "no" && !why) return fail(400, "bad_request", "Write why, in one sentence. Only HR and the committee see it.");
+  return { status: 200, next: Object.assign({}, a, { stage: to }, body.how === "back" ? {} : { decision: { how: body.how, why: why, by: line(by, 120), on: today } }) };
+}
+
+/* A new date for the interview, kept the way Recruitment keeps one
+   (moveDatedInterview in hr-recruit.js). */
+function meetPatch(a, body, by, now) {
+  const at = str(body.at).slice(0, 16), was = a.initialInterview && typeof a.initialInterview === "object" ? a.initialInterview : {};
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(at)) return fail(400, "bad_request", "Choose the date and the time.");
+  if (Date.parse(at + ":00+08:00") < now.getTime() - 3600000) return fail(400, "bad_request", "That time has passed. Choose a later one.");
+  const iv = Object.assign({ interviewer: "", notes: "" }, was, { at: at, status: was.at ? "Rescheduled" : "Scheduled", updatedAt: now.toISOString() });
+  if (was.at && was.at !== at) {
+    iv.reschedules = (was.reschedules || []).concat([{ from: was.at, to: at, reason: line(body.reason, 200), by: line(by, 120), at: now.toISOString() }]);
+    iv.originalAt = was.originalAt || was.at;
+  }
+  return { status: 200, next: Object.assign({}, a, { initialInterview: iv }, /^(|applied|screening|shortlisted|on hold|written exam)$/i.test(str(a.stage).trim()) ? { stage: "Interview" } : {}) };
+}
+
+/* One opinion for each member; a new one takes the place of their old one. */
+function sayPatch(a, body, who, now) {
+  if (OPINIONS.indexOf(str(body.say)) < 0) return fail(400, "bad_request", "Choose one of the three.");
+  const id = who.emp || "hr:" + who.name;
+  return { status: 200, next: Object.assign({}, a, { committee: (a.committee || []).filter(function (x) { return x && x.id !== id; }).concat([{ id: id, by: line(who.name, 120), say: body.say, note: block(body.note, 1000), at: now.toISOString() }]).slice(-20) }) };
+}
+
+/* ---- choices for the one link ---- */
+
+function sittable(x) { return x && x.kind === "exam" && !x.programme && x.audience !== "staff" && ((x.items || []).length || (x.written || []).length); }
+/* index.html gatedRole and assignedForm */
+function testNeeded(r) { return !!r && (r.examRequired === true || (r.examRequired !== false && ["Admin", "Accounting", "HR", "Procurement"].indexOf(r.dept) >= 0)); }
+function examFor(a, role, exams) {
+  const list = exams.filter(sittable);
+  const own = ((role || {}).examIds || []).filter(function (id) { return list.some(function (x) { return x.id === id; }); })[0];
+  if (own) return own;
+  const forms = list.filter(function (x) { return x.form && /Aptitude/i.test(x.title); }).sort(function (x, y) { return str(x.form).localeCompare(str(y.form)); });
+  if (!forms.length) return "";
+  const kept = forms.filter(function (x) { return x.id === a.formId; })[0];
+  let h = 0;
+  for (const c of str(a.id || a.name)) h = (h * 31 + c.charCodeAt(0)) % 9973;
+  return (kept || forms[h % forms.length]).id;
+}
+/* The role's own final script, or one that fits; hr-hire.js finalGuide. */
+function finalGuide(a, role, all) {
+  const list = all.filter(function (x) { return x.kind === "guide" && /\bfinal\b/i.test(str(x.title)) && (x.items || []).length; }), job = str(a.position).toLowerCase();
+  const pick = function (f) { return list.filter(f)[0]; };
+  return (pick(function (x) { return x.id === (role || {}).finalGuideId; }) || pick(function (x) { return job && str(x.title).toLowerCase().indexOf(job) >= 0; }) || pick(function (x) { return /management|general|all positions/i.test(str(x.title)); }) || hire.FINAL_GUIDE).id;
+}
+function choicesFor(a, role, all) {
+  const name = function (x) { return { id: x.id, title: line(x.title) }; };
+  const abc = function (x, y) { return x.title.localeCompare(y.title); };
+  const guides = all.filter(function (x) { return x.kind === "guide" && (x.items || []).length; });
+  return { exams: all.filter(sittable).map(name).sort(abc), exam: examFor(a, role, all), own: ((role || {}).examIds || []).some(function (id) { return all.some(function (x) { return x.id === id && sittable(x); }); }), guides: guides.map(name).sort(abc), guide: page.guideFor(a, role || {}, guides), test: role ? (a.examWaived ? "waived" : testNeeded(role) ? "needed" : "no") : "" };
+}
+
+module.exports = { MEMBERS, NEXT, OPINIONS, SOURCES, STAGES, STEPS, TILES, choicesFor, decidePatch, editPatch, finalGuide, isMember, keep, meetPatch, newPass, placeOf, readPass, recPatch, rowOf, sayPatch, setMember, stamp, twins };
