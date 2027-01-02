@@ -69,6 +69,10 @@
 [functions.hire]
   timeout = 26
 
+# The hiring committee's page on the second site (2027-01-02)
+[functions.committee]
+  timeout = 26
+
 # Staff site: handbook, training and exams (2026-12-30)
 [functions.staff]
   timeout = 26

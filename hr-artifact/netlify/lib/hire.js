@@ -349,6 +349,7 @@ function sheetOf(applicant, rows) {
     photo: last("photo", a.photoLink), languages: line(f.languages, 160), certs: (sent.certs || []).length, interviews: interviews,
     initial: first.status && !/^scheduled$/i.test(first.status) || first.notes ? { status: line(first.status, 40), on: str(first.at).slice(0, 10), by: line(first.interviewer, 120), notes: block(first.notes, 2000) } : null,
     hr: a.hrVerdict || a.hrNotes ? { verdict: line(a.hrVerdict, 80), rating: a.hrVerdict ? line(a.hrRating, 4) : "", notes: block(a.hrNotes, 4000), by: line(a.hrBy, 120) } : null,
+    committee: (a.committee || []).filter(Boolean).map(function (x) { return { by: line(x.by, 120), say: line(x.say, 20), note: block(x.note, 1000) }; }),
     background: (a.background || []).filter(function (b) { return b && b.company; }).map(function (b) { return { company: line(b.company, 200), result: block(b.result, 1000), leaving: block(b.leaving, 1000) }; }), finalNote: block(a.rffiNote, 1000),
     docs: docsOf(a, done),
     position: line(a.position || f.position, 120), mobile: line(a.mobile || f.mobile, 60), email: line(a.email || f.email, 160), address: line(f.address, 400),
