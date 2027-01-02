@@ -1129,6 +1129,8 @@
     /* after hr-disburse.js: the 13th month pay files its own request for approval (2026-12-15c) */
     loadCompanion("/hr-13th.js", "data-hr-13th");
     loadCompanion("/hr-email-applicants.js", "data-hr-email-applicants");
+    /* after hr-email-applicants.js: takes the place of its button (2027-01-02) */
+    loadCompanion("/hr-mynimo.js", "data-hr-mynimo");
     loadCompanion("/hr-form-drive-import.js", "data-hr-form-drive-import");
     loadCompanion("/hr-onboarding-links.js", "data-hr-onboarding-links");
     loadCompanion("/hr-ask-leave.js", "data-hr-ask-leave");

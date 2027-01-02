@@ -361,6 +361,18 @@ Jeffrey: "where can HR attach and drop in drop box", "make them choose what is t
 - On the hiring page, **Add documents** does the same for one applicant (`upload`, `attach` in `committee.js`), on the same document keys (`PAPERS`).
 - **Making the 201 from an applicant now carries the applicant's papers** to their rows (`carry`): resume, signed bio-data, photo, exams, interviews and everything under `docs`. Before this, a new 201 started with an empty checklist.
 
+## Applications sent through Mynimo (2027-01-02)
+
+Jeffrey: "can we link all documents send in mynimo to the applicant so that hr wont upload it anymore", "and just let them other documents". Mynimo sends one e-mail per application from `applicants@mynimo.com`, with the resume attached. The portal reads the mailbox every 15 minutes and puts the files on the applicant, so **Add their papers** counts as done. HR adds only what Mynimo does not carry, such as the valid ID and driver's license.
+
+- Rules: `netlify/lib/mynimo.js`. Mailbox: `netlify/lib/mynimo-mail.js` (read only, nothing is marked or moved). One look: `netlify/lib/mynimo-run.js`, from the timer `functions/mynimo-sync.js` and from HR's button `functions/mynimo.js`. Page: `public/hr-mynimo.js`, the **Mynimo** button on Recruitment, Pipeline. No SQL: `docs` collection `hr_mynimo` (`state`, and one row per e-mail HR must answer), read only by these functions.
+- **Connect it:** `HR_MYNIMO_MAIL_USER` and `HR_MYNIMO_MAIL_PASS` (an app password) on corcondev-hr, Functions, then publish again. `HR_MYNIMO_MAIL_HOST` only for another server: an address at gmail.com uses `imap.gmail.com`, any other `imap.titan.email`. Until then nothing runs.
+- Do **not** set `HR_APPLICANTS_IMAP_*` for this. That switches on the older Pull in `applicants-email.js`, which makes an applicant out of every sender in the inbox and would put all Mynimo applicants in one record, because they share one sender address.
+- **Whose it is:** only the same e-mail address or mobile number files by itself. The same name with other contact details, two people who fit, or a closed applicant who applies again more than 30 days later waits under the button for HR to pick.
+- **First run:** looks back 60 days to fill in people already on file, and adds new people only from the last 7 days.
+- Each e-mail is used once, by its Message-ID (`mynimo` on the applicant). Saved through `stamp`, so an HR screen left open cannot undo it.
+- mailparser gives no text for an HTML e-mail with an attachment; `plain` does it.
+
 ## Send to screen (2027-01-02)
 
 Jeffrey: "also aside from QR , can it be copy to screen ? so that similar to Finance ?" A paper opens by itself on an office tablet. `netlify/lib/screen.js`, `netlify/functions/screen.js`, `public/screen.html` (the tablet, `/screen`), `public/hr-screen.js` (the button). No SQL: one row of `docs` per screen, collection `hr_screens`, read only by these functions.
