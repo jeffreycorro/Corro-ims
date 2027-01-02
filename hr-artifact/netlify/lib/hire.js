@@ -683,7 +683,7 @@ function summary(row, origin, secret, now) {
   const old = row.kind === "interview" && str(row.by || (row.payload || {}).by) === "applicant" && row.status !== "Done";
   const live = !old && (row.status === "Started" || (row.status === "Open" && Date.parse(row.expires_at) > now.getTime()));
   return {
-    id: row.id, kind: row.kind, by: str(row.by || (row.payload || {}).by), refId: str(row.ref_id), name: str(row.person_name), title: str(row.title),
+    id: row.id, kind: row.kind, by: str(row.by || (row.payload || {}).by), refId: str(row.ref_id), name: str(row.person_name), title: str(row.title), examId: str((row.payload || {}).examId),
     status: old ? "Stopped" : row.status === "Open" && !live ? "Expired" : row.status,
     createdAt: str(row.created_at), openedAt: str(row.opened_at), startedAt: str(row.started_at), doneAt: str(row.done_at), filedAt: str(row.filed_at),
     url: live ? linkOf(row, origin, secret) : "",

@@ -218,7 +218,7 @@ function makeHandler(deps) {
     return json(200, {
       ok: true, me: who.name, id: a.id, tile: at.tile, k: at.k, link: at.id || "", next: was ? lib.hiredText(was) : lib.NEXT[at.k],
       missing: a.hiredEmpId ? [] : page.missingPapers(a), needs: ["govid"].concat(/driver|operator/i.test(str(a.position)) ? ["license"] : []),
-      steps: { papers: page.papersIn(a), send: !!(p.apply.done || p.talked || p.judged), answer: !!((p.apply.done && (p.exam.done || p.examined) && !p.mark) || p.talked || p.judged), interview: p.talked, rec: p.judged, final: p.finished, decide: /^(offer|hired|rejected)$/i.test(str(a.stage)) },
+      steps: { papers: page.papersIn(a), send: !!(p.apply.done || p.apply.open || p.exam.open || p.talked || p.judged), answer: !!((p.apply.done && (p.exam.done || p.examined) && !p.mark) || p.talked || p.judged), interview: p.talked, rec: p.judged, final: p.finished, decide: /^(offer|hired|rejected)$/i.test(str(a.stage)) },
       board: at.tile === "offer" ? at.k : a.hiredEmpId && (a.decision || {}).how === "hire" ? page.boardStep(a, mine).k : "",
       part: { apply: !!p.apply.done, exam: !!p.exam.done || p.examined },
       f: { name: str(a.name), roleId: str(a.roleId), position: str(a.position), stage: str(a.stage) || "Applied", appliedOn: str(a.appliedOn).slice(0, 10), source: str(a.source), expected: str(a.expected), mobile: str(a.mobile), email: str(a.email), hired: /^hired$/i.test(str(a.stage)) },
@@ -228,7 +228,7 @@ function makeHandler(deps) {
       hr: !who.emp, mySay: ((a.committee || []).filter(function (x) { return x && x.id === lib.sayer(who); })[0] || {}).say || "", meet: { at: str(first.at).slice(0, 16), status: str(first.status), final: final }, said: a.committee || [], decision: a.decision || null,
       twins: lib.twins(a, got[1]), role: role ? { title: str(role.title), purpose: str(role.purpose), competencies: [].concat(role.competencies || []).map(str), quals: [].concat(role.quals || []).map(str) } : null,
       choices: lib.choicesFor(a, role, got[3]), papers: a.hiredEmpId ? null : lib.PAPERS, close: a.hiredEmpId || /^(hired|rejected|archived)$/i.test(str(a.stage).trim()) ? null : lib.CLOSE.map(function (x) { return x.k; }), reopen: !a.hiredEmpId && /^(rejected|archived)$/i.test(str(a.stage).trim()), roles: rolesOf(got[2]), stages: lib.STAGES, sources: lib.SOURCES,
-      links: ls.slice().reverse().map(function (l) { return { id: l.id, kind: l.kind, typed: l.kind === "interview" && l.by === "applicant", title: l.title, status: l.status, toMark: l.toMark, createdAt: l.createdAt, openedAt: l.openedAt, doneAt: l.doneAt, url: l.url }; }),
+      links: ls.slice().reverse().map(function (l) { return { id: l.id, kind: l.kind, typed: l.kind === "interview" && l.by === "applicant", title: l.title, examId: l.examId, status: l.status, toMark: l.toMark, createdAt: l.createdAt, openedAt: l.openedAt, doneAt: l.doneAt, url: l.url }; }),
       log: ((a.desk || {}).log || []).slice(-15).reverse().map(function (c) { return { at: c.at, by: c.by, f: c.f, from: typeof c.from === "object" ? "" : str(c.from).slice(0, 80), to: typeof c.to === "object" ? "" : str(c.to).slice(0, 80) }; }),
     });
   }
