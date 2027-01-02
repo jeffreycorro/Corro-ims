@@ -43,7 +43,7 @@ const files = require("./files");
 
 const DOCS = "/rest/v1/docs";
 const LINKS = "/rest/v1/hr_hire_links";
-const LIST_FIELDS = ["name", "position", "roleId", "stage", "appliedOn", "mobile", "email", "initialInterview", "hrVerdict", "hrOn", "aiVerdict", "hiredEmpId", "hiredOn", "decision", "docs", "resumeLink", "noPapers", "desk>at"];
+const LIST_FIELDS = ["name", "position", "roleId", "stage", "appliedOn", "mobile", "email", "initialInterview", "hrVerdict", "hrOn", "aiVerdict", "hiredEmpId", "hiredOn", "decision", "docs", "resumeLink", "noPapers", "hrRating", "expected", "committee", "finalInterview", "desk>at"];
 const FILE_SECONDS = 8 * 3600;
 
 function enc(v) { return encodeURIComponent(String(v == null ? "" : v)); }
@@ -190,8 +190,8 @@ function makeHandler(deps) {
     if (await fileAll(who, event, got[1])) got = (await Promise.all([store.applicants(), store.links()])).concat([got[2], got[3]]);
     const by = {};
     got[1].forEach(function (r) { if (r.ref_id) (by[r.ref_id] = by[r.ref_id] || []).push(brief(r, event)); });
-    const rows = lib.oncePerPerson(got[0].map(function (a) { return lib.rowOf(a, (by[a.id] || []).concat(by[a.hiredEmpId] || []), now(), got[3]); })).sort(function (x, y) { return x.on < y.on ? 1 : x.on > y.on ? -1 : x.name.localeCompare(y.name); });
-    return json(200, { ok: true, me: who.name, tiles: lib.TILES, rows: rows, roles: rolesOf(got[2]), sources: lib.SOURCES });
+    const rows = lib.oncePerPerson(got[0].map(function (a) { return lib.rowOf(a, (by[a.id] || []).concat(by[a.hiredEmpId] || []), now(), got[3], lib.sayer(who)); })).sort(function (x, y) { return x.on < y.on ? 1 : x.on > y.on ? -1 : x.name.localeCompare(y.name); });
+    return json(200, { ok: true, me: who.name, today: today(), tiles: lib.TILES, rows: rows, roles: rolesOf(got[2]), sources: lib.SOURCES });
   }
   function rolesOf(all) { return all.filter(function (r) { return str(r.title).trim(); }).map(function (r) { return { id: r.id, title: str(r.title) }; }).sort(function (x, y) { return x.title.localeCompare(y.title); }); }
 
@@ -205,10 +205,11 @@ function makeHandler(deps) {
     const ls = rows.map(function (r) { return brief(r, event); }), was = page.hiredAmong(a, got[1], got[4]), at = was ? { tile: "closed", k: "none" } : lib.placeOf(a, ls.concat(mine), now()), p = page.progressOf(a, ls);
     const sheet = hire.sheetOf(a, rows), input = review.inputOf(a, rows, role);
     const signed = async function (path) { try { return await store.fileUrl(path); } catch (e) { return ""; } };
+    const mineDocs = a.hiredEmpId ? {} : lib.uploaded(a);
     const face = /^\/\.netlify\/functions\/files\?path=([^&#]+)$/.exec(sheet.photo);
     if (face) sheet.photo = await signed(hire.safePath(decodeURIComponent(face[1])));
-    await Promise.all(sheet.docs.map(async function (d) { if (d.path) { d.pic = /\.(jpe?g|png|webp)$/i.test(d.path); d.url = await signed(d.path); delete d.path; } }));
-    const last = (a.interviews || []).slice(-1)[0] || {}, first = a.initialInterview || {};
+    await Promise.all(sheet.docs.map(async function (d) { if (d.path) { const u = "/.netlify/functions/files?path=" + encodeURIComponent(d.path); if (mineDocs[u]) { d.fix = lib.fileRef(u); d.row = mineDocs[u]; } d.pic = /\.(jpe?g|png|webp)$/i.test(d.path); d.url = await signed(d.path); delete d.path; } }));
+    const last = (a.interviews || []).slice(-1)[0] || {}, final = at.k === "final" || at.k === "decide", first = (final ? a.finalInterview : a.initialInterview) || {};
     return json(200, {
       ok: true, me: who.name, id: a.id, tile: at.tile, k: at.k, link: at.id || "", next: was ? lib.hiredText(was) : lib.NEXT[at.k],
       missing: a.hiredEmpId ? [] : page.missingPapers(a), needs: ["govid"].concat(/driver|operator/i.test(str(a.position)) ? ["license"] : []),
@@ -219,7 +220,7 @@ function makeHandler(deps) {
       sheet: sheet,
       review: a.aiReview && a.aiReview.comment ? a.aiReview : null, fresh: !!(a.aiReview && a.aiReview.basis === review.basisOf(input)), canReview: !!input,
       rec: { verdict: str(a.hrVerdict) || str(last.verdict), rating: str(a.hrVerdict ? a.hrRating : last.overall) || "3", notes: str(a.hrNotes) || str(last.notes), from: a.hrVerdict || !last.verdict ? "" : str(last.type || "interview") + " by " + str(last.interviewer || "HR") },
-      meet: { at: str(first.at).slice(0, 16), status: str(first.status) }, said: a.committee || [], decision: a.decision || null,
+      hr: !who.emp, mySay: ((a.committee || []).filter(function (x) { return x && x.id === lib.sayer(who); })[0] || {}).say || "", meet: { at: str(first.at).slice(0, 16), status: str(first.status), final: final }, said: a.committee || [], decision: a.decision || null,
       twins: lib.twins(a, got[1]), role: role ? { title: str(role.title), purpose: str(role.purpose), competencies: [].concat(role.competencies || []).map(str), quals: [].concat(role.quals || []).map(str) } : null,
       choices: lib.choicesFor(a, role, got[3]), papers: a.hiredEmpId ? null : lib.PAPERS, close: a.hiredEmpId || /^(hired|rejected|archived)$/i.test(str(a.stage).trim()) ? null : lib.CLOSE.map(function (x) { return x.k; }), reopen: !a.hiredEmpId && /^(rejected|archived)$/i.test(str(a.stage).trim()), roles: rolesOf(got[2]), stages: lib.STAGES, sources: lib.SOURCES,
       links: ls.slice().reverse().map(function (l) { return { id: l.id, kind: l.kind, typed: l.kind === "interview" && l.by === "applicant", title: l.title, status: l.status, toMark: l.toMark, createdAt: l.createdAt, openedAt: l.openedAt, doneAt: l.doneAt, url: l.url }; }),
@@ -320,6 +321,8 @@ function makeHandler(deps) {
     if (action === "close") return closeOne(who, body, event);
     if (action === "reopen") return change(id, by, function (a) { return lib.reopenPatch(a); });
     if (action === "say") return change(id, by, function (a) { return lib.sayPatch(a, body, who, now()); });
+    if (action === "refile") return change(id, by, function (a) { return lib.refilePatch(a, body, today()); });
+    if (action === "background") return change(id, by, function (a) { return lib.backgroundPatch(a, body); });
     if (action === "meet") return change(id, by, function (a) { return lib.meetPatch(a, body, by, now()); });
     if (action === "send") return (await viaHire(who, event, { action: "packet", refId: id, apply: body.apply === true, examId: body.examId })).raw;
     if (action === "talk") {
