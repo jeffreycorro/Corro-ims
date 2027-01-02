@@ -77,7 +77,7 @@ test("files by itself only when the e-mail or mobile is the same", async functio
   assert.equal(how([person({ name: "Cruz, Ben", mobile: "0918 111 1111" })]), "new");
 });
 
-test("the resume lands on the applicant, counts as their papers, and only once", async function () {
+test("the resume lands on the applicant, once, and the valid ID is still asked for", async function () {
   const w = world([person({})], [raw({})]);
   assert.deepEqual((await w.api.run()).done, { on: 1, new: 0, ask: 0, old: 0 });
   const a = w.docs.a_1.a, path = Object.keys(w.files)[0];
@@ -87,7 +87,8 @@ test("the resume lands on the applicant, counts as their papers, and only once",
   assert.equal(a.stage, "Interview");
   assert.equal(a.name, "Reyes, Ana S.");
   assert.equal(a.email, "ana@example.com");
-  assert.ok(page.papersIn(a));
+  assert.equal(page.papersIn(a), false);
+  assert.ok(page.papersIn(Object.assign({}, a, { docs: Object.assign({ govid: a.docs.resume, license: a.docs.resume }, a.docs) })));
   assert.ok(a.desk.log.some(function (c) { return c.f === "docs" && c.by === "Mynimo e-mail"; }), "an HR screen left open cannot undo it");
   w.rows.state.last = 0;
   assert.deepEqual((await w.api.run()).done, { on: 0, new: 0, ask: 0, old: 0 });

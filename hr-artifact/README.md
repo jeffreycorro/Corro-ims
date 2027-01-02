@@ -363,7 +363,7 @@ Jeffrey: "where can HR attach and drop in drop box", "make them choose what is t
 
 ## Applications sent through Mynimo (2027-01-02)
 
-Jeffrey: "can we link all documents send in mynimo to the applicant so that hr wont upload it anymore", "and just let them other documents". Mynimo sends one e-mail per application from `applicants@mynimo.com`, with the resume attached. The portal reads the mailbox every 15 minutes and puts the files on the applicant, so **Add their papers** counts as done. HR adds only what Mynimo does not carry, such as the valid ID and driver's license.
+Jeffrey: "can we link all documents send in mynimo to the applicant so that hr wont upload it anymore", "and just let them other documents". Mynimo sends one e-mail per application from `applicants@mynimo.com`, with the resume attached. The portal reads the mailbox every 15 minutes and puts the files on the applicant. HR adds only what Mynimo does not carry: **Add their papers** stays open until the valid ID is in (and the driver's license, for a driver or operator).
 
 - Rules: `netlify/lib/mynimo.js`. Mailbox: `netlify/lib/mynimo-mail.js` (read only, nothing is marked or moved). One look: `netlify/lib/mynimo-run.js`, from the timer `functions/mynimo-sync.js` and from HR's button `functions/mynimo.js`. Page: `public/hr-mynimo.js`, the **Mynimo** button on Recruitment, Pipeline. No SQL: `docs` collection `hr_mynimo` (`state`, and one row per e-mail HR must answer), read only by these functions.
 - **Connect it:** `HR_MYNIMO_MAIL_USER` and `HR_MYNIMO_MAIL_PASS` (an app password) on corcondev-hr, Functions, then publish again. `HR_MYNIMO_MAIL_HOST` only for another server: an address at gmail.com uses `imap.gmail.com`, any other `imap.titan.email`. Until then nothing runs.
