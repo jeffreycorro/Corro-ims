@@ -28,9 +28,10 @@ function world() {
       x1: { kind: "exam", title: "Aptitude", form: "A", timeMin: 10, passing: 1, items: [{ q: "1+1", opts: ["1", "2"], a: 1 }], written: [{ q: "Why?", model: "M", pts: 5 }] },
       g1: { kind: "guide", title: "Mason interview", items: [{ q: "Tell me" }] },
     },
-    meta: { hiringCommittee: { ids: ["e1"] } },
+    /* an old tick for somebody who is not HR opens nothing */
+    meta: { hiringCommittee: { ids: ["e2"] } },
   };
-  w.employees = [{ id: "e1", name: "Lim, Cora", empNo: "9001", status: "Regular", position: "Engineer" }, { id: "e2", name: "Uy, Dan", empNo: "9002", status: "Regular", position: "Engineer" }, { id: "e3", name: "Go, Eva", empNo: "9003", status: "Regular", position: "HR Officer" }];
+  w.employees = [{ id: "e1", name: "Lim, Cora", empNo: "9001", status: "Regular", position: "HR Assistant" }, { id: "e2", name: "Uy, Dan", empNo: "9002", status: "Regular", position: "Engineer" }, { id: "e3", name: "Go, Eva", empNo: "9003", status: "Regular", position: "HR Officer" }];
   const all = (k) => Object.entries(w.docs[k]).map(([id, d]) => ({ ...copy(d), id }));
   const doc = async (k, id) => (w.docs[k] && w.docs[k][id] ? { id, ...copy(w.docs[k][id]) } : null);
   const byId = async (id) => copy(w.rows.find((r) => r.id === id)) || null;
@@ -54,17 +55,17 @@ function world() {
   return w;
 }
 
-test("only a member still at work, still ticked and with the same PIN gets in", async () => {
+test("only HR staff still at work and with the same PIN get in", async () => {
   const w = world();
   assert.equal((await w.raw({ action: "list" })).status, 401);
   assert.equal((await w.post("list")).status, 200);
-  assert.equal((await w.post("list", {}, w.pass("e3"))).status, 200, "HR staff need no tick");
-  assert.equal((await w.post("list", {}, w.pass("e2"))).status, 401, "not ticked");
+  assert.equal((await w.post("list", {}, w.pass("e3"))).status, 200, "another HR officer");
+  assert.equal((await w.post("list", {}, w.pass("e2"))).status, 401, "not HR, also with an old tick");
   w.pin = 2;
   assert.equal((await w.post("list")).status, 401, "PIN replaced");
-  w.pin = 1; w.docs.meta.hiringCommittee.ids = [];
-  assert.equal((await w.post("list")).status, 401, "tick taken away");
-  w.docs.meta.hiringCommittee.ids = ["e1"]; w.employees[0].status = "Resigned"; w.employees[0].separatedOn = "2020-01-01";
+  w.pin = 1; w.employees[0].position = "Engineer";
+  assert.equal((await w.post("list")).status, 401, "moved out of HR");
+  w.employees[0].position = "HR Assistant"; w.employees[0].status = "Resigned"; w.employees[0].separatedOn = "2020-01-01";
   assert.equal((await w.post("list")).status, 401, "left the company");
 });
 
@@ -235,28 +236,23 @@ test("an HR screen left open cannot undo what the committee did", () => {
   assert.equal(lib.keep({ id: "a1" }, old), old, "nothing changes for the others");
 });
 
-test("the staff page gives a pass to members and HR staff only", async () => {
-  let doc = { ids: [] };
+test("only HR staff see hiring on the staff page", async () => {
   const people = [{ id: "e1", name: "Lim, Cora", empNo: "9001", status: "Regular", position: "Engineer" }, { id: "e3", name: "Go, Eva", empNo: "9003", status: "Regular", position: "HR Officer" }];
   const none = async () => [];
-  const store = { employees: async () => people, tombstones: async () => ({}), resources: none, exams: none, records: none, asks: none, accessAll: none, access: async () => ({ pin_hash: "x", pin_version: 1 }), committee: async () => doc, putCommittee: async (d) => { doc = d; } };
-  let hr = null;
-  const handler = staffFn.makeHandler({ store, secret: SECRET, session: () => hr });
-  const as = async (id, action, body) => {
-    const now = new Date();
-    const cookie = id ? staffLib.cookieFor({ emp_id: id, pin_version: 1 }, now, { headers: {} }, SECRET).split(";")[0] : "";
-    const r = await handler({ httpMethod: "POST", headers: { cookie }, body: JSON.stringify({ action, ...body }) });
+  const store = { employees: async () => people, tombstones: async () => ({}), resources: none, exams: none, records: none, asks: none, accessAll: none, access: async () => ({ pin_hash: "x", pin_version: 1 }) };
+  const handler = staffFn.makeHandler({ store, secret: SECRET, session: () => null });
+  const as = async (id, action) => {
+    const cookie = staffLib.cookieFor({ emp_id: id, pin_version: 1 }, new Date(), { headers: {} }, SECRET).split(";")[0];
+    const r = await handler({ httpMethod: "POST", headers: { cookie }, body: JSON.stringify({ action }) });
     return { status: r.statusCode, body: JSON.parse(r.body) };
   };
-  assert.equal((await as("e3", "committee-pass")).status, 200);
+  assert.equal((await as("e1", "home")).body.home.committee, false);
   assert.equal((await as("e1", "committee-pass")).status, 403);
-  assert.equal((await as("e1", "committee", { id: "e1", on: true })).status, 401, "nobody ticks themselves");
-  hr = { email: "hr@example.test", role: "hr" };
-  await as("", "committee", { id: "e1", on: true });
-  assert.deepEqual((await as("", "board")).body.committee, ["e1"]);
-  assert.equal((await as("e1", "home")).body.home.committee, true);
-  const got = await as("e1", "committee-pass");
-  assert.equal(lib.readPass(got.body.pass, "pass", new Date(), SECRET).emp, "e1");
+  assert.equal((await as("e3", "home")).body.home.committee, true);
+  assert.equal(lib.readPass((await as("e3", "committee-pass")).body.pass, "pass", new Date(), SECRET).emp, "e3");
+  const page = require("node:fs").readFileSync(require("node:path").join(__dirname, "../public/staff.html"), "utf8");
+  assert.equal(page.split("<h2>Hiring committee</h2>").length, 2);
+  assert.match(page, /H\.committee \? '<section class="card"><h2>Hiring committee<\/h2>/);
 });
 
 test("a go at the end of the final interview reaches HR, and the process shows up to the signed papers", async () => {

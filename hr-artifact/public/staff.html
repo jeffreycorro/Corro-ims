@@ -116,7 +116,7 @@
 </head>
 <body>
 <header><div class="in"><span>CORCONDEV Staff<small>Corro Const. Development and Trade Corporation</small></span><button type="button" id="out" style="white-space:nowrap" hidden>Sign out</button></div></header>
-<div class="looking" id="looking" hidden>You are only looking. This is the page as staff see it, and nothing can be sent or signed.</div>
+<div class="looking" id="looking" hidden>You are only looking. This is the page as staff see it, and nothing can be sent or signed. <a href="https://corcondev-hr.netlify.app/go.html?to=hiring" rel="noreferrer">Open hiring (you and HR only)</a></div>
 <main id="app"><p class="muted">Opening…</p></main>
 <div class="poster" id="poster"></div>
 <script src="/hr-qr.js"></script>
@@ -180,7 +180,7 @@
       + '<form class="card" id="f"><div class="f"><label for="no">Employee number</label><input id="no" type="text" inputmode="numeric" autocomplete="username" placeholder="for example 1320"></div>'
       + '<div class="f"><label for="pin">PIN (6 numbers)</label><input class="pin" id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password"></div>'
       + '<div id="form-msg" aria-live="polite"></div><button class="pri" id="go">Sign in</button></form>'
-      + '<p><b>First time, or forgot your PIN?</b> Ask HR for your sign-in card, then scan its QR code.' + ceb("Unang higayon o nakalimot sa PIN? Pangayo sa HR sa imong card ug i-scan ang QR code.") + '</p><section class="card"><h2>Owner or HR, with no PIN?</h2><p>Use the email and password of your HR portal.</p><p class="row"><a class="btn pri" href="https://corcondev-hr.netlify.app/go.html?to=hiring" rel="noreferrer">Open hiring</a><a class="btn" href="https://corcondev-hr.netlify.app/go.html?to=staff" rel="noreferrer">See the staff page</a></p></section>' + desk());
+      + '<p><b>First time, or forgot your PIN?</b> Ask HR for your sign-in card, then scan its QR code.' + ceb("Unang higayon o nakalimot sa PIN? Pangayo sa HR sa imong card ug i-scan ang QR code.") + '</p><p class="hint">Owner or HR, with no PIN? <a href="https://corcondev-hr.netlify.app/go.html?to=staff" rel="noreferrer">Sign in with your email</a></p>' + desk());
     if (note) bad(note);
     $("f").onsubmit = function (ev) {
       ev.preventDefault();
@@ -241,7 +241,7 @@
       + '<section class="card"><h2>To do' + (todo.length ? " (" + todo.length + ")" : "") + "</h2>" + (todo.map(taskRow).join("") || "<p>" + (done.length ? "You finished everything. Thank you." + ceb("Nahuman na nimo ang tanan. Salamat.") : "HR has not given you anything yet." + ceb("Wala pay gihatag ang HR.")) + "</p>") + "</section>"
       + (done.length ? '<section class="card"><h2>Finished</h2>' + done.map(taskRow).join("") + "</section>" : "")
       + (H.qr ? '<section class="card"><h2>QR codes</h2><div class="task"><span class="n">Requests, time in and out, site report<small>Show them on this screen, or print them for a site</small></span><a class="btn" href="#qr">Open QR codes</a></div></section>' : "")
-      + (H.committee ? '<section class="card"><h2>Hiring committee</h2><div class="task"><span class="n">Applicants, step by step<small>See who is waiting, interview, recommend and decide</small></span><a class="btn" href="/committee">Open hiring</a></div></section>' : H.look ? '<section class="card"><h2>Hiring committee</h2><div class="task"><span class="n">Applicants, step by step<small>See who is waiting, interview, recommend and decide</small></span><a class="btn" href="https://corcondev-hr.netlify.app/go.html?to=hiring" rel="noreferrer">Open hiring</a></div></section>' : "")
+      + (H.committee ? '<section class="card"><h2>Hiring committee</h2><div class="task"><span class="n">Applicants, step by step<small>See who is waiting, interview, recommend and decide</small></span><a class="btn" href="/committee">Open hiring</a></div></section>' : "")
       + (H.slides ? '<section class="card"><h2>Presentations</h2><div class="task"><span class="n">Slides for onboarding, safety and new rules<small>Make them here, then show only the slides</small></span><a class="btn" href="/presentations">Open presentations</a></div></section>' : "") + desk());
     findOn();
   }

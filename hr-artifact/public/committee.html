@@ -113,7 +113,7 @@
   function wall(err) {
     $("me").textContent = "";
     var mine = err.code === "not_granted";
-    app.innerHTML = '<section class="card"><h1>' + (mine ? "For the hiring committee" : "Please sign in") + "</h1><p>" + (mine ? esc(err.message) : "Committee members sign in with their employee number and PIN, then press Open hiring. The owner and HR use their HR portal email.") + '</p><div class="row"><a class="btn pri" href="/staff">Sign in with a PIN</a><a class="btn" href="https://corcondev-hr.netlify.app/go.html?to=hiring" rel="noreferrer">Owner or HR: sign in with email</a></div></section>';
+    app.innerHTML = '<section class="card"><h1>' + (mine ? "For the hiring committee" : "Please sign in") + "</h1><p>" + (mine ? esc(err.message) : "This page is for HR and the owner. HR staff sign in with their employee number and PIN, then press Open hiring, or use their HR portal email.") + '</p><div class="row"><a class="btn pri" href="/staff">Sign in with a PIN</a><a class="btn" href="https://corcondev-hr.netlify.app/go.html?to=hiring" rel="noreferrer">Owner or HR: sign in with email</a></div></section>';
   }
   function oops(err) {
     if (err.code === "signed_out" || err.code === "needs_reauth" || err.code === "not_granted") { close(); wall(err); return; }

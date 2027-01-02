@@ -7,7 +7,7 @@
  * POST, no sign-in:     code {token}   claim {token, pin}   login {empNo, pin}   logout
  *                       look {door}
  * POST, staff cookie:   home   module {id}   read {id, …}   pass
- *                       slides-pass (HR staff only)   committee-pass (hiring committee)
+ *                       slides-pass (HR staff only)   committee-pass (HR staff only)
  *                       asks   ask {ref, kind, form, signature, agree}   unask {id}
  *                       heads   raise {ref, form}   eval {id}   eval-save {id, answers}
  *                       eval-send {id, answers, signature, agree}
@@ -18,7 +18,7 @@
  *                       look-door (the staff page, view only)
  *                       ask-list   ask-get {id}   ask-take {id}   ask-filed {id, no}
  *                       ask-answer {id, how, note}
- *                       committee {id, on}   head {id, on}   head-list   head-get {id}   head-back {id, note}
+ *                       head {id, on}   head-list   head-get {id}   head-back {id, note}
  *                       raise-filed {id, recId, no}   eval-ask {supervisor, ids, from, to, due, note}
  *                       eval-drop {id}   eval-take {id}   eval-filed {id, no}
  *                       faq-list   faq-save {id, g, q, a}   faq-drop {id}   faq-hide {id, on}
@@ -72,9 +72,6 @@ function defaultStore() {
     async tombstones() { const row = await supabase.getDoc("meta", "employeeTombstones"); return (row && row.data && row.data.byId) || {}; },
     resources() { return docs("resources"); },
     exams() { return docs("exams"); },
-    /* Who HR put on the hiring committee. */
-    async committee() { const row = await supabase.getDoc("meta", committee.MEMBERS); return (row && row.data) || {}; },
-    async putCommittee(data) { await supabase.setDoc("meta", committee.MEMBERS, data); },
     /* What HR wrote under Questions and answers. */
     async faq() { const row = await supabase.getDoc("meta", faq.FAQ_DOC); return (row && row.data) || {}; },
     async putFaq(data) { await supabase.setDoc("meta", faq.FAQ_DOC, data); },
@@ -156,12 +153,12 @@ function makeHandler(deps) {
     const e = got[0].filter(function (x) { return x.id === c.empId; })[0];
     return e && got[1] && got[1].pin_hash && got[1].pin_version === c.pv ? { e: e, access: got[1] } : null;
   }
-  /* HR staff, and who HR ticked. Looking in does not open applicants. */
-  async function onCommittee(who) { return !who.view && (lib.isHrStaff(who.e) || committee.isMember(store.committee ? await store.committee() : {}, who.e.id)); }
+  /* HR staff only (Jeffrey, 2 Jan 2027). Looking in does not open applicants. */
+  function onCommittee(who) { return !who.view && lib.isHrStaff(who.e); }
   async function home(who) {
-    const got = await Promise.all([items(), store.records(who.e.id), store.asks(who.e.id), onCommittee(who)]);
+    const got = await Promise.all([items(), store.records(who.e.id), store.asks(who.e.id)]);
     const evals = got[2].filter(heads.toAnswer);
-    return Object.assign(lib.homeOf(who.e, who.access, got[0].list, got[1], now()), { head: heads.mayHead(who.e, who.access), evals: evals.length, committee: got[3], look: who.e === lib.LOOKER });
+    return Object.assign(lib.homeOf(who.e, who.access, got[0].list, got[1], now()), { head: heads.mayHead(who.e, who.access), evals: evals.length, committee: onCommittee(who), look: who.e === lib.LOOKER });
   }
 
   /* ---- signing in ---- */
@@ -390,11 +387,11 @@ function makeHandler(deps) {
   /* ---- HR ---- */
 
   async function board() {
-    const got = await Promise.all([staffNow(), items(), store.accessAll(), store.records(""), store.committee ? store.committee() : {}]);
+    const got = await Promise.all([staffNow(), items(), store.accessAll(), store.records("")]);
     const all = got[1];
     const off = all.resources.map(function (r) { return ["read", r]; }).concat(all.exams.filter(function (x) { return x.kind === "exam"; }).map(function (x) { return ["exam", x]; }))
       .filter(function (p) { return lib.cleanStaff(p[1].staff).on; }).map(function (p) { return { key: p[0] + ":" + p[1].id, problem: lib.problem(p[0], p[1], all.exams) }; }).filter(function (p) { return p.problem; });
-    return json(200, { ok: true, committee: got[4].ids || [], items: all.list.map(function (i) { return { key: i.kind + ":" + i.id, kind: i.kind, id: i.id, title: lib.line(i.doc.title), round: i.staff.round, due: i.staff.due, sign: i.staff.sign }; }), problems: off,
+    return json(200, { ok: true, items: all.list.map(function (i) { return { key: i.kind + ":" + i.id, kind: i.kind, id: i.id, title: lib.line(i.doc.title), round: i.staff.round, due: i.staff.due, sign: i.staff.sign }; }), problems: off,
       people: lib.boardOf(got[0], got[2], all.list, got[3], now()),
       records: got[3].map(function (r) { return { id: r.id, empId: r.emp_id, kind: r.kind, refId: r.ref_id, title: r.title, round: r.round, status: r.status, retake: r.retake, doneAt: r.done_at, filedAt: r.filed_at, row: r.row || (r.payload || {}).row || "", on: r.result.on, score: r.result.score, max: r.result.max, passing: r.result.passing }; }) });
   }
@@ -426,7 +423,6 @@ function makeHandler(deps) {
     if (action.indexOf("faq-") === 0) return hrFaq(action, body, by);
     if (action === "codes") return codes(body, by);
     if (action === "look-door") return json(200, { ok: true, url: hire.APPLICANT_SITE + "/staff#look=" + lib.newLookDoor(now(), secret) });
-    if (action === "committee") { await store.putCommittee(committee.setMember(await store.committee(), String(body.id || ""), body.on === true)); return json(200, { ok: true }); }
     if (action === "qr") { await store.putAccess(String(body.id || ""), { can_qr: body.on === true, updated_at: now().toISOString(), updated_by: by }); return json(200, { ok: true }); }
     const row = /^t_[a-f0-9]{24}$/.test(String(body.id || "")) ? await store.record(String(body.id)) : null;
     if (!row) return json(404, { code: "not_found", error: "That record is not on file." });
@@ -441,7 +437,7 @@ function makeHandler(deps) {
 
   const VIEW_READS = ["home", "module", "asks", "heads", "exam", "slides-pass", "lookup", "practice"];
   const HEAD = ["head", "head-list", "head-get", "head-back", "raise-filed", "eval-ask", "eval-drop", "eval-take", "eval-filed"];
-  const HR = HEAD.concat(["board", "codes", "look-door", "committee", "qr", "retake", "answers", "mark", "filed", "ask-list", "ask-get", "ask-take", "ask-filed", "ask-answer", "faq-list", "faq-save", "faq-drop", "faq-hide"]);
+  const HR = HEAD.concat(["board", "codes", "look-door", "qr", "retake", "answers", "mark", "filed", "ask-list", "ask-get", "ask-take", "ask-filed", "ask-answer", "faq-list", "faq-save", "faq-drop", "faq-hide"]);
   return async function handler(event) {
     try {
       if (event.httpMethod === "OPTIONS") return { statusCode: 204, body: "" };
@@ -485,7 +481,7 @@ function makeHandler(deps) {
         return json(200, { ok: true, pass: slides.newPass("staff", who.e.name, now(), secret) });
       }
       if (action === "committee-pass") {
-        if (!(await onCommittee(who))) return json(403, { code: "not_granted", error: "This page is for the hiring committee. HR can add you." });
+        if (!onCommittee(who)) return json(403, { code: "not_granted", error: "Hiring is for HR only." });
         return json(200, { ok: true, pass: committee.newPass("pass", { emp: who.e.id, pv: who.access.pin_version, name: lib.line(who.e.name, 120) }, now(), secret) });
       }
       if (action === "lookup") return json(200, { ok: true, groups: faq.forStaff(await store.faq()) });
