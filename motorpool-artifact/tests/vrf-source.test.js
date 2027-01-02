@@ -18,7 +18,7 @@ const {
 } = require("./lib/rules");
 
 const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
-const BUILD = "2026-12-31 b";
+const BUILD = "2027-01-02 a";
 
 function extractFunction(src, name) {
   const needle = "function " + name + "(";
@@ -64,9 +64,9 @@ function hold(extra) {
 }
 
 describe("VRF source", () => {
-  it("is build 2026-12-31 b", () => {
-    assert.match(html, /var BUILD = "2026-12-31 b"/);
-    assert.equal(BUILD, "2026-12-31 b");
+  it("is build 2027-01-02 a", () => {
+    assert.match(html, /var BUILD = "2027-01-02 a"/);
+    assert.equal(BUILD, "2027-01-02 a");
   });
 
   it("labels LRF · LRF-0010 and stays blank when nothing was set", () => {

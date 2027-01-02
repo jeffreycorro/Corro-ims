@@ -262,7 +262,7 @@ describe("New VRF opens", () => {
     );
     await waitFor(() => /PSRF 9001 approved/.test(document.body.textContent || ""), "settle did not report the site update", errors, window);
     assert.deepEqual(errors, [], "page errors from held/settle:\n" + errors.join("\n"));
-    assert.equal(window.BUILD, "2026-12-31 b");
+    assert.equal(window.BUILD, "2027-01-02 a");
   });
 
   it("keeps every page on the short menu, each one tap or one tab away", async (t) => {
@@ -315,7 +315,7 @@ describe("New VRF opens", () => {
     assert.deepEqual(walk("navOffice"), [
       ["Approvals", ["Approvals", "Cancellations Log"]],
       ["Spend & reports", ["Spend", "Monthly VRF report", "Data health"]],
-      ["Fuel figures", ["Fuel economics", "Fuel audit", "Consumption"]],
+      ["Fuel figures", ["Fuel economics", "Fuel audit", "Consumption", "Fuel tank ledger"]],
       ["Stock & maintenance", ["Inventory", "Maintenance plan"]],
     ]);
     assert.deepEqual(errors, [], errors.join("\n"));

@@ -1,12 +1,17 @@
 #!/usr/bin/env node
 /**
- * Number the open fuel-reserve withdrawal slips WS-0001..WS-0004.
+ * Assign WS-xxxx numbers to approved fuel-reserve VRFs that still have a
+ * blank wsNo. Recent examples include any Approved FUEL-RES hold whose
+ * slip was never stamped.
  *
- * Targets, in approval-date order: VRF 6453, 6469, 6473, 6476.
- * Only a VRF that is Approved and not yet liquidated is numbered.
- * A VRF that already has a slip number is left as it is.
- * The counter (motorpool_docs config/ws-counter) is set to at least 4
- * and is never lowered.
+ * Default targets: every Approved, not-yet-liquidated fuel-reserve VRF
+ * with a blank number, in approval-date order. Pass --legacy-four to
+ * number only the original 6453 / 6469 / 6473 / 6476 set. Pass
+ * --include-closed to also number Closed / Flagged rows that never
+ * received a slip.
+ *
+ * A VRF that already has a slip number is left as it is. VOID slips stay.
+ * Numbers are never reused. The counter is never lowered.
  *
  * Dry-run is the default. Pass --apply to write.
  * This script does not contain a database URL or a key. Point it at a
@@ -24,8 +29,6 @@ import { join } from "node:path";
 
 const require = createRequire(import.meta.url);
 const ws = require("../public/ws-number.js");
-
-const TARGETS = ws.BACKFILL_VRFS;
 
 function arg(name) {
   const i = process.argv.indexOf(name);
@@ -88,20 +91,15 @@ function rowFromReserve(rec) {
   };
 }
 
-async function load(url, key) {
-  const filter = TARGETS.map((n) => "vrf_no.eq." + n).join(",");
-  const reserves = await rest(
-    url,
-    key,
-    "GET",
-    "/rest/v1/motorpool_records?kind=eq.reserve&or=(" + filter + ")&select=id,reserve_no,vrf_no,data,updated_at"
-  );
-  const ledgers = await rest(
-    url,
-    key,
-    "GET",
-    "/rest/v1/motorpool_records?kind=eq.ledger&or=(" + filter + ")&select=id,vrf_no,data,updated_at"
-  );
+async function load(url, key, legacyFour) {
+  const path = legacyFour
+    ? "/rest/v1/motorpool_records?kind=eq.reserve&or=(" + ws.BACKFILL_VRFS.map((n) => "vrf_no.eq." + n).join(",") + ")&select=id,reserve_no,vrf_no,data,updated_at"
+    : "/rest/v1/motorpool_records?kind=eq.reserve&select=id,reserve_no,vrf_no,data,updated_at";
+  const reserves = await rest(url, key, "GET", path);
+  const ledgerPath = legacyFour
+    ? "/rest/v1/motorpool_records?kind=eq.ledger&or=(" + ws.BACKFILL_VRFS.map((n) => "vrf_no.eq." + n).join(",") + ")&select=id,vrf_no,data,updated_at"
+    : "/rest/v1/motorpool_records?kind=eq.ledger&select=id,vrf_no,data,updated_at";
+  const ledgers = await rest(url, key, "GET", ledgerPath);
   let counter = null;
   const counters = await rest(
     url,
@@ -121,7 +119,7 @@ async function load(url, key) {
     const row = rowFromReserve(rec);
     if (!row.wsNo && ledgerWs[row.vrf]) row.wsNo = ledgerWs[row.vrf];
     return row;
-  });
+  }).filter((row) => legacyFour || ws.isReserveWithdrawal(row) || row.work === "FUEL-RES");
   return {
     reserves: Array.isArray(reserves) ? reserves : [],
     ledgers: Array.isArray(ledgers) ? ledgers : [],
@@ -132,7 +130,7 @@ async function load(url, key) {
 
 function printPlan(plan) {
   console.log("Withdrawal slip backfill");
-  console.log("Targets: " + TARGETS.join(", "));
+  console.log("Targets: " + (plan.targets || []).join(", "));
   console.log("");
   console.log("VRF      action   slip         approved at");
   plan.notes.forEach((note) => {
@@ -200,8 +198,12 @@ async function main() {
     console.log("Dry-run is the default. --apply writes only when SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are set.");
     process.exit(apply ? 2 : 0);
   }
-  const loaded = await load(url, key);
-  const plan = ws.planBackfill(loaded.records, loaded.counter && loaded.counter.data);
+  const legacyFour = has("--legacy-four");
+  const loaded = await load(url, key, legacyFour);
+  const plan = ws.planBackfill(loaded.records, loaded.counter && loaded.counter.data, {
+    allApproved: !legacyFour,
+    includeClosed: has("--include-closed"),
+  });
   printPlan(plan);
   if (!apply) {
     console.log("");
@@ -214,8 +216,11 @@ async function main() {
   }
   const backupPath = arg("--backup") || join(tmpdir(), "ws-backfill-backup-" + Date.now() + ".json");
   await applyPlan(url, key, loaded, plan, backupPath);
-  const after = await load(url, key);
-  const check = ws.planBackfill(after.records, after.counter && after.counter.data);
+  const after = await load(url, key, legacyFour);
+  const check = ws.planBackfill(after.records, after.counter && after.counter.data, {
+    allApproved: !legacyFour,
+    includeClosed: has("--include-closed"),
+  });
   console.log("");
   console.log("After:");
   printPlan(check);

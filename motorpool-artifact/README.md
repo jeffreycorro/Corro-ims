@@ -280,6 +280,10 @@ The artifact already exposes these as settings. Defaults stay until the owner de
 - JO “For verification” in the VRF work-ref dropdown
 - Three spelling judgement calls (DELO 18L vs 1L, Emission Testing Center vs JVP, 315 Auto Parts Branch vs Branch 2)
 
+## Fuel tank ledger (2027-01-02 a)
+
+Office → Fuel figures → **Fuel tank ledger** is the drum stock book (purchases, withdrawals, FIFO, running litres, CSV). Apply `supabase/migrations/20270102000001_motorpool_fuel_ledger.sql` **before** deploy. Import and WS backfill are manual: see [`docs/fuel-ledger.md`](docs/fuel-ledger.md).
+
 ## Local checks
 
 ```bash

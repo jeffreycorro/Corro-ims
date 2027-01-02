@@ -186,7 +186,7 @@ describe("artifact wires the roster select", () => {
     assert.doesNotMatch(html, /el\("label",null,"Employee no\."\)/);
     assert.match(html, /requestedByEmpNo/);
     assert.match(html, /canon:function\(raw\)\{ return canon\(raw\); \}/);
-    assert.match(html, /var BUILD = "2026-12-31 b"/);
+    assert.match(html, /var BUILD = "2027-01-02 a"/);
     assert.match(cancel, /Requesters\.canon/);
   });
 });

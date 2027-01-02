@@ -1,4 +1,4 @@
-<!doctype html><html><head><script src="/claude-shim.js"></script><link rel="manifest" href="/manifest.json"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png"><link rel="stylesheet" href="/pwa.css"><script src="/pwa.js"></script><script src="/ws-number.js"></script><script src="/vrf-report.js"></script><script src="/fuel-audit.js"></script><script src="/stock-fifo.js"></script><script src="/voucher-no.js"></script><script src="/vrf-save-guard.js"></script><script src="/vrf-request.js"></script><script src="/manila-stamp.js"></script><script src="/vrf-cancel.js"></script><script src="/vrf-liquidation.js"></script><script src="/requesters.js"></script><script src="/photo-batch.js"></script><script src="/approvers.js"></script><script src="/slip-number.js"></script><script src="/print-brand.js"></script><script src="/withdrawal-slip.js"></script><script src="/movement-slip.js"></script><script src="/site-vrf.js"></script><script src="/fuel-slip.js"></script><script src="/vrf-orf.js"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><title>Corcondev Motorpool</title>
+<!doctype html><html><head><script src="/claude-shim.js"></script><link rel="manifest" href="/manifest.json"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png"><link rel="stylesheet" href="/pwa.css"><script src="/pwa.js"></script><script src="/ws-number.js"></script><script src="/vrf-report.js"></script><script src="/fuel-audit.js"></script><script src="/stock-fifo.js"></script><script src="/voucher-no.js"></script><script src="/vrf-save-guard.js"></script><script src="/vrf-request.js"></script><script src="/manila-stamp.js"></script><script src="/vrf-cancel.js"></script><script src="/vrf-liquidation.js"></script><script src="/requesters.js"></script><script src="/photo-batch.js"></script><script src="/approvers.js"></script><script src="/slip-number.js"></script><script src="/print-brand.js"></script><script src="/withdrawal-slip.js"></script><script src="/movement-slip.js"></script><script src="/site-vrf.js"></script><script src="/fuel-slip.js"></script><script src="/vrf-orf.js"></script><script src="/fuel-ledger.js"></script><script src="/sheet-import.js"></script><script src="/vrf-correct.js"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><title>Corcondev Motorpool</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600&family=Archivo+Narrow:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
@@ -595,7 +595,7 @@ var CONTAINER_L = 20, REORDER_L = 200, CRITICAL_L = 80;
    This label is inside the page function. The shim reads window.BUILD when it
    sends a save. Without that copy every save goes out with an empty build and
    the server answers "Reload the page". */
-var BUILD = "2026-12-31 b";
+var BUILD = "2027-01-02 a";
 try { window.BUILD = BUILD; } catch (e) {}
 var DAY = 86400000, MO = 30.44;
 
@@ -10461,7 +10461,8 @@ var OFFICE=[
   {id:"consume", ic:"◑", label:"Consumption"},
   {id:"inv",     ic:"▨", label:"Inventory"},
   {id:"plan",    ic:"⏱", label:"Maintenance plan"},
-  {id:"health",  ic:"⚑", label:"Data health"}
+  {id:"health",  ic:"⚑", label:"Data health"},
+  {id:"fueltank",ic:"⛽", label:"Fuel tank ledger"}
 ];
 /* The menu: one line for each job. A line with several pages opens the first one,
    and #viewTabs shows them all as tabs above the page. YARD and OFFICE stay the
@@ -10480,7 +10481,7 @@ var YARD_MENU=[
 var OFFICE_MENU=[
   {ic:"✔", label:"Approvals",           tabs:["approve","cxllog"], countOf:"approve"},
   {ic:"◫", label:"Spend & reports",     tabs:["spend","vrfrpt","health"]},
-  {ic:"◴", label:"Fuel figures",        tabs:["fuelecon","fuelaudit","consume"]},
+  {ic:"◴", label:"Fuel figures",        tabs:["fuelecon","fuelaudit","consume","fueltank"]},
   {ic:"▨", label:"Stock & maintenance", tabs:["inv","plan"]}
 ];
 function menuLines(menu,pages){
@@ -10594,7 +10595,7 @@ var VIEW_NAMES={yard:"the yard board",ask:"Ask the log",remind:"Reminders",
   rsv:"Reserves",vrf:"the VRF form",fuel:"Fuel",down:"Workshop",
   tasks:"Tasks",store:"Store",vrflog:"the VRF log",parts:"History",fleet:"Fleet",
   approve:"Approvals",spend:"Spend",vrfrpt:"the monthly VRF report",fuelecon:"Fuel economics",fuelaudit:"Fuel audit",consume:"Consumption",
-  inv:"Inventory",plan:"Maintenance plan",health:"Data health"};
+  inv:"Inventory",plan:"Maintenance plan",health:"Data health",fueltank:"the fuel tank ledger"};
 var _loc=null;
 function locKey(s){
   return [s.view,s.sel||"",s.lens||"",s.selUnit||"",s.selWork||"",s.selCat||""].join("|");
@@ -11253,7 +11254,7 @@ function render(){
   if(isOffice && !S.office && !(window.__mpAuth&&window.__mpAuth.viewOnly)){ v.appendChild(gateView()); return; }
   var fn={yard:yardView,ask:askView,remind:remindView,rsv:rsvView,approve:approveView,vrf:vrfView,fuel:fuelView,down:downView,
     tasks:tasksView,store:storeView,inv:invView,vrflog:vrfLogView,parts:partsView,fleet:fleetView,
-    spend:spendView,vrfrpt:vrfReportView,cxllog:vrfCancelLogView,unliq:unliqView,fuelecon:fuelEconView,fuelaudit:fuelAuditView,consume:consumeView,plan:planView,health:healthView}[S.view]||yardView;
+    spend:spendView,vrfrpt:vrfReportView,cxllog:vrfCancelLogView,unliq:unliqView,fuelecon:fuelEconView,fuelaudit:fuelAuditView,consume:consumeView,fueltank:fuelTankView,plan:planView,health:healthView}[S.view]||yardView;
   v.appendChild(fn());
 }
 
@@ -21181,6 +21182,139 @@ function previewVrf(d){
 }
 
 /* ---- fuel reserve (staff: litres, not pesos) ---- */
+function fuelLedgerApi(){
+  return (typeof window!=="undefined" && window.FuelLedger) || null;
+}
+function fuelTankView(){
+  var w=el("div");
+  w.appendChild(pageHead("Office · Fuel tank ledger","Purchases, withdrawals, FIFO cost",
+    "This is the yard-drum stock book. Purchases add litres. Withdrawals take the oldest litres first. A voided slip stays on the list marked VOID. Filter by date, then Export CSV for the parallel run against the workbook."));
+  var g=el("div","grid"); g.style.gap="14px";
+  var from=el("input"); from.type="date"; from.value=S.fuelLedgerFrom||"";
+  var to=el("input"); to.type="date"; to.value=S.fuelLedgerTo||"";
+  var tools=el("div","row"); tools.style.margin="0 0 var(--space-3)";
+  tools.appendChild(el("label",null,"From")); tools.appendChild(from);
+  tools.appendChild(el("label",null,"To")); tools.appendChild(to);
+  var apply=el("button","btn sm","Apply dates");
+  apply.addEventListener("click",function(){ S.fuelLedgerFrom=from.value; S.fuelLedgerTo=to.value; render(); });
+  tools.appendChild(apply);
+  var api=fuelLedgerApi();
+  var book=api?api.buildLedger({
+    purchases:S.purchases||[], withdrawals:S.withdrawals||[],
+    lines:allLines(), reserves:S.reserves||[],
+    imported:(S.fuelLedgerStore&&S.fuelLedgerStore.stock)||[]
+  },{from:S.fuelLedgerFrom,to:S.fuelLedgerTo}):{rows:[],onHand:0,onHandValue:0,shortfall:0,purchasedL:0,consumedL:0};
+  var exp=el("button","btn sm","Export CSV");
+  exp.addEventListener("click",function(){
+    if(!api) return;
+    var blob=new Blob([api.ledgerCsv(book.rows)],{type:"text/csv"});
+    var a=document.createElement("a"); a.href=URL.createObjectURL(blob);
+    a.download="fuel-tank-ledger.csv"; document.body.appendChild(a); a.click(); a.remove();
+    toast("Fuel tank ledger CSV saved.");
+  });
+  tools.appendChild(exp);
+  g.appendChild(tools);
+  g.appendChild(stats([
+    ["On hand", nnum(book.onHand,1)+" L", peso(book.onHandValue||0)+" FIFO value", true],
+    ["Received", nnum(book.purchasedL,1)+" L", (book.rows.filter(function(r){return r.kind==="purchase";}).length)+" purchases"],
+    ["Withdrawn", nnum(book.consumedL,1)+" L", (book.rows.filter(function(r){return r.kind==="withdrawal"&&!r.voided;}).length)+" slips"],
+    ["Shortfall", nnum(book.shortfall||0,1)+" L", book.shortfall>0.01?"draws with no lot behind them":"lots cover the draws"]
+  ]));
+  if(!(S.fuelLedgerStore&&S.fuelLedgerStore.loaded)){
+    S.fuelLedgerStore=S.fuelLedgerStore||{loaded:false,stock:[],fills:[],audit:[]};
+    fetch("/.netlify/functions/fuel-ledger",{credentials:"same-origin"}).then(function(r){ return r.json(); }).then(function(data){
+      S.fuelLedgerStore={loaded:true,stock:data.stock||[],fills:data.fills||[],audit:data.audit||[],tablesReady:data.tablesReady};
+      if(S.view==="fueltank") render();
+    }).catch(function(){ S.fuelLedgerStore.loaded=true; });
+  }
+  g.appendChild(card("Stock ledger", book.rows.length+" rows",
+    table([
+      {h:"Date",get:function(r){return r.date||"—";}},
+      {h:"",get:function(r){return r.kind==="purchase"?"IN":"OUT";}},
+      {h:"VRF",get:function(r){return r.vrf||"—";}},
+      {h:"WS",get:function(r){ return r.wsNo?el("span","mono", r.voided?("VOID · "+r.wsNo):r.wsNo):"—"; }},
+      {h:"Supplier / unit",get:function(r){return r.kind==="purchase"?(r.supplier||"—"):(r.vehicle||"—");}},
+      {h:"Litres",num:true,get:function(r){return nnum(r.liters,2);}},
+      {h:"₱ / L",num:true,get:function(r){return r.pricePerL!=null?nnum(r.pricePerL,2):"—";}},
+      {h:"Amount",num:true,get:function(r){return r.amount!=null?peso(r.amount):"—";}},
+      {h:"FIFO cost",num:true,get:function(r){return r.fifoCost!=null?peso(r.fifoCost):"—";}},
+      {h:"Balance L",num:true,get:function(r){return nnum(r.runningLiters,2);}},
+      {h:"Ref",get:function(r){return r.billRef||"—";}}
+    ],book.rows,{empty:"No stock movements in this date range."})));
+  var fills=(S.fuelLedgerStore&&S.fuelLedgerStore.fills)||[];
+  if(fills.length){
+    g.appendChild(card("Fill history", fills.length+" imported fills",
+      table([
+        {h:"Date",get:function(r){return r.occurred_on||"—";}},
+        {h:"Unit",get:function(r){return r.unit_code||"—";}},
+        {h:"VRF",get:function(r){return r.vrf_no||"—";}},
+        {h:"Litres",num:true,get:function(r){return nnum(r.liters,2);}},
+        {h:"Meter",num:true,get:function(r){return r.odo!=null?nnum(r.odo):"—";}},
+        {h:"km/L",num:true,get:function(r){return r.km_per_l!=null?nnum(r.km_per_l,2):"—";}}
+      ],fills.slice(0,80),{empty:"No imported fills."})));
+  }
+  w.appendChild(g);
+  return w;
+}
+function canCorrectVrf(){
+  var api=(typeof window!=="undefined" && window.VrfCorrect) || null;
+  if(!api) return false;
+  return api.resolveActor(signedInName()).ok;
+}
+function askVrfCorrection(){
+  if(!canCorrectVrf()){ toast("Only Jeffrey James M. Corro or Carmel can correct a VRF."); return; }
+  var m=el("div","modal"); m.id="vrfCorrectSheet";
+  var sheet=el("div","sheet"); sheet.style.maxWidth="480px";
+  var box=el("div"); box.style.padding="var(--space-5) var(--space-6)";
+  box.appendChild(el("h3",null,"VRF correction"));
+  box.appendChild(el("p","hint","Nothing is saved until you confirm. A reason is required. The audit trail keeps who, when, the old value and the new value."));
+  function fld(l,n){ var x=el("div","field"); x.style.marginTop="var(--space-3)"; x.appendChild(el("label",null,l)); x.appendChild(n); return x; }
+  var vrf=el("input"); vrf.placeholder="VRF number"; vrf.className="mono";
+  var action=el("select");
+  [["liquidate","Mark liquidated"],["correct","Correct amount / litres"],["cancel","Cancel VRF"]].forEach(function(o){
+    action.appendChild(new Option(o[1],o[0]));
+  });
+  var amount=el("input"); amount.placeholder="Corrected amount"; amount.className="mono";
+  var liters=el("input"); liters.placeholder="Corrected litres"; liters.className="mono";
+  var evidence=el("input"); evidence.placeholder="Evidence note or reference";
+  var reason=el("input"); reason.placeholder="Reason (required)";
+  box.appendChild(fld("VRF number", vrf));
+  box.appendChild(fld("Action", action));
+  box.appendChild(fld("Corrected amount", amount));
+  box.appendChild(fld("Corrected litres", liters));
+  box.appendChild(fld("Evidence note or reference", evidence));
+  box.appendChild(fld("Reason (required)", reason));
+  var goBtn=el("button","btn pri","Save correction");
+  goBtn.addEventListener("click",async function(){
+    goBtn.disabled=true;
+    try{
+      var res=await fetch("/.netlify/functions/vrf-correct",{
+        method:"POST", credentials:"same-origin",
+        headers:{"content-type":"application/json"},
+        body:JSON.stringify({
+          vrf:vrf.value, action:action.value, reason:reason.value,
+          evidence:evidence.value, amount:amount.value, liters:liters.value
+        })
+      });
+      var data=await res.json();
+      if(!res.ok) throw new Error(data.error||"Correction was not saved.");
+      toast("VRF "+vrf.value+" correction saved.");
+      m.remove(); refreshAll();
+    }catch(err){
+      goBtn.disabled=false;
+      toast((err&&err.message)||"Correction was not saved.");
+    }
+  });
+  var cancel=el("button","btn","Close");
+  cancel.addEventListener("click",function(){ m.remove(); });
+  var acts=el("div"); acts.style.cssText="display:flex;gap:var(--space-2);justify-content:flex-end;margin-top:var(--space-4)";
+  acts.appendChild(cancel); acts.appendChild(goBtn);
+  box.appendChild(acts);
+  sheet.appendChild(box);
+  m.appendChild(sheet);
+  m.addEventListener("click",function(e){ if(e.target===m) m.remove(); });
+  document.body.appendChild(m);
+}
 function fuelView(){
   var f=fifo();
   var w=el("div");
@@ -23504,6 +23638,44 @@ function healthView(){
     S.suppliers.length+" suppliers, "+S.purchases.length+" fuel deliveries and "+S.withdrawals.length+
     " withdrawals. The Drive export caps each sheet, so the monthly logs are partial — figures here are for the lines present, not the full year.";
   g.appendChild(b);
+
+  var fix=el("div","card");
+  var fh=el("div","hd"); fh.appendChild(el("h3",null,"Fuel ledger tools"));
+  fh.appendChild(el("span","note","Manual only. Nothing here runs on deploy."));
+  fix.appendChild(fh);
+  var fb=el("div","bd");
+  fb.appendChild(el("div","hint","Assign WS numbers to Approved fuel-reserve VRFs that still have a blank slip. Preview first. Voided slips stay VOID and keep their number."));
+  var wsRow=el("div","row"); wsRow.style.marginTop="var(--space-3)";
+  var previewWs=el("button","btn sm","Preview WS backfill");
+  var applyWs=el("button","btn sm","Assign missing WS numbers");
+  var wsOut=el("pre","hint"); wsOut.style.whiteSpace="pre-wrap";
+  function runWs(apply){
+    if(!canCorrectVrf()){ toast("Only Jeffrey James M. Corro or Carmel can assign slip numbers."); return; }
+    fetch("/.netlify/functions/ws-backfill",{
+      method:"POST", credentials:"same-origin",
+      headers:{"content-type":"application/json"},
+      body:JSON.stringify({apply:!!apply})
+    }).then(function(r){ return r.json().then(function(data){ return {ok:r.ok,data:data}; }); }).then(function(res){
+      if(!res.ok) throw new Error(res.data.error||"Backfill failed.");
+      var plan=res.data.plan||{};
+      wsOut.textContent=(res.data.dryRun?"Dry run. ":"Wrote. ")+"Changes: "+((plan.changes||[]).length)+
+        "  counter "+plan.counterBefore+" → "+plan.counterAfter+"\n"+
+        (plan.notes||[]).map(function(n){ return (n.vrf||"")+" "+(n.action||"")+" "+(n.wsNo||n.reason||""); }).join("\n");
+      if(apply) refreshAll();
+    }).catch(function(err){ toast((err&&err.message)||"Backfill failed."); });
+  }
+  previewWs.addEventListener("click",function(){ runWs(false); });
+  applyWs.addEventListener("click",function(){ runWs(true); });
+  wsRow.appendChild(previewWs); wsRow.appendChild(applyWs);
+  fb.appendChild(wsRow); fb.appendChild(wsOut);
+  var corr=el("button","btn pri","VRF correction");
+  corr.style.marginTop="var(--space-3)";
+  corr.addEventListener("click",askVrfCorrection);
+  fb.appendChild(corr);
+  fb.appendChild(el("div","hint","Jeffrey or Carmel may mark an Approved VRF liquidated with an evidence note, correct amount or litres, or cancel a VRF. Each action needs a reason and writes an audit row."));
+  fix.appendChild(fb);
+  g.appendChild(fix);
+
   w.appendChild(g);
   return w;
 }
