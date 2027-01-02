@@ -199,6 +199,27 @@ function recPatch(a, body, by, today) {
   return { status: 200, next: Object.assign({}, a, { hrVerdict: body.verdict, hrRating: rate, hrNotes: why, hrBy: line(by, 120), hrOn: today }, body.go === true ? { stage: "Final Interview" } : {}) };
 }
 
+/* Close, at any step: the person leaves every list and the record stays. Only
+   a judgement about them counts as Rejected. */
+const CLOSE = [
+  { k: "Did not pass", to: "Rejected" }, { k: "Does not fit the job", to: "Rejected" }, { k: "Did not come or cannot be reached", to: "Archived" },
+  { k: "Withdrew or took another job", to: "Archived" }, { k: "The position is filled", to: "Archived" }, { k: "Same person listed twice", to: "Archived" }, { k: "Other", to: "Archived" },
+];
+function closePatch(a, body, by, today) {
+  const pick = CLOSE.filter(function (x) { return x.k === str(body.reason); })[0], note = block(body.note, 1000), stage = str(a.stage).trim();
+  if (a.hiredEmpId || /^hired$/i.test(stage)) return fail(409, "done", "This person already has a 201. HR changes that in the HR portal.");
+  if (/^(rejected|archived)$/i.test(stage)) return fail(409, "done", "This application is already closed.");
+  if (!pick) return fail(400, "bad_request", "Pick why you are closing it.");
+  if (pick.k === "Other" && !note) return fail(400, "bad_request", "Write the reason in one sentence.");
+  return { status: 200, next: Object.assign({}, a, { stage: pick.to, decision: { how: "close", why: pick.k === "Other" ? note : pick.k + (note ? ". " + note : ""), by: line(by, 120), on: today, was: stage || "Applied" } }) };
+}
+/* Opened again at the stage it had. A go signal has to be given again. */
+function reopenPatch(a) {
+  if (a.hiredEmpId || !/^(rejected|archived)$/i.test(str(a.stage).trim())) return fail(409, "done", "This application is not closed.");
+  const was = (a.decision || {}).was;
+  return { status: 200, next: Object.assign({}, a, { stage: was === "Offer" ? "Final Interview" : STAGES.indexOf(was) >= 0 ? was : "Shortlisted", decision: null }) };
+}
+
 const DECIDE = { hire: "Offer", hold: "On Hold", no: "Rejected", back: "Shortlisted" };
 function decidePatch(a, body, by, today) {
   const to = DECIDE[str(body.how)], why = block(body.why, 1000);
@@ -258,4 +279,4 @@ function choicesFor(a, role, all) {
   return { exams: all.filter(sittable).map(name).sort(abc), exam: examFor(a, role, all), own: ((role || {}).examIds || []).some(function (id) { return all.some(function (x) { return x.id === id && sittable(x); }); }), guides: guides.map(name).sort(abc), guide: page.guideFor(a, role || {}, guides), test: role ? (a.examWaived ? "waived" : testNeeded(role) ? "needed" : "no") : "" };
 }
 
-module.exports = { MEMBERS, NEXT, OPINIONS, PAPERS, attachPatch, SOURCES, STAGES, STEPS, TILES, choicesFor, decidePatch, editPatch, finalGuide, isMember, keep, meetPatch, newPass, noPapersPatch, placeOf, readPass, recPatch, rowOf, sayPatch, setMember, stamp, twins };
+module.exports = { CLOSE, MEMBERS, closePatch, reopenPatch, NEXT, OPINIONS, PAPERS, attachPatch, SOURCES, STAGES, STEPS, TILES, choicesFor, decidePatch, editPatch, finalGuide, isMember, keep, meetPatch, newPass, noPapersPatch, placeOf, readPass, recPatch, rowOf, sayPatch, setMember, stamp, twins };

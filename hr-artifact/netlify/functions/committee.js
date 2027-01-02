@@ -220,7 +220,7 @@ function makeHandler(deps) {
       rec: { verdict: str(a.hrVerdict) || str(last.verdict), rating: str(a.hrVerdict ? a.hrRating : last.overall) || "3", notes: str(a.hrNotes) || str(last.notes), from: a.hrVerdict || !last.verdict ? "" : str(last.type || "interview") + " by " + str(last.interviewer || "HR") },
       meet: { at: str(first.at).slice(0, 16), status: str(first.status) }, said: a.committee || [], decision: a.decision || null,
       twins: lib.twins(a, got[1]), role: role ? { title: str(role.title), purpose: str(role.purpose), competencies: [].concat(role.competencies || []).map(str), quals: [].concat(role.quals || []).map(str) } : null,
-      choices: lib.choicesFor(a, role, got[3]), papers: a.hiredEmpId ? null : lib.PAPERS, roles: rolesOf(got[2]), stages: lib.STAGES, sources: lib.SOURCES,
+      choices: lib.choicesFor(a, role, got[3]), papers: a.hiredEmpId ? null : lib.PAPERS, close: a.hiredEmpId || /^(hired|rejected|archived)$/i.test(str(a.stage).trim()) ? null : lib.CLOSE.map(function (x) { return x.k; }), reopen: !a.hiredEmpId && /^(rejected|archived)$/i.test(str(a.stage).trim()), roles: rolesOf(got[2]), stages: lib.STAGES, sources: lib.SOURCES,
       links: ls.slice().reverse().map(function (l) { return { id: l.id, kind: l.kind, typed: l.kind === "interview" && l.by === "applicant", title: l.title, status: l.status, toMark: l.toMark, createdAt: l.createdAt, openedAt: l.openedAt, doneAt: l.doneAt, url: l.url }; }),
       log: ((a.desk || {}).log || []).slice(-15).reverse().map(function (c) { return { at: c.at, by: c.by, f: c.f, from: typeof c.from === "object" ? "" : str(c.from).slice(0, 80), to: typeof c.to === "object" ? "" : str(c.to).slice(0, 80) }; }),
     });
@@ -294,6 +294,14 @@ function makeHandler(deps) {
     return change(str(body.id), by, function (a) { return lib.attachPatch(a, body, today()); });
   }
 
+  /* the applicant's own links stop with it */
+  async function closeOne(who, body, event) {
+    const out = await change(str(body.id), who.name, function (a) { return lib.closePatch(a, body, who.name, today()); });
+    if (out.statusCode !== 200) return out;
+    for (const r of await store.linksOf(str(body.id))) if ((r.kind === "apply" || r.kind === "exam") && (r.status === "Open" || r.status === "Started")) await viaHire(who, event, { action: "stop", id: r.id });
+    return out;
+  }
+
   async function act(who, action, body, event) {
     const id = str(body.id), by = who.name;
     if (action === "list") return list(who, event);
@@ -307,6 +315,8 @@ function makeHandler(deps) {
     if (action === "save") { const roles = await store.roles(); return change(id, by, function (a) { return lib.editPatch(a, body.set, roles); }); }
     if (action === "rec") return change(id, by, function (a) { return lib.recPatch(a, body, by, today()); });
     if (action === "decide") return change(id, by, function (a) { return lib.decidePatch(a, body, by, today()); });
+    if (action === "close") return closeOne(who, body, event);
+    if (action === "reopen") return change(id, by, function (a) { return lib.reopenPatch(a); });
     if (action === "say") return change(id, by, function (a) { return lib.sayPatch(a, body, who, now()); });
     if (action === "meet") return change(id, by, function (a) { return lib.meetPatch(a, body, by, now()); });
     if (action === "send") return (await viaHire(who, event, { action: "packet", refId: id, apply: body.apply === true, examId: body.examId })).raw;

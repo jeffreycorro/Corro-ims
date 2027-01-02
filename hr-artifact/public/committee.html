@@ -180,8 +180,8 @@
   function nextCard() {
     var k = A.k, main = { papers: "papers", send: "send", wait: "show", mark: "mark", talk: "talk", enter: "enter", rec: "rec", final: "final", decide: "decide", follow: "meet", hold: "back" }[k];
     var extra = { papers: btn("nopapers", "They brought no papers"), wait: btn("talk", "Interview now"), send: btn("talk", "Interview without it"), follow: btn("decide", "Close or keep for later"), final: btn("decide", "Decide without it"), make: btn("decide", "Change the decision"), hold: btn("decide", "Decide"), talk: A.steps.send ? "" : btn("send", "Send the link again") }[k] || "";
-    return '<section class="card next"><h2>' + (main ? "Next: " : "") + esc(A.next[0]) + '</h2><p>' + esc(A.next[1]) + "</p>" + (A.decision && k !== "decide" ? '<p class="hint pre">' + esc({ hire: "Go signal", hold: "Keep for later", no: "Not hired" }[A.decision.how] + " by " + A.decision.by + " on " + day(A.decision.on) + (A.decision.why ? ": " + A.decision.why : "")) + "</p>" : "")
-      + '<div class="row">' + (main ? btn(main, k === "follow" ? "Set a new date" : esc(A.next[0]), "pri") : "") + extra + "</div></section>";
+    return '<section class="card next"><h2>' + (main ? "Next: " : "") + esc(A.next[0]) + '</h2><p>' + esc(A.next[1]) + "</p>" + (A.decision && k !== "decide" ? '<p class="hint pre">' + esc({ hire: "Go signal", hold: "Keep for later", no: "Not hired", close: "Closed" }[A.decision.how] + " by " + A.decision.by + " on " + day(A.decision.on) + (A.decision.why ? ": " + A.decision.why : "")) + "</p>" : "")
+      + '<div class="row">' + (A.reopen ? btn("reopen", "Open it again") : "") + (main ? btn(main, k === "follow" ? "Set a new date" : esc(A.next[0]), "pri") : "") + extra + "</div></section>";
   }
   function drawOne() {
     var s = A.sheet, f = A.f, d = doneNow(), here = { papers: 0, send: 1, answer: 2, interview: 3, rec: 4, final: 5, decide: 6 }[A.k === "follow" ? "interview" : A.tile === "old" ? { wait: "answer", mark: "answer", talk: "interview", enter: "interview" }[A.k] || A.k : A.tile];
@@ -194,7 +194,7 @@
     var talks = s.interviews.map(function (n) { return "<details><summary>" + esc([n.type, n.by ? "by " + n.by : "", n.on ? day(n.on) : "", n.overall ? n.overall + " / 5" : "", n.verdict].filter(Boolean).join(" · ")) + "</summary>" + (n.notes ? '<p class="pre">' + esc(n.notes) + "</p>" : "") + qa(n.answers) + "</details>"; }).join("")
       + (s.initial ? "<details><summary>Initial interview: " + esc([s.initial.status, s.initial.by ? "by " + s.initial.by : "", s.initial.on ? day(s.initial.on) : ""].filter(Boolean).join(" · ")) + '</summary><p class="pre">' + esc(s.initial.notes || "No notes.") + "</p></details>" : "");
     var bio = s.work.length || s.skills || s.education;
-    app.innerHTML = '<div id="msg"></div><div class="row" style="margin-bottom:12px"><a class="btn" href="#">Back to all applicants</a></div>'
+    app.innerHTML = '<div id="msg"></div><div class="row" style="margin-bottom:12px;justify-content:space-between"><a class="btn" href="#">Back to all applicants</a>' + (A.close ? btn("close-win", "Close this application") : "") + '</div>'
       + '<section class="card"><div class="head">' + (s.photo ? '<img alt="Photo of the applicant" src="' + esc(s.photo) + '">' : "") + "<div><h1>" + esc(f.name || "No name yet") + '</h1><p class="muted" style="margin:0">' + esc([f.position || "No position yet", f.appliedOn ? "applied " + day(f.appliedOn) : "", f.stage].filter(Boolean).join(" · ")) + "</p>"
       + (A.meet.at && /sched/i.test(A.meet.status) ? '<p style="margin:4px 0 0"><b>Interview ' + esc(day(A.meet.at, 1)) + "</b></p>" : "") + "</div></div></section>"
       + '<ol class="steps">' + STEP.map(function (x, i) { return '<li class="' + (i === here ? "here" : d[x[0]] ? "done" : "") + '"' + (i === here ? ' aria-current="step"' : "") + "><b>" + (i === here ? "Now" : d[x[0]] ? "✓ Done" : A.board || i < here ? "Skipped" : "Step " + (i + 1)) + "</b>" + x[1] + "</li>"; }).join("") + "</ol>" + boardRow()
@@ -279,6 +279,9 @@
     how = "";
     var s = A.sheet;
     ask("Decide on " + A.f.name, '<p class="hint">' + esc([s.hr && s.hr.verdict ? "HR: " + s.hr.verdict : "", A.review ? "AI: " + A.review.verdict : "", A.said.length ? "Committee: " + A.said.map(function (x) { return x.by + ", " + x.say.toLowerCase(); }).join("; ") : ""].filter(Boolean).join(" · ") || "No recommendation is on file yet.") + '</p><div class="pick" id="how">' + [["hire", "Go, hire"], ["hold", "Keep for later"], ["no", "Do not hire"]].map(function (x) { return '<button type="button" data-how="' + x[0] + '" aria-pressed="false">' + x[1] + "</button>"; }).join("") + '</div><p id="how-say" class="hint" aria-live="polite"></p>' + box("d-why", "Why", '<textarea id="d-why"></textarea>') + '<p class="hint">Nothing is sent to the applicant. Your name is kept with the decision.</p>', btn("decide-go", "Save the decision", "pri"));
+  }
+  function closeWin() {
+    ask("Close the application of " + A.f.name, '<p>They will not show in the process any more, here or in the HR portal, and their link stops working. Nothing is deleted or sent. You can find them under Closed and open it again.</p>' + box("c-r", "Why", '<select id="c-r"><option value="">Choose…</option>' + texts(A.close, "") + "</select>") + inp("c-n", "Note, if you want to add one", "", 'autocomplete="off"') + '<p class="hint">Your name and the date are kept with it.</p>', btn("close-go", "Close the application", "pri"));
   }
   function meetWin() {
     ask("Set the interview date", inp("m-at", "Date and time", "", 'type="datetime-local"') + inp("m-why", "Reason, if it was moved", ""), btn("meet-go", "Save the date", "pri"));
@@ -395,6 +398,13 @@
     "rec-go": function () { return sendRec(true); },
     decide: decideWin,
     "decide-go": function () { return how ? call({ action: "decide", id: A.id, how: how, why: val("d-why") }).then(saved({ hire: "Go signal given. HR sees it on the HR Dashboard and starts the onboarding.", hold: "Saved under On hold.", no: "Saved under Closed." }[how])) : need("Choose one of the three."); },
+    "close-win": closeWin,
+    "close-go": function () {
+      var name = A.f.name;
+      if (!val("c-r")) return need("Pick why you are closing it.");
+      return call({ action: "close", id: A.id, reason: val("c-r"), note: val("c-n") }).then(function () { L = null; close(); history.pushState(null, "", "#"); return home().then(function () { if (L) $("msg").innerHTML = '<div class="msg ok" role="status">' + esc(name) + " is closed. Find them under Closed.</div>"; }); });
+    },
+    reopen: function () { return call({ action: "reopen", id: A.id }).then(saved("Open again, at the step they were on.")); },
     back: function () { return call({ action: "decide", id: A.id, how: "back" }).then(saved("Back in the process.")); },
     meet: meetWin,
     "meet-go": function () { return call({ action: "meet", id: A.id, at: val("m-at"), reason: val("m-why") }).then(saved("The new date is saved. Tell the applicant.")); },

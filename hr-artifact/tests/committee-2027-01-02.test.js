@@ -187,6 +187,27 @@ test("adding somebody already on file asks first, and a second press adds nothin
   assert.equal(Object.keys(w.docs.applicants).length, 3);
 });
 
+test("closing takes a person off every list, stops their links, deletes nothing, and can be undone", async () => {
+  const w = world(), a = () => w.a("a1");
+  a().noPapers = "HR";
+  await w.post("send", { id: "a1", apply: true });
+  const rows = w.rows.length;
+  assert.equal((await w.post("close", { id: "a1" })).status, 400, "needs a reason");
+  assert.equal((await w.post("close", { id: "a1", reason: "Other" })).status, 400);
+  assert.equal((await w.post("close", { id: "a1", reason: "Withdrew or took another job", note: "Works in Mactan" })).status, 200);
+  assert.deepEqual([a().stage, a().decision.was, a().decision.why], ["Archived", "Applied", "Withdrew or took another job. Works in Mactan"]);
+  assert.equal(w.rows.length, rows);
+  assert.ok(w.rows.filter((r) => r.ref_id === "a1").every((r) => r.status === "Stopped"));
+  const one = (await w.post("one", { id: "a1" })).body;
+  assert.deepEqual([one.tile, one.close, one.reopen], ["closed", null, true]);
+  assert.equal((await w.post("close", { id: "a1", reason: "Did not pass" })).status, 409);
+  assert.equal((await w.post("reopen", { id: "a1" })).status, 200);
+  assert.deepEqual([a().stage, a().decision], ["Applied", null]);
+  assert.equal(lib.reopenPatch({ stage: "Rejected", decision: { was: "Offer" } }).next.stage, "Final Interview", "a go has to be given again");
+  assert.equal(lib.closePatch({ stage: "Applied" }, { reason: "Did not pass" }, "x", "y").next.stage, "Rejected");
+  assert.equal(lib.closePatch({ stage: "Hired", hiredEmpId: "e" }, { reason: "Did not pass" }, "x", "y").status, 409);
+});
+
 test("a new interview date keeps the old one and restarts the step", async () => {
   const w = world();
   w.a("a1").initialInterview = { at: "2026-12-30T09:00", status: "No-show" };
