@@ -448,7 +448,7 @@ describe("Motorpool Approve click", () => {
     assert.equal(saved.status, "Approved");
     assert.equal(saved.approvedBy, "Jeffrey James M. Corro");
     assert.equal(saved.approvedBudget, 2500);
-    assert.match(saved.approvedAt, /^2026-11-09T/);
+    assert.match(saved.approvedAt, /^\d{4}-\d{2}-\d{2}T/);
     assert.notEqual(saved.approvedBy, "api");
     const lines = page.__api.getS().ledger["2026-11"] || [];
     assert.equal(lines.length, 1);

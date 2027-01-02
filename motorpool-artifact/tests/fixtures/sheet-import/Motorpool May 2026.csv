@@ -1,0 +1,6 @@
+CORRO CONST. DEVELOPMENT AND TRADE CORP. — Motorpool Log — May 2026
+,,,
+Log Date,VRF No.,ID,Name (Year),Part Category,Sub-Category,Category,Item Name,Qty,Unit Price,Total (PHP),Supplier,Project Tag,Liters,Odometer,Prev Odo,Prev Liters,KM / L,Notes
+2026-05-02,9201,SV-01,Fixture van,Fuel — Diesel,Fuel — Diesel,Fuel,,20,50.00,1000.00,Fixture Station,Fixture Site,20.00,1000,900,20.00,5.00,Fill
+2026-05-03,9202,BH-01,Fixture backhoe,Fuel — Diesel,Fuel — Diesel,Fuel,,40,50.00,2000.00,Fuel-Reserve,Fixture Site,40.00,120,100,40.00,,Hours fill
+2026-05-04,9203,SV-01,Fixture van,Maintenance,PMS,Maintenance,Oil change,1,800.00,800.00,Fixture Shop,Fixture Site,,,,,,Skip me

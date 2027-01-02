@@ -240,13 +240,22 @@
     if (isFinite(t)) return t;
     return 0;
   }
+  function closedEnough(row) {
+    var st = String((row && row.status) || "");
+    return st === "Closed" || st === "Flagged";
+  }
   /**
-   * Number only the four open fuel-reserve VRFs, in approval-date order.
+   * Default: number only the four open fuel-reserve VRFs named in
+   * BACKFILL_VRFS, in approval-date order.
+   * opts.allApproved: every Approved fuel-reserve VRF that still has a
+   * blank wsNo, including a recent one such as 6565. opts.includeClosed
+   * also numbers Closed / Flagged rows that never received a slip.
    * Idempotent: a VRF that already has a number is left as it is.
-   * The counter becomes max(current, 4, highest number in play) and is
-   * never lowered.
+   * A VOID / cancelled slip keeps its number. Numbers are never reused.
+   * The counter is never lowered.
    */
-  function planBackfill(records, counterDoc) {
+  function planBackfill(records, counterDoc, opts) {
+    opts = opts || {};
     var byNo = {};
     (records || []).forEach(function (row) {
       if (!row) return;
@@ -255,24 +264,47 @@
     });
     var notes = [];
     var eligible = [];
-    BACKFILL_VRFS.forEach(function (no) {
-      var row = byNo[no];
-      if (!row) {
-        notes.push({ vrf: no, action: "missing", wsNo: "" });
-        return;
-      }
-      if (!approvedUnliquidated(row)) {
-        notes.push({
-          vrf: no,
-          action: "skip",
-          reason: "not an approved unliquidated reserve",
-          status: row.status || "",
-          wsNo: canonicalWsNo(row.wsNo)
-        });
-        return;
-      }
-      eligible.push(row);
-    });
+    var targets = BACKFILL_VRFS.slice();
+    if (opts.allApproved) {
+      targets = [];
+      (records || []).forEach(function (row) {
+        if (!row) return;
+        var no = String(row.vrf || row.vrfNo || "").replace(/\D/g, "");
+        if (!no) return;
+        if (!isReserveWithdrawal(row) && row.work) {
+          /* keep going: loaders already filter, but a bare row still counts
+             when status is Approved. */
+        }
+        var ok = approvedUnliquidated(row) || (opts.includeClosed && closedEnough(row) && !row.cancelledAt);
+        if (!ok) {
+          if (canonicalWsNo(row.wsNo) && isVoidStatus(row.status)) {
+            notes.push({ vrf: no, action: "keep", wsNo: canonicalWsNo(row.wsNo), reason: "VOID kept" });
+          }
+          return;
+        }
+        targets.push(no);
+        eligible.push(row);
+      });
+    } else {
+      BACKFILL_VRFS.forEach(function (no) {
+        var row = byNo[no];
+        if (!row) {
+          notes.push({ vrf: no, action: "missing", wsNo: "" });
+          return;
+        }
+        if (!approvedUnliquidated(row)) {
+          notes.push({
+            vrf: no,
+            action: "skip",
+            reason: "not an approved unliquidated reserve",
+            status: row.status || "",
+            wsNo: canonicalWsNo(row.wsNo)
+          });
+          return;
+        }
+        eligible.push(row);
+      });
+    }
     eligible.sort(function (a, b) {
       var ta = approvalTime(a);
       var tb = approvalTime(b);
@@ -280,12 +312,16 @@
       return String(a.vrf || a.vrfNo).localeCompare(String(b.vrf || b.vrfNo));
     });
     var used = {};
+    (records || []).forEach(function (row) {
+      var ws = canonicalWsNo(row && row.wsNo);
+      if (ws) used[ws] = String(row.vrf || row.vrfNo || "");
+    });
     eligible.forEach(function (row) {
       var ws = canonicalWsNo(row.wsNo);
       if (ws) used[ws] = String(row.vrf || row.vrfNo);
     });
     var beforeSeq = counterSeq(counterDoc);
-    var seq = 1;
+    var seq = opts.allApproved ? Math.max(1, beforeSeq + 1) : 1;
     var changes = [];
     eligible.forEach(function (row) {
       var no = String(row.vrf || row.vrfNo).replace(/\D/g, "");
@@ -300,8 +336,8 @@
         seq += 1;
         if (used[ws]) { ws = ""; continue; }
         /* A counter that has already moved past this seq has issued it.
-           The first backfill runs at 0 and still uses WS-0001..WS-0004. */
-        if (beforeSeq > 0 && parseWsSeq(ws) <= beforeSeq) { ws = ""; continue; }
+           The first four-VRF backfill runs at 0 and still uses WS-0001..WS-0004. */
+        if (!opts.allApproved && beforeSeq > 0 && parseWsSeq(ws) <= beforeSeq) { ws = ""; continue; }
         break;
       }
       if (!ws) {
@@ -317,9 +353,11 @@
       highest = Math.max(highest, parseWsSeq(ws));
     });
     var touched = notes.some(function (n) { return n.action === "keep" || n.action === "assign"; });
-    var afterSeq = touched ? Math.max(beforeSeq, highest, 4) : beforeSeq;
+    var floor = opts.allApproved ? 0 : 4;
+    var afterSeq = touched ? Math.max(beforeSeq, highest, floor) : beforeSeq;
+    if (opts.allApproved && changes.length) afterSeq = Math.max(afterSeq, highest);
     return {
-      targets: BACKFILL_VRFS.slice(),
+      targets: targets,
       notes: notes,
       changes: changes,
       counterBefore: beforeSeq,

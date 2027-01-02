@@ -212,8 +212,8 @@ describe("liquidation variance report endpoint", () => {
 });
 
 describe("artifact HTML — liquidated print versions", () => {
-  it("is build 2026-12-31 b and keeps the script valid", () => {
-    assert.match(html, /var BUILD = "2026-12-31 b"/);
+  it("is build 2027-01-02 a and keeps the script valid", () => {
+    assert.match(html, /var BUILD = "2027-01-02 a"/);
     assert.match(html, /var VARIANCE_PRINT_MAX=0\.50/);
     const match = html.match(/<script(?![^>]*src)[^>]*>([\s\S]*?)<\/script>/);
     const tmp = path.join(os.tmpdir(), "motorpool-liq-print-check.js");
@@ -232,7 +232,7 @@ describe("artifact HTML — liquidated print versions", () => {
     assert.match(html, /Change owed \/ returned/);
     assert.match(html, /Say why this liquidation is being reopened/);
     assert.match(html, /function clearVarianceApproval/);
-    assert.match(html, /resolveApprover\(aw\.value\)/);
+    assert.match(html, /namedApprover\(aw\.value\)/);
     assert.match(html, /approvedBy=approver\.name/);
     const open = html.slice(html.indexOf("function openVrf(entry,tab)"), html.indexOf("function blankLine()"));
     assert.ok(open.indexOf("Original (approved)") < open.indexOf('el("button","btn","Print / save as PDF")'));
