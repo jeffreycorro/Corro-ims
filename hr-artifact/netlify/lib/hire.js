@@ -7,7 +7,7 @@
  * sign-in part. i want to be paperless".
  *
  * One link, four kinds:
- *   apply      the applicant fills in and signs the application form
+ *   apply      the applicant fills in and signs the bio-data, with a photo of them
  *   exam       a timed test, marked here: the answer key never leaves the server
  *   interview  the interviewer rates each answer and signs: HR in the interview
  *              view (signed in), or a department head on a link. With
@@ -27,7 +27,10 @@
  * company data and only passes these links on. Jeffrey, 30 Dec 2026: "maybe
  * have another site for the exams as the view of our interviewees ?"
  * 2 Jan 2027: "make the initial interview process go to the second hr page",
- * "So that they read and type there etc same as the final interview". The
+ * "So that they read and type there etc same as the final interview"; "the link
+ * before interview i want applicant to answer the bio-data , take a picture
+ * etc", "And exam", "So that when i open for final interview i can see all
+ * assessments": one link goes from the bio-data to the exam to the questions. The
  * interview view opens there too, on a pass HR's portal gives for one link.
  */
 
@@ -37,7 +40,7 @@ const { formatManilaDate } = require("./manila");
 const { sessionSecret, signSession, verifySession } = require("./session");
 
 const KINDS = Object.freeze({
-  apply: { title: "Application form", days: 14 },
+  apply: { title: "Bio-data", days: 14 },
   exam: { title: "Exam", days: 7 },
   interview: { title: "Interview", days: 14 },
   onboard: { title: "Onboarding", days: 30 },
@@ -45,6 +48,20 @@ const KINDS = Object.freeze({
 /* The second HR site, where every one of these links opens. */
 const APPLICANT_SITE = "https://corcondev-applicants.netlify.app";
 const TYPES = ["Initial Interview", "Role Interview", "HR Screening", "Technical", "Departmental", "Final"];
+/* For a final interview when HR has no script of its own for one: the questions
+   of "Final Interview — Management" in index.html. */
+const FINAL_GUIDE = Object.freeze({
+  id: "final", kind: "guide", title: "Final interview",
+  items: [
+    { q: "Why this company rather than the other offers you are considering?", c: "Motivation" },
+    { q: "Where do you want to be in three years, and what would you need from us to get there?", c: "Ambition" },
+    { q: "What would your last supervisor say is your biggest weakness?", c: "Self-awareness" },
+    { q: "How do you handle being told to redo work you believe was already correct?", c: "Temperament" },
+    { q: "What would make you leave a company within the first year?", c: "Retention" },
+    { q: "Any questions for us?", c: "Close" },
+  ],
+});
+const APPLY_UPLOADS = [{ k: "photo", n: "Your photo" }, { k: "resume", n: "Resume, if you have one" }, { k: "certs", n: "Certificates, license or diploma" }];
 const TOKEN_RE = /^[A-Za-z0-9_-]{32,64}$/;
 const SLIDES_RE = /^https:\/\/corcondev-hr\.netlify\.app\/present#t=[A-Za-z0-9_-]{16,128}$/;
 const ID_RE = /^h_[a-f0-9]{24}$/;
@@ -52,6 +69,8 @@ const PNG_RE = /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/;
 const MIN_SIG = 600;
 const MAX_SIG = 300000;
 const MAX_FILE = 4 * 1024 * 1024;
+const MAX_AUDIO = 4 * 1024 * 1024;
+const MAX_PARTS = 90; /* two minutes each: three hours */
 const MAX_PER_KEY = 6;
 const MAX_FILES = 40;
 const GRACE_MS = 60000;
@@ -61,16 +80,16 @@ const VERDICTS = ["Recommend", "Recommend with reservations", "Do not recommend"
    keeps the text that was shown. */
 const PRIVACY = Object.freeze({
   apply: {
-    version: "2026-12-30",
-    text: "Corro Construction Development and Trade Corporation collects the details and files on this form to consider you for a job, to contact you, and to check the references you give. Only HR and the management who decide on hiring can see them. They are kept only as long as hiring and the law need them. You may ask HR to see, correct or delete your data (Republic Act 10173, Data Privacy Act of 2012).",
+    version: "2027-01-02",
+    text: "Corro Construction Development and Trade Corporation collects the details, photo and files on this form to consider you for a job, to contact you, and to check the references you give. Only HR and the management who decide on hiring can see them. An AI tool may help them sum up what you wrote, without your name or photo; people decide, not the tool. They are kept only as long as hiring and the law need them. You may ask HR to see, correct or delete your data (Republic Act 10173, Data Privacy Act of 2012).",
   },
   exam: {
-    version: "2026-12-30",
-    text: "Corro Construction Development and Trade Corporation keeps your answers, your score and the time you took, to consider you for a job. Only HR and the management who decide on hiring can see them. You may ask HR to see or correct your data (Republic Act 10173, Data Privacy Act of 2012).",
+    version: "2027-01-02",
+    text: "Corro Construction Development and Trade Corporation keeps your answers, your score and the time you took, to consider you for a job. Only HR and the management who decide on hiring can see them. An AI tool may help them sum up your results, without your name; people decide, not the tool. You may ask HR to see or correct your data (Republic Act 10173, Data Privacy Act of 2012).",
   },
   written: {
-    version: "2027-01-02",
-    text: "Corro Construction Development and Trade Corporation keeps the answers you type here to prepare for your interview and consider you for a job. Only HR, your interviewer and the management who decide on hiring can see them. You may ask HR to see or correct your data (Republic Act 10173, Data Privacy Act of 2012).",
+    version: "2027-01-02b",
+    text: "Corro Construction Development and Trade Corporation keeps the answers you type here to prepare for your interview and consider you for a job. Only HR, your interviewer and the management who decide on hiring can see them. An AI tool may help them sum up your answers, without your name; people decide, not the tool. You may ask HR to see or correct your data (Republic Act 10173, Data Privacy Act of 2012).",
   },
   onboard: {
     version: "2026-12-30",
@@ -78,7 +97,7 @@ const PRIVACY = Object.freeze({
   },
 });
 
-const APPLY_FIELDS = ["lastName", "firstName", "middleName", "mobile", "email", "address", "position", "expected", "available", "sites", "education", "skills"];
+const APPLY_FIELDS = ["lastName", "firstName", "middleName", "mobile", "email", "address", "position", "expected", "available", "sites", "education", "skills", "languages"];
 const APPLY_LISTS = {
   work: { max: 6, f: ["company", "position", "from", "to", "reason"] },
   refs: { max: 3, f: ["name", "relation", "mobile"] },
@@ -171,7 +190,7 @@ function payloadFor(kind, input, src) {
       payload: {
         guideId: str(src.guide.id), guideTitle: line(src.guide.title), roleId: str(src.applicant.roleId), position: line(src.applicant.position, 120),
         type: TYPES.indexOf(str(input.type)) >= 0 ? str(input.type) : TYPES[0], interviewer: line(input.interviewer, 120),
-        items: script,
+        items: script, room: input.room === true,
       },
     };
   }
@@ -262,7 +281,7 @@ function viewOf(row, now, steps) {
   const p = row.payload || {};
   const g = row.progress || {};
   const body = { kind: row.kind, status: row.status, title: str(row.title), name: str(row.person_name), draft: g.draft || {}, files: publicFiles(g.uploads), steps: steps || [] };
-  if (row.kind === "apply") Object.assign(body, { prefill: p.prefill || {}, notice: p.notice, uploads: [{ k: "resume", n: UPLOADS.resume }] });
+  if (row.kind === "apply") Object.assign(body, { prefill: p.prefill || {}, notice: p.notice, uploads: APPLY_UPLOADS });
   if (row.kind === "onboard") Object.assign(body, { empNo: p.empNo, position: p.position, prefill: p.prefill || {}, notice: p.notice, presentation: str(p.presentation), ppe: p.ppe || [], uploads: p.uploads || [], docs: (p.docs || []).map(function (d) { return { id: d.id, title: d.title, version: d.version, path: d.path, mime: d.mime }; }) });
   if (isWritten(row)) Object.assign(body, { written: true, position: p.position, notice: p.notice, items: p.items.map(function (it) { return { q: it.q }; }) });
   else if (row.kind === "interview") Object.assign(body, { position: p.position, type: p.type, interviewer: p.interviewer, items: p.items, verdicts: VERDICTS, types: TYPES });
@@ -294,26 +313,84 @@ function stepsOf(rows, row, now, linkFor) {
     .concat(exams.length ? exams.map(step) : later("exam")).concat(asked.map(step)).concat([talk]).concat(start.slice(-1).map(step));
 }
 
-/* The applicant's sheet beside the questions, for HR signed in. */
+function cats(c) { return Object.keys(c || {}).map(function (k) { return line(k, 60) + " " + c[k].right + "/" + c[k].total; }); }
+function talkOf(x, on) {
+  return { type: line(x.type, 60) || "Interview", on: str(on), by: line(x.interviewer, 120), overall: line(x.overall, 4), verdict: line(x.verdict, 80), notes: block(x.notes, 4000),
+    answers: (x.answers || []).filter(function (q) { return q && (q.a || q.r); }).map(function (q) { return { q: str(q.q), a: block(q.a, 4000), r: line(q.r, 4) }; }) };
+}
+
+/* The applicant's sheet and every assessment so far, for HR signed in. */
 function sheetOf(applicant, rows) {
   const a = applicant || {};
   const done = rows.filter(function (r) { return r.status === "Done"; }).sort(function (x, y) { return str(x.done_at) < str(y.done_at) ? 1 : -1; });
   const app = done.filter(function (r) { return r.kind === "apply"; })[0];
   const f = (app && app.result.form) || {};
-  const seen = {};
+  const seen = { old: [] };
   const exams = done.filter(function (r) { return r.kind === "exam"; }).map(function (r) {
     seen[r.id] = true;
-    return { title: str(r.title), score: r.result.score == null ? null : r.result.score, max: r.result.max, passing: r.result.passing, on: str(r.result.on), id: r.id };
-  }).concat((a.exams || []).filter(function (x) { return x && !seen[x.linkId]; }).map(function (x) {
-    return { title: str(x.title || "Exam"), score: x.score == null || x.score === "" ? null : Number(x.score), max: Number(x.max || x.maxScore) || null, passing: x.passing == null || x.passing === "" ? null : Number(x.passing), on: str(x.on || x.date), id: "" };
+    /* Records saved by Recruitment before 2027-01-02 lost their link id. */
+    const same = (a.exams || []).filter(function (x) { return x && !x.linkId && seen.old.indexOf(x) < 0 && str(x.examId) === str(r.payload.examId) && str(x.takenOn || x.on).slice(0, 10) === str(r.result.on).slice(0, 10); })[0];
+    if (same) seen.old.push(same);
+    return { title: str(r.title), score: r.result.score == null ? null : r.result.score, max: r.result.max, passing: r.result.passing, on: str(r.result.on), byCat: cats(r.result.byCat), id: r.id };
+  }).concat((a.exams || []).filter(function (x) { return x && !seen[x.linkId] && seen.old.indexOf(x) < 0; }).map(function (x) {
+    return { title: str(x.title || "Exam"), score: x.score == null || x.score === "" ? null : Number(x.score), max: Number(x.max || x.maxScore) || null, passing: x.passing == null || x.passing === "" ? null : Number(x.passing), on: str(x.on || x.takenOn || x.date), byCat: cats(x.byCat), id: "" };
   }));
-  const cv = ((app && app.result.uploads) || {}).resume || [];
+  const sent = (app && app.result.uploads) || {};
+  const last = function (k, kept) {
+    const list = sent[k] || [];
+    return list.length ? "/.netlify/functions/files?path=" + encodeURIComponent(list[list.length - 1].path) : /^(https:\/\/|\/\.netlify\/functions\/files\?)/.test(str(kept)) ? str(kept) : "";
+  };
+  /* every earlier interview, the ones not filed yet too */
+  const talks = {};
+  const interviews = (a.interviews || []).filter(Boolean).map(function (x) { if (x.linkId) talks[x.linkId] = true; return talkOf(x, x.date); })
+    .concat(done.filter(function (r) { return r.kind === "interview" && !isWritten(r) && !talks[r.id]; }).map(function (r) { return talkOf(r.result, r.result.on); }));
+  const first = a.initialInterview && typeof a.initialInterview === "object" ? a.initialInterview : {};
   return {
+    photo: last("photo", a.photoLink), languages: line(f.languages, 160), certs: (sent.certs || []).length, interviews: interviews,
+    initial: first.status && !/^scheduled$/i.test(first.status) || first.notes ? { status: line(first.status, 40), on: str(first.at).slice(0, 10), by: line(first.interviewer, 120), notes: block(first.notes, 2000) } : null,
+    hr: a.hrVerdict || a.hrNotes ? { verdict: line(a.hrVerdict, 80), rating: a.hrVerdict ? line(a.hrRating, 4) : "", notes: block(a.hrNotes, 4000), by: line(a.hrBy, 120) } : null,
+    background: (a.background || []).filter(function (b) { return b && b.company; }).map(function (b) { return { company: line(b.company, 200), result: block(b.result, 1000), leaving: block(b.leaving, 1000) }; }), finalNote: block(a.rffiNote, 1000),
+    docs: docsOf(a, done),
     position: line(a.position || f.position, 120), mobile: line(a.mobile || f.mobile, 60), email: line(a.email || f.email, 160), address: line(f.address, 400),
     expected: line(a.expected || f.expected, 120), available: line(f.available, 120), sites: line(f.sites, 60), education: block(a.education || f.education, 800), skills: block(f.skills, 800), years: line(a.years, 40),
-    work: f.work || [], refs: f.refs || [], exams: exams, applicationId: app ? app.id : "",
-    resume: cv.length ? "/.netlify/functions/files?path=" + encodeURIComponent(cv[cv.length - 1].path) : /^(https:\/\/|\/\.netlify\/functions\/files\?)/.test(str(a.resumeLink)) ? str(a.resumeLink) : "",
+    work: f.work || [], refs: f.refs || [], exams: exams,
   };
+}
+
+const OLD_DOCS = { datasheet: "Data sheet", endorse: "Endorsement", initint: "Initial interview", iqtest: "IQ test", recoletter: "Recommendation letter", reqcheck: "Requirements checklist" };
+/* Every paper and file of one applicant, for the list beside the interview.
+   A paper is a finished link (`id`), a file is in our storage (`path`) or a
+   link HR keeps, such as Google Drive (`url`). */
+function docsOf(a, done) {
+  const out = [], seen = {};
+  const file = function (t, on, path, more) { if (path && !seen[path]) { seen[path] = true; out.push(Object.assign({ t: t, on: str(on).slice(0, 10), path: path }, more)); } };
+  const link = function (t, on, url) {
+    const m = /^\/\.netlify\/functions\/files\?path=([^&#]+)$/.exec(str(url));
+    let path = "";
+    if (m) { try { path = safePath(decodeURIComponent(m[1])); } catch (e) { path = ""; } }
+    if (path) file(t, on, path);
+    else if (/^https:\/\/[^\s"<>]+$/.test(str(url)) && !seen[url]) { seen[url] = true; out.push({ t: t, on: str(on).slice(0, 10), url: str(url) }); }
+  };
+  const place = function (r) { return r.kind === "apply" ? 1 : r.kind === "exam" ? 2 : isWritten(r) ? 3 : r.kind === "interview" ? 4 : 0; };
+  const papers = done.filter(place).sort(function (x, y) { return place(x) - place(y) || (str(x.done_at) < str(y.done_at) ? -1 : 1); });
+  papers.forEach(function (r) {
+    const on = str(r.result.on);
+    out.push({ t: r.kind === "apply" ? "Bio-data, signed" : r.kind === "exam" ? "Exam: " + line(r.title) : isWritten(r) ? "Typed answers: " + line(r.title) : line(r.result.type, 60) + " by " + line(r.result.interviewer, 120), on: on, id: r.id });
+    (r.result.audio || []).forEach(function (x, i) { file("Recording, " + line(r.result.type, 60) + ", part " + (i + 1), on, x.path, { audio: true }); });
+  });
+  papers.filter(function (r) { return r.kind === "apply"; }).forEach(function (r) {
+    APPLY_UPLOADS.forEach(function (u) {
+      const sent = (r.result.uploads || {})[u.k] || [];
+      const t = { photo: "Photo", resume: "Resume", certs: "Certificate" }[u.k];
+      sent.forEach(function (f, i) { file(t + (sent.length > 1 ? " " + (i + 1) : ""), r.result.on, f.path); });
+    });
+  });
+  link("CV or resume", a.appliedOn, a.resumeLink);
+  const more = function (t, x) { if (typeof x === "string") link(t, "", x); else if (x) link(line(x.title, 120) || t, x.on || x.added, x.url); };
+  (Array.isArray(a.linkedDocs) ? a.linkedDocs : []).forEach(function (x) { more("Document", x); });
+  const kept = a.docs && typeof a.docs === "object" ? a.docs : {};
+  Object.keys(kept).forEach(function (k) { const v = kept[k] || {}, t = OLD_DOCS[k] || UPLOADS[k] || "Document"; (Array.isArray(v.links) ? v.links : []).forEach(function (x) { more(t, x); }); if (v.link) link(t, v.filed, v.link); });
+  return out.slice(0, 120);
 }
 
 /* What the applicant typed beforehand: beside the same question when this is
@@ -435,7 +512,7 @@ function uploadPatch(row, body, now) {
   const no = closed(row, now);
   if (no) return no;
   const key = str(body.key);
-  const allowed = row.kind === "apply" ? ["resume"] : row.kind === "onboard" ? (row.payload.uploads || []).map(function (u) { return u.k; }) : [];
+  const allowed = row.kind === "apply" ? APPLY_UPLOADS.map(function (u) { return u.k; }) : row.kind === "onboard" ? (row.payload.uploads || []).map(function (u) { return u.k; }) : [];
   if (allowed.indexOf(key) < 0) return fail(400, "bad_request", "That file is not asked for here.");
   const uploads = Object.assign({}, (row.progress || {}).uploads);
   const list = (uploads[key] || []).slice();
@@ -444,6 +521,9 @@ function uploadPatch(row, body, now) {
     uploads[key] = list;
     return { status: 200, drop: gone ? gone.path : "", patch: { progress: Object.assign({}, row.progress, { uploads: uploads }) } };
   }
+  /* one photo of the applicant: a new one takes the place of the last */
+  const face = row.kind === "apply" && key === "photo";
+  const gone = face ? list.splice(0) : [];
   const total = Object.keys(uploads).reduce(function (s, k) { return s + uploads[k].length; }, 0);
   if (list.length >= MAX_PER_KEY || total >= MAX_FILES) return fail(400, "too_many", "That is enough files here. Remove one first.");
   const data = str(body.data).replace(/^data:[^,]*,/, "");
@@ -451,11 +531,36 @@ function uploadPatch(row, body, now) {
   const bytes = Buffer.from(data, "base64");
   if (bytes.length > MAX_FILE) return fail(400, "too_large", "That file is over 4 MB. Take a photo of it instead.");
   const type = sniff(bytes);
-  if (!type) return fail(400, "bad_file", "Use a photo or a PDF.");
+  if (!type || (face && type.mime === "application/pdf")) return fail(400, "bad_file", face ? "Use a photo." : "Use a photo or a PDF.");
   const path = "hire/" + row.id + "/" + key + "-" + crypto.randomBytes(6).toString("hex") + "." + type.ext;
   list.push({ path: path, name: line(body.name, 120) || UPLOADS[key], mime: type.mime, size: bytes.length, sha256: sha256(bytes), at: now.toISOString() });
   uploads[key] = list;
-  return { status: 200, bytes: bytes, path: path, mime: type.mime, patch: { progress: Object.assign({}, row.progress, { uploads: uploads }) } };
+  return { status: 200, bytes: bytes, drop: gone.length ? gone[0].path : "", path: path, mime: type.mime, patch: { progress: Object.assign({}, row.progress, { uploads: uploads }) } };
+}
+
+/* The recording of an interview comes in short parts, each a file that plays
+   by itself, so a lost connection loses minutes and not the interview. RA 4200
+   (1965) needs everyone recorded to agree first; the row keeps that they did. */
+function soundOf(buf) {
+  if (buf.length > 4 && buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return { mime: "audio/webm", ext: "webm" };
+  if (buf.length > 12 && buf.subarray(4, 8).toString("latin1") === "ftyp") return { mime: "audio/mp4", ext: "m4a" };
+  if (buf.length > 4 && buf.subarray(0, 4).toString("latin1") === "OggS") return { mime: "audio/ogg", ext: "ogg" };
+  return null;
+}
+function audioPatch(row, body, now) {
+  const no = closed(row, now);
+  if (no) return no;
+  if (body.agreed !== true) return fail(400, "no_consent", "Ask the applicant first, then tick that they agreed.");
+  const g = row.progress || {};
+  const list = (g.audio || []).slice();
+  if (list.length >= MAX_PARTS) return fail(400, "too_many", "That is the longest recording this page keeps.");
+  const data = str(body.data).replace(/^data:[^,]*,/, "");
+  const bytes = /^[A-Za-z0-9+/]+=*$/.test(data) ? Buffer.from(data, "base64") : Buffer.alloc(0);
+  const type = soundOf(bytes);
+  if (!type || bytes.length > MAX_AUDIO) return fail(400, "bad_file", "That part of the recording could not be read.");
+  const path = "hire/" + row.id + "/audio-" + String(list.length + 1).padStart(2, "0") + "-" + crypto.randomBytes(6).toString("hex") + "." + type.ext;
+  list.push({ path: path, mime: type.mime, size: bytes.length, sha256: sha256(bytes), at: now.toISOString() });
+  return { status: 200, bytes: bytes, path: path, mime: type.mime, count: list.length, patch: { progress: Object.assign({}, g, { audio: list, recordingAgreed: g.recordingAgreed || now.toISOString() }) } };
 }
 
 function markExam(row, given) {
@@ -529,11 +634,13 @@ function submitPatch(row, body, meta, now) {
   } else if (row.kind === "interview") {
     result.interviewer = name;
     if (meta && meta.hr) result.signedInAs = line(meta.hr, 160);
+    if (((row.progress || {}).audio || []).length) Object.assign(result, { audio: row.progress.audio, recordingAgreed: row.progress.recordingAgreed });
     if (!d.answers.some(function (x) { return x.a || x.r; })) return fail(400, "empty", "Rate or write at least one answer first.");
     if (!d.overall || !d.verdict) return fail(400, "empty", "Give the overall rating and your recommendation.");
   } else {
     const miss = needed(d.form, row.kind === "apply" ? APPLY_NEED : ONBOARD_NEED);
     if (miss) return fail(400, "missing", miss);
+    if (row.kind === "apply" && !(((row.progress || {}).uploads || {}).photo || []).length) return fail(400, "missing", "Take your photo first.");
     if (body.privacy !== true) return fail(400, "no_consent", "Read and accept the data privacy notice first.");
     result.privacy = p.notice;
     result.uploads = (row.progress || {}).uploads || {};
@@ -575,6 +682,6 @@ function summary(row, origin, secret, now) {
 }
 
 module.exports = {
-  APPLICANT_SITE, GRACE_MS, ID_RE, KINDS, LIST_COLUMNS, MAX_FILE, PRIVACY, UPLOADS, VERDICTS,
-  createRow, examPayload, expirePatch, isWritten, linkOf, markPatch, newPass, readPass, rowForDoc, safePath, savePatch, sha256, sheetOf, signatureError, sniff, startPatch, stepsOf, submitPatch, summary, tokenHash, typedOf, uploadPatch, viewOf,
+  APPLICANT_SITE, FINAL_GUIDE, GRACE_MS, ID_RE, KINDS, LIST_COLUMNS, MAX_FILE, PRIVACY, UPLOADS, VERDICTS,
+  audioPatch, createRow, examPayload, expirePatch, isWritten, linkOf, markPatch, newPass, readPass, rowForDoc, safePath, savePatch, sha256, sheetOf, signatureError, sniff, startPatch, stepsOf, submitPatch, summary, tokenHash, typedOf, uploadPatch, viewOf,
 };

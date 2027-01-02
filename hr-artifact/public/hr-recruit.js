@@ -201,6 +201,8 @@
     if (raw.byCat) rec.byCat = raw.byCat;
     if (raw.passing != null) rec.passing = raw.passing;
     if (raw.on && !raw.takenOn) rec.on = raw.on;
+    /* An exam taken on a hiring link: which paper it is, and its answers. */
+    ["linkId", "answers", "by", "offsite", "timedOut"].forEach(function (k) { if (raw[k] != null && raw[k] !== "") rec[k] = raw[k]; });
     var history = normalizeRescheduleList(raw.reschedules, false);
     if (history.length) {
       rec.reschedules = history;

@@ -328,6 +328,12 @@ hr-artifact/
 - **Interview view**, `/interview` on the applicants' site: the same page without the portal around it, started with "Interview now" on the applicant or "Interview" on the Initial interviews list. HR's sign-in does not work on that site, so the portal gives a door (two minutes) that is changed there for a pass (eight hours, one interview only). `/interview#room=<link id>` on the HR site still opens it with HR's sign-in. It shows the application and exam scores beside the questions, and is filed like any finished interview.
 - The interview script offered first is matched from the position (`guideFor` in `hr-hire.js`) when the role names none. No match means no guess.
 - IQ Blue, IQ Yellow, Schedule of Footings F2 and three interview scripts are in `supabase/migrations/20261230000010_hr_exam_papers.sql`, run by hand. Its header lists where the key differs from papers already marked.
+- **One link before the interview** (2027-01-02): action `packet` makes the bio-data, exam and interview questions together. The applicant gets the first link and a Next button leads to the rest. The bio-data needs a photo. It leaves out age, birth date and civil status (RA 10911); ask those at onboarding.
+- **The next step for HR**: `nextStep` in `hr-hire.js` picks the one thing to do for an applicant. It is the Next button on Recruitment, Initial interviews, and opens the hiring steps. Applicants whose stage is Final Interview are listed on top of Paperless Hiring.
+- **AI review**: `netlify/lib/hire-review.js`, made when answers are filed or when an interview page opens, and again when the answers change. It gets no name, photo, address, contact numbers, references or HR's own opinion. Its verdict and comment show only in a final interview; an earlier interviewer sees only what to clarify. HR and management decide.
+- **Documents beside the interview**: `docsOf` lists the signed papers, photo, resume, certificates, recordings and the files HR attached. Papers and pictures open on the page; Drive files open in Drive.
+- **Recording**: audio only, in two-minute parts, kept in the private bucket. The server refuses it without the tick that the applicant agreed (RA 4200).
+- **Final interview**: uses an interview script with "final" in its title when there is one, or else `FINAL_GUIDE` (six general questions).
 - A retake is a second exam link; both papers stay on the applicant.
 
 ## Dashboard: HR's day (2026-12-30)
