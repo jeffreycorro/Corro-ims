@@ -92,13 +92,18 @@ test("each applicant is on the tile of the next step", () => {
   assert.equal(at({}), "papers");
   assert.equal(at({ noPapers: "HR" }), "send");
   const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../netlify/functions/committee.js"), "utf8");
-  for (const f of ["docs", "noPapers", "resumeLink", "position"]) assert.ok(src.match(/LIST_FIELDS = \[(.*)\]/)[1].includes(`"${f}"`), f + " decides the step, so the list must read it");
-  assert.deepEqual(Object.keys(lib.PAPERS).slice(0, 3), ["govid", "license", "resume"]);
+  for (const f of ["docs", "noPapers", "resumeLink", "position", "background", "noBackground"]) assert.ok(src.match(/LIST_FIELDS = \[(.*)\]/)[1].includes(`"${f}"`), f + " decides the step, so the list must read it");
+  assert.deepEqual(Object.keys(lib.PAPERS).slice(0, 4), ["govid", "license", "prc", "resume"]);
   assert.equal(at({}, [link()]), "answer");
   assert.equal(at({}, [link({ status: "Done", url: "", kind: "exam", toMark: true })]), "answer");
   assert.equal(at({}, [link({ status: "Done", url: "" })]), "interview");
   assert.equal(at({ interviews: [talk("Initial Interview")] }), "rec");
-  assert.equal(at({ interviews: [talk("Initial Interview")], hrVerdict: "Recommend", stage: "Final Interview" }), "final");
+  const ready = { interviews: [talk("Initial Interview")], hrVerdict: "Recommend", stage: "Final Interview" };
+  assert.equal(at(ready), "bg");
+  assert.equal(at({ ...ready, background: [{ company: "", result: "" }] }), "bg", "an empty row is not a call");
+  assert.equal(at({ ...ready, background: [{ company: "ABC", result: "Good" }] }), "final");
+  assert.equal(at({ ...ready, noBackground: "First job" }), "final");
+  assert.equal(at({ ...ready, interviews: [talk("Final")] }), "decide");
   assert.equal(at({ interviews: [talk("Final")] }), "decide");
   assert.equal(at({ initialInterview: { at: "2027-01-01T09:00", status: "No-show" } }), "follow");
   assert.equal(at({ stage: "Offer" }), "offer");
@@ -165,6 +170,27 @@ test("the steps: recommend, final interview, opinion, decide", async () => {
   w.a("a1").stage = "Hired";
   assert.equal((await w.post("decide", { id: "a1", how: "no", why: "x" })).status, 409);
   assert.equal((await w.post("save", { id: "a1", set: { stage: "Applied" } })).status, 409);
+});
+
+test("engineers: both licenses are asked for and neither holds them", async () => {
+  const w = world();
+  Object.assign(w.a("a1"), { position: "Project / Site Engineer", docs: {}, noPapers: "" });
+  let r = (await w.post("one", { id: "a1" })).body;
+  assert.deepEqual([r.needs, r.also, r.missing], [["govid"], ["license", "prc"], r.missing.filter((k) => k === "govid")]);
+  assert.deepEqual(page.missingPapers({ position: "Site Engineer", docs: { govid: { link: "u" } } }), []);
+  assert.deepEqual(page.missingPapers({ position: "Site Engineer", docs: { prc: { link: "u" } } }), [], "a PRC card is a valid ID");
+  assert.deepEqual(page.missingPapers({ position: "Driver", docs: { govid: { link: "u" } } }), ["license"]);
+  assert.deepEqual(page.askedPapers({ position: "Mason" }).also, []);
+});
+
+test("background check: nobody to call needs a reason, and passes the step", async () => {
+  const w = world();
+  Object.assign(w.a("a1"), { interviews: [talk("Initial Interview")], hrVerdict: "Recommend", stage: "Final Interview", appliedOn: new Date().toISOString().slice(0, 10) });
+  assert.equal((await w.post("one", { id: "a1" })).body.k, "bg");
+  assert.equal((await w.post("nobackground", { id: "a1", why: "x" })).status, 400);
+  assert.equal((await w.post("nobackground", { id: "a1", why: lib.NOBODY[0] })).status, 200);
+  const r = (await w.post("one", { id: "a1" })).body;
+  assert.equal(r.k, "final"); assert.match(r.nobody, /^First job.*Lim, Cora/);
 });
 
 test("boxes: only the listed ones, and a role brings its title", async () => {
@@ -379,7 +405,7 @@ test("dates, opinions still needed and reference calls", async () => {
   Object.assign(w.a("a1"), { stage: "Final Interview", hrVerdict: "Recommend", hrRating: "4", interviews: [talk("Initial Interview")], initialInterview: { at: "2020-01-01T09:00", status: "Done/Passed" }, exams: [{ score: 20, max: 30 }], expected: "18000" });
   assert.equal((await w.post("meet", { id: "a1", at: next, final: true })).status, 200);
   assert.equal(w.a("a1").finalInterview.at, next); assert.equal(w.a("a1").initialInterview.status, "Done/Passed", "the first interview keeps its result"); assert.equal(w.a("a1").stage, "Final Interview");
-  let r = await row(); assert.deepEqual([r.meet, r.mine, r.exam, r.rate, r.expected, r.tile], [next, false, "20 / 30", "4", "18000", "final"]);
+  let r = await row(); assert.deepEqual([r.meet, r.mine, r.exam, r.rate, r.expected, r.tile], [next, false, "20 / 30", "4", "18000", "bg"]);
   await w.post("say", { id: "a1", say: "Hire" }); r = await row(); assert.deepEqual([r.mine, r.said], [true, [["Hire", 1]]]);
   assert.equal((await w.post("one", { id: "a1" })).body.mySay, "Hire");
   assert.equal((await w.post("background", { id: "a1", company: "ABC" })).status, 400);
