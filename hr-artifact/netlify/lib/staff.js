@@ -73,14 +73,17 @@ function isHrStaff(e) { return /^hr$|human resource/i.test(str(e.dept).trim()) |
 
 function cleanStaff(raw) {
   const s = raw && typeof raw === "object" ? raw : {};
+  /* ref: kept under Documents to look up, with nothing to finish or sign */
+  const ref = s.ref === true;
   return {
     on: s.on === true,
+    ref: ref,
     who: WHO.indexOf(s.who) >= 0 ? s.who : "office",
     positions: (Array.isArray(s.positions) ? s.positions : []).map(job).filter(Boolean).slice(0, 80),
     round: line(s.round, 20),
-    due: /^\d{4}-\d{2}-\d{2}$/.test(str(s.due)) ? s.due : "",
-    sign: s.sign === true,
-    quiz: line(s.quiz, 80),
+    due: !ref && /^\d{4}-\d{2}-\d{2}$/.test(str(s.due)) ? s.due : "",
+    sign: !ref && s.sign === true,
+    quiz: ref ? "" : line(s.quiz, 80),
   };
 }
 function fits(staff, e) {
@@ -234,7 +237,7 @@ function homeOf(e, access, items, records, now) {
       const r = recordFor(i, e.id, records);
       const x = r || none;
       return Object.assign({ kind: i.kind, id: i.id, title: line(i.doc.title), type: i.kind === "exam" ? "Exam" : line(i.doc.type, 40) || "Module", length: i.kind === "exam" ? (Number(i.doc.timeMin) || 45) + " minutes" : line(i.doc.duration, 40),
-        due: i.staff.due, sign: i.staff.sign, quiz: !!i.staff.quiz, state: stateOf(i, r, now), on: str((x.result || {}).on), recordId: r ? r.id : "" }, i.kind === "exam" && r && r.status === "Done" ? scoreOf(r) : {});
+        due: i.staff.due, ref: i.staff.ref, sign: i.staff.sign, quiz: !!i.staff.quiz, state: stateOf(i, r, now), on: str((x.result || {}).on), recordId: r ? r.id : "" }, i.kind === "exam" && r && r.status === "Done" ? scoreOf(r) : {});
     }),
   };
 }
@@ -244,7 +247,7 @@ function moduleView(item, exams) {
   const r = item.doc;
   const q = quizOf(r, exams).quiz;
   return {
-    id: item.id, title: line(r.title), version: line(r.version, 20), notes: str(r.staffNote).slice(0, 2000), sign: item.staff.sign,
+    id: item.id, title: line(r.title), version: line(r.version, 20), notes: str(r.staffNote).slice(0, 2000), sign: item.staff.sign, ref: item.staff.ref,
     path: hasFile(r) ? r.file.path : "", mime: hasFile(r) ? line(r.file.mime, 60) : "", link: hasFile(r) ? "" : staffLink(r.link),
     quiz: q ? { passing: q.passing, items: q.items.map(function (it, n) { return { i: n, q: it.q, opts: it.opts, img: it.img }; }) } : null,
   };
@@ -312,7 +315,7 @@ function boardOf(staff, accessRows, items, records, now) {
     const a = by[e.id] || {};
     const cells = {};
     items.forEach(function (i) {
-      if (!fits(i.staff, e)) return;
+      if (i.staff.ref || !fits(i.staff, e)) return;
       const r = recordFor(i, e.id, records);
       cells[i.kind + ":" + i.id] = Object.assign({ state: stateOf(i, r, now), id: r ? r.id : "", on: r ? str((r.result || {}).on) : "" }, i.kind === "exam" && r && r.status === "Done" ? scoreOf(r) : {});
     });
@@ -321,4 +324,4 @@ function boardOf(staff, accessRows, items, records, now) {
   }).sort(function (a, b) { return a.name.localeCompare(b.name); });
 }
 
-module.exports = { LOOKER, VIEWER, newLookDoor, readLookDoor, readViewCookie, viewCookie, COOKIE, NOTICE, PIN_RE, activeStaff, boardOf, claimPatch, cleanStaff, clearCookie, cookieFor, examDone, examRow, fits, hasFile, homeOf, isHrStaff, isOffice, itemsOf, job, line, loginPatch, moduleView, newPass, newSetup, number, pinProblem, problem, readCookie, readPass, readRow, recordFor, setupHash, staffLink };
+module.exports = { LOOKER, VIEWER, newLookDoor, readLookDoor, readViewCookie, viewCookie, COOKIE, NOTICE, PIN_RE, activeStaff, boardOf, claimPatch, cleanStaff, clearCookie, cookieFor, examDone, examRow, fits, hasFile, homeOf, isHrStaff, isOffice, itemsOf, job, line, loginPatch, moduleView, newId, newPass, newSetup, number, pinProblem, problem, readCookie, readPass, readRow, recordFor, setupHash, staffLink };
