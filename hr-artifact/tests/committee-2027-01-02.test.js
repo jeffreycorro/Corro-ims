@@ -356,3 +356,36 @@ test("each person shows once, and somebody who already has a 201 is not waiting"
   const staff = await add("LIM CORA", "");
   assert.match(staff.body.twins[0].stage, /employee No\. 9001/);
 });
+
+test("a wrong document moves or comes off, and an old HR screen does not put it back", async () => {
+  const w = world(), a = () => w.a("a1"), up = async (doc, title) => { const u = await w.post("upload", { id: "a1", title, size: 9 }); w.there.add(u.body.path); assert.equal((await w.post("attach", { id: "a1", doc, title, path: u.body.path })).status, 200); };
+  await up("resume", "scan1.pdf"); await up("resume", "scan2.pdf");
+  const old = copy(a()), one = (await w.post("one", { id: "a1" })).body, docs = one.sheet.docs.filter((d) => d.fix);
+  assert.equal(docs.length, 2); assert.ok(!JSON.stringify(one.sheet.docs).includes("hire-a1/") || docs.every((d) => !d.path));
+  const first = a().docs.resume.links[0].url, ref = lib.fileRef(first);
+  assert.equal((await w.post("refile", { id: "a1", ref, doc: "nope" })).status, 400);
+  assert.equal((await w.post("refile", { id: "a2", ref, doc: "govid" })).status, 404, "only a file of this applicant");
+  w.at = new Date(w.at.getTime() + 5000);
+  assert.equal((await w.post("refile", { id: "a1", ref, doc: "govid" })).status, 200);
+  assert.equal(a().docs.govid.links[0].url, first); assert.equal(a().docs.resume.links.length, 1); assert.notEqual(a().resumeLink, first); assert.equal(a().docs.resume.link, a().docs.resume.links[0].url);
+  old.docs.nbi = { s: "on", links: [] };
+  const k = lib.keep(a(), old);
+  assert.equal(k.docs.resume.links.length, 1); assert.equal(k.docs.govid.links.length, 1); assert.ok(k.docs.nbi);
+  assert.equal((await w.post("refile", { id: "a1", ref, doc: "off" })).status, 200);
+  assert.equal(a().docs.govid.links.length, 0); assert.equal(a().docs.govid.link, ""); assert.deepEqual(w.dropped, [], "the file stays in storage");
+  assert.deepEqual((await w.post("one", { id: "a1" })).body.missing, ["govid"]);
+});
+
+test("dates, opinions still needed and reference calls", async () => {
+  const w = world(), next = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10) + "T09:00", row = async (emp) => (await w.post("list", {}, w.pass(emp || "e1"))).body.rows.find((r) => r.id === "a1");
+  assert.equal((await w.post("meet", { id: "a1", at: next, final: true })).status, 409);
+  Object.assign(w.a("a1"), { stage: "Final Interview", hrVerdict: "Recommend", hrRating: "4", interviews: [talk("Initial Interview")], initialInterview: { at: "2020-01-01T09:00", status: "Done/Passed" }, exams: [{ score: 20, max: 30 }], expected: "18000" });
+  assert.equal((await w.post("meet", { id: "a1", at: next, final: true })).status, 200);
+  assert.equal(w.a("a1").finalInterview.at, next); assert.equal(w.a("a1").initialInterview.status, "Done/Passed", "the first interview keeps its result"); assert.equal(w.a("a1").stage, "Final Interview");
+  let r = await row(); assert.deepEqual([r.meet, r.mine, r.exam, r.rate, r.expected, r.tile], [next, false, "20 / 30", "4", "18000", "final"]);
+  await w.post("say", { id: "a1", say: "Hire" }); r = await row(); assert.deepEqual([r.mine, r.said], [true, [["Hire", 1]]]);
+  assert.equal((await w.post("one", { id: "a1" })).body.mySay, "Hire");
+  assert.equal((await w.post("background", { id: "a1", company: "ABC" })).status, 400);
+  assert.equal((await w.post("background", { id: "a1", company: "ABC", result: "Good worker" })).status, 200); assert.equal(w.a("a1").background[0].company, "ABC");
+  assert.ok(!(await w.post("list")).raw.includes("777") && !(await w.post("one", { id: "a1" })).raw.includes("777"), "no rate range");
+});
