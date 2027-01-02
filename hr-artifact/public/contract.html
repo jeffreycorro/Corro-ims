@@ -280,8 +280,7 @@
     card.innerHTML = '<label>' + esc(view.me.name) + ', sign here with your finger or Apple Pencil<span class="ceb">Pirmahi diri gamit ang imong tudlo o Apple Pencil</span></label>'
       + '<div class="pad" id="pad"><span class="x">×</span><span class="base"></span><canvas aria-label="Signature box"></canvas></div>'
       + '<div class="row" style="justify-content:space-between;margin:6px 0 14px"><span class="hint">Your signature goes on your line of the contract above.</span><button type="button" id="clear">Clear</button></div>'
-      + '<label for="nm">Your full name<span class="ceb">I-type ang imong tibuok ngalan</span></label>'
-      + '<input type="text" id="nm" autocomplete="off" autocapitalize="words" placeholder="' + esc(view.me.name) + '"><div style="height:14px"></div>'
+      + '<p style="margin:0">Name: <b>' + esc(view.me.name) + '</b><br><span class="hint">If this is not you, do not sign. Tell HR. <i>Kung dili ikaw kini, ayaw pirma. Sultihi ang HR.</i></span></p><div style="height:14px"></div>'
       + '<label class="agree"><input type="checkbox" id="ok"><span>'
       + (view.me.key === "witness"
         ? "I saw the employee sign this contract, and I sign as witness." + '<span class="ceb">Nakita nako nga gipirmahan sa empleyado kini nga kontrata, ug mopirma ko isip saksi.</span>'
@@ -290,16 +289,15 @@
       + (view.needsAccount ? '<p class="hint">This step needs your own HR portal sign-in on this device.</p>' : "");
     app.appendChild(card);
     var pad = makePad(card.querySelector("#pad"));
-    var nm = card.querySelector("#nm"), ok = card.querySelector("#ok"), go = card.querySelector("#go"), msg = card.querySelector("#form-msg");
-    function ready() { go.disabled = !(ok.checked && nm.value.trim().length >= 3 && !pad.empty()); }
+    var ok = card.querySelector("#ok"), go = card.querySelector("#go"), msg = card.querySelector("#form-msg");
+    function ready() { go.disabled = !(ok.checked && !pad.empty()); }
     card.querySelector("#pad").addEventListener("change", ready);
     card.querySelector("#clear").onclick = function () { pad.clear(); };
-    nm.addEventListener("input", ready);
     ok.addEventListener("change", ready);
     go.onclick = function () {
       go.disabled = true;
       msg.innerHTML = "";
-      call("sign", { name: nm.value, signature: pad.png(), agree: ok.checked }).then(function () {
+      call("sign", { name: view.me.name, signature: pad.png(), agree: ok.checked }).then(function () {
         window.scrollTo(0, 0);
         return load();
       }).catch(function (e) {

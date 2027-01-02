@@ -109,34 +109,75 @@
     };
   }
 
+  function plain(html) { var d = document.createElement("div"); d.innerHTML = html; return d.textContent; }
+  function padCall(body) {
+    return fetch("/.netlify/functions/pad-sign", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), credentials: "same-origin", cache: "no-store" }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || "The screen could not be reached."); return j; });
+    });
+  }
+  /* Puts the paper where a tablet can open it (pad-sign.js), shows Send to
+     screen in `box`, and hands over the signature when it comes. */
+  function onScreen(o, name, box, got) {
+    var id = "", stopped = false, timer = 0;
+    function stop() { stopped = true; clearTimeout(timer); if (id) padCall({ action: "cancel", id: id }).catch(function () { /* gone in an hour */ }); id = ""; }
+    function again() { timer = setTimeout(ask1, 2500); }
+    function ask1() {
+      if (stopped) return;
+      if (!document.body.contains(box)) { stop(); return; }
+      padCall({ action: "result", id: id }).then(function (r) {
+        if (stopped) return;
+        if (r.state === "waiting") return again();
+        stopped = true; id = "";
+        if (r.state === "signed") got({ png: r.png, name: r.name });
+        else box.textContent = "The screen's copy has expired. Close this and open it again.";
+      }, again);
+    }
+    padCall({ action: "create", title: o.title, html: o.paper, css: window.hrDocSign ? window.hrDocSign.formCss(window) : "", lead: plain(o.lead), say: o.say.split("<br>").map(plain), name: name }).then(function (r) {
+      id = r.id;
+      if (stopped || !document.body.contains(box)) { stop(); return; }
+      box.innerHTML = '<div class="note">' + window.hrScreen.slot({ ref: "pad:" + r.id, url: r.url, person: name, what: o.title }) + '<div class="hint">Keep this window open until the person signs.</div></div>';
+      again();
+    }, function () { /* signing here still works */ });
+    return { stop: stop };
+  }
+
   /* The signing window: the paper, a tick, a box to sign in. o = {title, paper,
-     lead (trusted HTML), name ("" asks for it), names (suggestions), say(name),
+     lead (trusted HTML), name ("" lets HR pick it from the 201 list), say,
      go, save(signature, name) -> promise of the message to show, then()} */
   function ask(o) {
-    var busy = false, pad, $ = function (x) { return document.getElementById(x); };
+    var busy = false, far = null, kept = null, pad, $ = function (x) { return document.getElementById(x); };
     var who = function () { return o.name || str($("es-name").value).trim(); };
     openModal({ title: o.title, wide: true,
       body: '<div class="stack"><div class="note">' + o.lead + "</div>" + pfWrap(o.paper)
-        + (o.name ? "" : '<div class="f"><label for="es-name">Name of the person signing</label><input id="es-name" list="es-names" autocomplete="off"><datalist id="es-names">' + (o.names || []).map(function (n) { return '<option value="' + esc(n) + '"></option>'; }).join("") + "</datalist></div>")
+        + (o.name ? "" : '<div class="f"><label>Name of the person signing</label>' + window.namePick("es-name", "", { out: true }) + "</div>")
         + '<label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" id="es-ok" style="width:22px;height:22px;flex:none"><span>' + o.say + "</span></label>"
+        + '<div id="es-far"></div>'
         + '<div style="position:relative;border:2px dashed var(--line2);border-radius:8px;background:#fff;height:180px"><canvas id="es-pad" aria-label="Signature box" style="position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair"></canvas></div></div>',
       foot: '<button type="button" class="btn" id="es-no">Close</button><button type="button" class="btn" id="es-clear">Clear</button><button type="button" class="btn pri" id="es-go" disabled>' + esc(o.go) + "</button>" });
     if (window.hrSignFirst) window.hrSignFirst.fitPhone(window);
     if ($("ov")) $("ov").id = "es-ov"; /* a touch beside the window must not close it while somebody signs */
-    var check = function () { $("es-go").disabled = busy || !$("es-ok").checked || pad.empty() || who().length < 3; };
+    var check = function () { $("es-go").disabled = busy || !(kept || ($("es-ok").checked && !pad.empty() && who().length >= 3)); };
     pad = makePad($("es-pad"), check);
     $("es-ok").onchange = check;
-    if ($("es-name")) $("es-name").oninput = check;
     $("es-clear").onclick = function () { pad.clear(); };
-    $("es-no").onclick = function () { if (!busy) { closeModal(); if (o.then) o.then(); } };
+    $("es-no").onclick = function () { if (!busy) { if (far) far.stop(); closeModal(); if (o.then) o.then(); } };
+    /* the signing tablet: the signature comes back here and is saved as if it was signed here */
+    function screen() {
+      if (far) far.stop();
+      far = null; $("es-far").innerHTML = "";
+      if (window.hrScreen && who().length >= 3) far = onScreen(o, who(), $("es-far"), function (got) { kept = got; $("es-go").onclick(); });
+    }
+    screen();
+    if ($("es-name")) $("es-name").onchange = function () { check(); if (!kept) screen(); };
     $("es-go").onclick = function () {
       if (busy) return;
-      busy = true; check(); this.textContent = "Saving…";
-      o.save(pad.png(), who()).then(function (msg) {
+      busy = true; check(); $("es-go").textContent = "Saving…";
+      if (far && !kept) far.stop();
+      (kept ? o.save(kept.png, kept.name) : o.save(pad.png(), who())).then(function (msg) {
         closeModal(); window.toast(msg, "ok"); window.render(); if (o.then) o.then();
       }, function (err) {
         busy = false; window.toast(err.message, "err");
-        if ($("es-go")) { $("es-go").textContent = o.go; check(); }
+        if ($("es-go")) { $("es-go").textContent = kept ? "Save it again" : o.go; check(); }
       });
     };
   }
@@ -156,5 +197,5 @@
     });
   }
 
-  return { ask: ask, fileSigned: fileSigned, manila: manila, nameOf: nameOf, onChecklist: onChecklist, open: open, problem: problem };
+  return { ask: ask, makePad: makePad, fileSigned: fileSigned, manila: manila, nameOf: nameOf, onChecklist: onChecklist, open: open, problem: problem };
 });

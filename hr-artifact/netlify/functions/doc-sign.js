@@ -63,6 +63,7 @@ function makeHandler(deps) {
   const store = deps.store || defaultStore();
   const now = deps.now || function () { return new Date(); };
   const session = deps.session || readSession;
+  const ended = deps.ended || require("../lib/screen").ended;
 
   async function create(body, who, event) {
     const regId = String(body.regId || "").trim();
@@ -102,6 +103,7 @@ function makeHandler(deps) {
     if (out.status !== 200) return json(out.status, out.error);
     const done = await store.patchRows("id=eq." + enc(id) + "&status=eq.Sent", out.patch);
     if (!done.length) return json(409, { code: "already_signed", error: "This document was already signed." });
+    await ended("doc:" + done[0].reg_id);
     return json(200, { ok: true, signedAt: out.patch.signed_at, signedName: out.patch.signed_name, via: out.patch.via });
   }
 

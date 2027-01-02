@@ -276,8 +276,10 @@
           + '<div class="row" style="justify-content:space-between;margin:6px 0 14px"><span class="hint">Your signature goes on your line of the form above.</span>'
           + '<button type="button" id="clear">Clear</button></div>'
         : "")
-      + '<label for="nm">Your full name<span class="ceb">I-type ang imong tibuok ngalan</span></label>'
-      + '<input type="text" id="nm" autocomplete="name" autocapitalize="words" placeholder="' + esc(view.empName || "Full name") + '">'
+      /* the link is for one person, so the name comes from the record */
+      + (view.empName
+        ? '<p style="margin:0">Name: <b>' + esc(view.empName) + '</b><br><span class="hint">If this is not you, do not sign. Tell HR. <i>Kung dili ikaw kini, ayaw pirma. Sultihi ang HR.</i></span></p><input type="hidden" id="nm" value="' + esc(view.empName) + '">'
+        : '<label for="nm">Your full name<span class="ceb">I-type ang imong tibuok ngalan</span></label><input type="text" id="nm" autocomplete="name" autocapitalize="words" placeholder="Full name">')
       + '<div style="height:14px"></div>'
       + '<label class="agree"><input type="checkbox" id="ok"><span>'
       + (sign
