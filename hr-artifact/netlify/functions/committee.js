@@ -131,10 +131,10 @@ function makeHandler(deps) {
     const p = lib.readPass(body.pass, "pass", now(), secret);
     if (!p) return null;
     if (!p.emp) return p;
-    const got = await Promise.all([store.employees(), store.tombstones(), store.access(p.emp), store.doc("meta", lib.MEMBERS)]);
+    const got = await Promise.all([store.employees(), store.tombstones(), store.access(p.emp)]);
     const e = staff.activeStaff(got[0], { tombstones: got[1], sepRoster: sepRoster(), today: today() }).filter(function (x) { return x.id === p.emp; })[0];
     if (!e || !got[2] || !got[2].pin_hash || got[2].pin_version !== p.pv) return null;
-    return staff.isHrStaff(e) || lib.isMember(got[3], e.id) ? p : null;
+    return staff.isHrStaff(e) ? p : null;
   }
 
   /* One change, made again on the newest copy if somebody saved in between. */

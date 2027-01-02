@@ -99,12 +99,24 @@
   .poster{display:none}
   .looking{background:#fff6dc;border-bottom:1px solid #e3cf94;padding:10px 16px;text-align:center;font-weight:600}
   @media print{.looking{display:none}}
+  .find{display:flex;gap:10px;margin:12px 0}
+  .find input{flex:1;min-width:0}
+  .find button{flex:0 0 auto}
+  details.qa{border-top:1px solid var(--line)}
+  details.qa:first-of-type{border-top:0}
+  details.qa summary{cursor:pointer;padding:14px 28px 14px 0;font-weight:650;list-style:none;position:relative;min-height:48px}
+  details.qa summary::-webkit-details-marker{display:none}
+  details.qa summary::after{content:"+";position:absolute;right:4px;top:10px;font-size:22px;font-weight:500;color:var(--muted)}
+  details.qa[open] summary::after{content:"\2212"}
+  details.qa .a{margin:0 0 12px;white-space:pre-line}
+  .opt.right,.opt.right:disabled{background:#e9f5ee;border-color:var(--ok);color:var(--ok);opacity:1}
+  .opt.miss,.opt.miss:disabled{background:#fbecec;border-color:var(--err);color:var(--err);opacity:1}
   .picks{display:grid;gap:10px;margin:10px 0 0;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
 </style>
 </head>
 <body>
 <header><div class="in"><span>CORCONDEV Staff<small>Corro Const. Development and Trade Corporation</small></span><button type="button" id="out" style="white-space:nowrap" hidden>Sign out</button></div></header>
-<div class="looking" id="looking" hidden>You are only looking. This is the page as staff see it, and nothing can be sent or signed.</div>
+<div class="looking" id="looking" hidden>You are only looking. This is the page as staff see it, and nothing can be sent or signed. <a href="https://corcondev-hr.netlify.app/go.html?to=hiring" rel="noreferrer">Open hiring (you and HR only)</a></div>
 <main id="app"><p class="muted">Opening…</p></main>
 <div class="poster" id="poster"></div>
 <script src="/hr-qr.js"></script>
@@ -160,6 +172,7 @@
   /* ---- signing in ---- */
 
   function signIn(note) {
+    P = null;
     out.hidden = true;
     $("looking").hidden = true;
     document.title = "CORCONDEV Staff";
@@ -167,7 +180,7 @@
       + '<form class="card" id="f"><div class="f"><label for="no">Employee number</label><input id="no" type="text" inputmode="numeric" autocomplete="username" placeholder="for example 1320"></div>'
       + '<div class="f"><label for="pin">PIN (6 numbers)</label><input class="pin" id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password"></div>'
       + '<div id="form-msg" aria-live="polite"></div><button class="pri" id="go">Sign in</button></form>'
-      + '<p><b>First time, or forgot your PIN?</b> Ask HR for your sign-in card, then scan its QR code.' + ceb("Unang higayon o nakalimot sa PIN? Pangayo sa HR sa imong card ug i-scan ang QR code.") + '</p><section class="card"><h2>Owner or HR, with no PIN?</h2><p>Use the email and password of your HR portal.</p><p class="row"><a class="btn pri" href="https://corcondev-hr.netlify.app/go.html?to=hiring" rel="noreferrer">Open hiring</a><a class="btn" href="https://corcondev-hr.netlify.app/go.html?to=staff" rel="noreferrer">See the staff page</a></p></section>' + desk());
+      + '<p><b>First time, or forgot your PIN?</b> Ask HR for your sign-in card, then scan its QR code.' + ceb("Unang higayon o nakalimot sa PIN? Pangayo sa HR sa imong card ug i-scan ang QR code.") + '</p><p class="hint">Owner or HR, with no PIN? <a href="https://corcondev-hr.netlify.app/go.html?to=staff" rel="noreferrer">Sign in with your email</a></p>' + desk());
     if (note) bad(note);
     $("f").onsubmit = function (ev) {
       ev.preventDefault();
@@ -218,14 +231,109 @@
     document.title = "My page · CORCONDEV Staff";
     var todo = H.items.filter(function (i) { return i.state !== "Done"; }), done = H.items.filter(function (i) { return i.state === "Done"; });
     todo.sort(function (a, b) { return (a.due || "9") < (b.due || "9") ? -1 : (a.due || "9") > (b.due || "9") ? 1 : 0; });
+    todo = todo.filter(function (i) { return !i.ref; });
     page("<h1>" + esc(H.name) + '</h1><p class="meta">' + esc([H.position, H.empNo ? "Employee no. " + H.empNo : ""].filter(Boolean).join(" · ")) + "</p>"
+      + '<section class="card"><h2>Ask or look something up</h2>' + finder("") + '<div class="task"><span class="n">Questions and answers<small>Leave, pay, time in, cash advance, safety and more</small></span><a class="btn" href="#answers">Open</a></div>'
+      + '<div class="task"><span class="n">Documents<small>The handbook, policies and trainings HR gave you</small></span><a class="btn" href="#documents">Open</a></div>'
+      + '<div class="task"><span class="n">Practice exams<small>Only if you want. Nobody sees your score</small></span><a class="btn" href="#practice">Open</a></div></section>'
       + '<section class="card"><h2>Requests</h2><div class="task"><span class="n">Leave, cash advance and other requests<small>File one, or see where yours is</small></span><a class="btn" href="#requests">Open</a></div></section>'
       + (H.head || H.evals ? '<section class="card"><h2>My team' + (H.evals ? " (" + H.evals + ")" : "") + '</h2><div class="task"><span class="n">' + (H.head ? "Recommend a salary increase, or answer an evaluation" : "Evaluation reports HR asked you for") + "<small" + (H.evals ? ' class="late"><b>' + H.evals + (H.evals === 1 ? " evaluation" : " evaluations") + " waiting for your answer</b>" : ">See where yours are") + '</small></span><a class="btn' + (H.evals ? " pri" : "") + '" href="#team">Open</a></div></section>' : "")
       + '<section class="card"><h2>To do' + (todo.length ? " (" + todo.length + ")" : "") + "</h2>" + (todo.map(taskRow).join("") || "<p>" + (done.length ? "You finished everything. Thank you." + ceb("Nahuman na nimo ang tanan. Salamat.") : "HR has not given you anything yet." + ceb("Wala pay gihatag ang HR.")) + "</p>") + "</section>"
       + (done.length ? '<section class="card"><h2>Finished</h2>' + done.map(taskRow).join("") + "</section>" : "")
       + (H.qr ? '<section class="card"><h2>QR codes</h2><div class="task"><span class="n">Requests, time in and out, site report<small>Show them on this screen, or print them for a site</small></span><a class="btn" href="#qr">Open QR codes</a></div></section>' : "")
-      + (H.committee ? '<section class="card"><h2>Hiring committee</h2><div class="task"><span class="n">Applicants, step by step<small>See who is waiting, interview, recommend and decide</small></span><a class="btn" href="/committee">Open hiring</a></div></section>' : H.look ? '<section class="card"><h2>Hiring committee</h2><div class="task"><span class="n">Applicants, step by step<small>See who is waiting, interview, recommend and decide</small></span><a class="btn" href="https://corcondev-hr.netlify.app/go.html?to=hiring" rel="noreferrer">Open hiring</a></div></section>' : "")
+      + (H.committee ? '<section class="card"><h2>Hiring committee</h2><div class="task"><span class="n">Applicants, step by step<small>See who is waiting, interview, recommend and decide</small></span><a class="btn" href="/committee">Open hiring</a></div></section>' : "")
       + (H.slides ? '<section class="card"><h2>Presentations</h2><div class="task"><span class="n">Slides for onboarding, safety and new rules<small>Make them here, then show only the slides</small></span><a class="btn" href="/presentations">Open presentations</a></div></section>' : "") + desk());
+    findOn();
+  }
+
+  /* ---- questions, documents ---- */
+
+  var F = null, P = null;   /* the answers, the practice exams */
+  function finder(q) { return '<form class="find" role="search"><input id="find" type="search" maxlength="80" value="' + esc(q) + '" aria-label="What do you want to know?" placeholder="Example: payslip" autocomplete="off"><button type="submit">Search</button></form>'; }
+  function findOn() {
+    app.querySelector(".find").onsubmit = function (ev) { ev.preventDefault(); var q = $("find").value.trim(), to = "#answers" + (q ? "&q=" + encodeURIComponent(q) : ""); if (location.hash === to) route(); else location.hash = to; };
+  }
+  function flat(s) { return String(s == null ? "" : s).toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, " ").trim(); }
+  var STOP = " a an the to of is it my i do how can what where why when in on for and or me we our does did am are be get ang ng sa ako ko paano unsa unsaon asa kung kay mo na og ug ba akong kanus ";
+  /* Every word first. If that finds nothing, any of them, best first. */
+  function search(q, list) {
+    var words = flat(q).split(" ").filter(Boolean), want = words.filter(function (w) { return STOP.indexOf(" " + w + " ") < 0; });
+    if (!want.length) want = words;
+    if (!want.length) return [];
+    var hits = list.map(function (x, n) {
+      var t = " " + flat(x.t), b = " " + flat(x.b), got = 0, n2 = 0;
+      want.forEach(function (w) { if (t.indexOf(" " + w) >= 0) { got += 1; n2 += 5; } else if (b.indexOf(" " + w) >= 0) { got += 1; n2 += 1; } });
+      return { x: x, got: got, n: n2, at: n };
+    }).filter(function (h) { return h.got; });
+    var all = hits.filter(function (h) { return h.got === want.length; });
+    return (all.length ? all : hits).sort(function (a, b) { return b.n - a.n || a.at - b.at; }).slice(0, 12).map(function (h) { return h.x; });
+  }
+  function qa(x, open) {
+    var out = x.to && /^https:/.test(x.to[0]);
+    return '<details class="qa"' + (open ? " open" : "") + "><summary>" + esc(x.q) + (x.c ? ceb(esc(x.c)) : "") + '</summary><p class="a">' + esc(x.a) + "</p>" + (x.to ? '<p><a class="btn" href="' + esc(x.to[0]) + '"' + (out ? ' target="_blank" rel="noopener noreferrer"' : x.to[0] === "/desk" ? ' rel="noreferrer"' : "") + ">" + esc(x.to[1]) + "</a></p>" : "") + "</details>";
+  }
+  function docRow(i) { return '<div class="task"><span class="n">' + esc(i.title) + "<small>" + esc([i.type, i.length].filter(Boolean).join(" · ")) + '</small></span><a class="btn" href="#m=' + encodeURIComponent(i.id) + '">Open</a></div>'; }
+  function docs() { return H.items.filter(function (i) { return i.kind === "read"; }); }
+  function askHr(q) { return '<section class="card"><h2>Did not find it?</h2><p>Send your question to HR. The answer comes back under Requests.' + ceb("Wala nimo makit-i? Ipadala ang pangutana sa HR.") + '</p><p><a class="btn' + (q ? " pri" : "") + '" href="#new=other' + (q ? "&ask=" + encodeURIComponent(q) : "") + '">Ask HR</a></p></section>'; }
+  function answers(q) {
+    if (!F) { call({ action: "lookup" }).then(function (r) { F = r.groups; answers(q); }).catch(trouble); return; }
+    document.title = "Questions and answers · CORCONDEV Staff";
+    var body;
+    if (q) {
+      var list = docs().map(function (i) { return { t: i.title, b: i.type, doc: i }; });
+      F.forEach(function (g) { g.items.forEach(function (x) { list.push({ t: x.q + " " + x.c + " " + x.k, b: x.a + " " + g.t, qa: x }); }); });
+      var hit = search(q, list);
+      body = '<section class="card" aria-live="polite"><h2>' + (hit.length ? "Answers for “" + esc(q) + "”" : "Nothing found for “" + esc(q) + "”") + "</h2>" + (hit.length ? hit.map(function (h, n) { return h.doc ? docRow(h.doc) : qa(h.qa, n === 0); }).join("") : "<p>Try one short word, or ask HR below." + ceb("Sulayi og usa ka mubo nga pulong.") + "</p>") + "</section>" + askHr(q) + '<p><a class="btn" href="#answers">See all questions</a></p>';
+    } else body = F.map(function (g) { return '<section class="card"><h2>' + esc(g.t) + "</h2>" + g.items.map(function (x) { return qa(x); }).join("") + "</section>"; }).join("") + askHr("");
+    page(BACK + "<h1>Questions and answers</h1>" + finder(q) + body);
+    findOn();
+  }
+  function documents() {
+    document.title = "Documents · CORCONDEV Staff";
+    var mine = docs();
+    page(BACK + '<h1>Documents</h1><p class="meta">Open and read them any time, also after you finished or signed them.' + ceb("Pwede nimo basahon bisan kanus-a.") + '</p><section class="card">' + (mine.map(docRow).join("") || "<p>HR has not put a document here yet." + ceb("Wala pay gibutang ang HR.") + "</p>") + "</section>" + askHr(""));
+  }
+
+  /* ---- practice exams: nothing is sent or saved ---- */
+
+  var TOPRACTICE = '<p class="back"><a class="btn" href="#practice">Back to practice exams</a></p>';
+  function mix(a) { a = a.slice(); for (var i = a.length - 1; i > 0; i -= 1) { var j = Math.floor(Math.random() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+  function practice(id) {
+    if (!P) { call({ action: "practice" }).then(function (r) { P = r; practice(id); }).catch(trouble); return; }
+    var set = P.sets.filter(function (s) { return s.id === id; })[0];
+    if (set) { practiceRun(set, set.items); return; }
+    document.title = "Practice exams · CORCONDEV Staff";
+    var row = function (s) { return '<div class="task"><span class="n">' + esc(s.t) + "<small>" + s.items.length + ' questions · no time limit</small></span><a class="btn" href="#practice=' + s.id + '">Practice</a></div>'; };
+    var own = P.sets.filter(function (s) { return P.own.indexOf(s.id) >= 0; }), rest = P.sets.filter(function (s) { return own.indexOf(s) < 0; });
+    page(BACK + '<h1>Practice exams</h1><p class="meta">Only if you want to. You see the right answer after each question, and you can repeat it. Nothing is saved, and the real exam has other questions.' + ceb("Praktis lang kini. Walay makakita sa imong score.") + "</p>"
+      + (own.length ? '<section class="card"><h2>For your work</h2>' + own.map(row).join("") + "</section>" : "") + '<section class="card"><h2>' + (own.length ? "Others" : "Choose one") + "</h2>" + rest.map(row).join("") + "</section>");
+  }
+  function practiceRun(set, items) {
+    var list = mix(items), at = 0, missed = [];
+    document.title = "Practice: " + set.t + " · CORCONDEV Staff";
+    function ask() {
+      var it = list[at], opts = mix(it.opts);
+      page(TOPRACTICE + "<h1>" + esc(set.t) + '</h1><p class="meta">Practice, question ' + (at + 1) + " of " + list.length + '</p><section class="card"><p class="q">' + esc(it.q) + "</p>" + opts.map(function (o, i) { return '<button type="button" class="opt" data-p="' + i + '"><b>' + String.fromCharCode(65 + i) + "</b><span>" + esc(o) + "</span></button>"; }).join("") + '<div id="form-msg" aria-live="polite"></div><div id="next"></div></section>');
+      app.querySelectorAll("[data-p]").forEach(function (b) {
+        b.onclick = function () {
+          var ok = opts[+b.dataset.p] === it.right;
+          if (!ok) { missed.push(it); b.classList.add("miss"); }
+          app.querySelectorAll("[data-p]").forEach(function (x) { x.disabled = true; if (opts[+x.dataset.p] === it.right) x.classList.add("right"); });
+          $("form-msg").innerHTML = '<div class="msg ' + (ok ? "ok" : "err") + '"><b>' + (ok ? "Right." : "Not this one. The right answer is green.") + "</b> " + esc(it.why) + "</div>";
+          $("next").innerHTML = '<button type="button" class="pri" id="go">' + (at + 1 < list.length ? "Next question" : "See how I did") + "</button>";
+          $("go").onclick = function () { at += 1; if (at < list.length) ask(); else done(); };
+          $("go").focus({ preventScroll: true });
+        };
+      });
+    }
+    function done() {
+      page(TOPRACTICE + "<h1>" + esc(set.t) + '</h1><section class="card"><p class="big">' + (list.length - missed.length) + " of " + list.length + "</p><p>" + (missed.length ? "Look at these again." : "All right. Well done.") + " Only you can see this." + ceb("Ikaw ra ang nakakita niini.") + "</p>"
+        + missed.map(function (it) { return '<div class="task"><span class="n">' + esc(it.q) + "<small class=\"ok\">" + esc(it.right) + "</small><small>" + esc(it.why) + "</small></span></div>"; }).join("")
+        + '<div class="picks">' + (missed.length ? '<button type="button" class="pri" id="miss">Practice only these</button>' : "") + '<button type="button" id="redo">Do all again</button></div></section>');
+      if ($("miss")) $("miss").onclick = function () { practiceRun(set, missed); };
+      $("redo").onclick = function () { practiceRun(set, set.items); };
+    }
+    ask();
   }
 
   /* ---- QR codes ---- */
@@ -380,9 +488,9 @@
   function same(v) { return [v, v]; }
   function field(id, label, cebText, input, need) { return '<div class="f"><label for="' + id + '">' + label + (need === false ? ' <span class="hint">(optional)</span>' : "") + (cebText ? ceb(cebText) : "") + "</label>" + input + "</div>"; }
   function sheetRef() { var a = new Uint8Array(12); crypto.getRandomValues(a); return Array.prototype.map.call(a, function (x) { return ("0" + x.toString(16)).slice(-2); }).join(""); }
-  function newAsk(kind) {
+  function newAsk(kind, q) {
     if (["leave", "ca", "other"].indexOf(kind) < 0) { location.hash = "requests"; return; }
-    if (!A) { call({ action: "asks" }).then(function (r) { A = r; newAsk(kind); }).catch(trouble); return; }
+    if (!A) { call({ action: "asks" }).then(function (r) { A = r; newAsk(kind, q); }).catch(trouble); return; }
     var c = A.choices, ref = sheetRef(), name = { leave: "Leave request", ca: "Cash advance request", other: "Other request" }[kind], body = "";
     document.title = name + " · CORCONDEV Staff";
     if (kind === "leave") body = field("q-type", "Type of leave", "Klase sa leave", '<select id="q-type">' + opts(Object.keys(c.leaves).map(function (k) { return [k, c.leaves[k]]; }), "Choose one") + "</select>")
@@ -405,6 +513,7 @@
       + '<section class="card">' + (kind === "other" ? "" : '<label>Sign here with your finger' + ceb("Pirmahi diri gamit ang imong tudlo") + '</label><div class="pad" id="pad"><span class="x">×</span><span class="base"></span><canvas aria-label="Signature box"></canvas></div><div class="row" style="justify-content:flex-end;margin:6px 0 14px"><button type="button" id="clear">Clear</button></div>'
         + '<label class="agree"><input type="checkbox" id="ok"><span><span id="q-promise">' + promise + "</span>" + ceb(kind === "leave" ? "Tinuod ang tanan nga akong gisulat diri." : "Tinuod kini, ug mouyon ko sa bawas sa akong sweldo kon naa akong gibutang.") + '</span></label><div style="height:12px"></div>')
       + '<div id="form-msg" aria-live="polite"></div><button type="button" class="pri" id="go">Send to HR</button><p class="hint" style="margin:12px 0 0">HR and management can see this request.' + (kind === "other" ? "" : " The signed form goes to your 201 file.") + '</p></section>');
+    if (kind === "other" && q) { $("q-what").value = "Other request"; $("q-details").value = "Question: " + q.slice(0, 80) + "\n"; }
     if ($("pad")) { pad = makePad($("pad")); $("clear").onclick = function () { pad.clear(); }; }
     if (kind === "leave") {
       $("q-from").onchange = function () { $("q-to").min = this.value; if (!$("q-to").value || $("q-to").value < this.value) $("q-to").value = this.value; };
@@ -455,13 +564,13 @@
         + (m.done ? '<div class="msg ok"><b>You finished this on ' + esc(day(m.done)) + ".</b></div>" : "")
         + '<section class="card">' + h2(m.sign ? "Read it" : "Open it") + (m.notes ? '<p style="white-space:pre-line">' + esc(m.notes) + "</p>" : "<p>Take your time. You can come back to this page." + ceb("Ayaw pagdali. Makabalik ka niini nga page.") + "</p>")
         + '<a class="btn pri" id="see" href="' + esc(where) + '" target="_blank" rel="noopener noreferrer">' + (m.url ? "Open the document" : "Open the training") + "</a></section>"
-        + (m.done ? "" : (m.quiz ? '<section class="card">' + h2("Short quiz") + "<p>Get " + m.quiz.passing + " of " + m.quiz.items.length + " right. No time limit, and you can try again." + ceb("Walay oras, ug pwede ka mosulay og usab.") + "</p></section>"
+        + (m.done || m.ref ? "" : (m.quiz ? '<section class="card">' + h2("Short quiz") + "<p>Get " + m.quiz.passing + " of " + m.quiz.items.length + " right. No time limit, and you can try again." + ceb("Walay oras, ug pwede ka mosulay og usab.") + "</p></section>"
           + m.quiz.items.map(function (it, k) { return '<section class="card" data-quiz="' + it.i + '"><p class="q">' + (k + 1) + ". " + esc(it.q) + "</p>" + pic(it) + choices(it) + "</section>"; }).join("") : "")
           + '<section class="card">' + h2(m.sign ? "Sign" : "Finish") + (m.sign ? "<p></p><label>Sign here with your finger" + ceb("Pirmahi diri gamit ang imong tudlo") + '</label><div class="pad" id="pad"><span class="x">×</span><span class="base"></span><canvas aria-label="Signature box"></canvas></div><div class="row" style="justify-content:flex-end;margin:6px 0 14px"><button type="button" id="clear">Clear</button></div>'
             + '<div class="f"><label for="nm">Your full name' + ceb("Imong tibuok ngalan") + '</label><input id="nm" type="text" autocomplete="name" autocapitalize="words"></div>' : "")
           + '<label class="agree"><input type="checkbox" id="ok" disabled><span>' + (m.sign ? "I have read this document, I understand it, and I will follow it." + ceb("Nabasa ug nasabtan nako kini, ug sundon nako.") : "I have read or watched all of it." + ceb("Nabasa o natan-aw nako kini tanan.")) + '</span></label><p class="hint" id="first">Open the document above first.</p>'
           + '<div id="form-msg" aria-live="polite"></div><div style="height:12px"></div><button type="button" class="pri" id="go">' + (m.sign ? "Sign and send" : "I am finished") + "</button></section>"));
-      if (m.done) return;
+      if (m.done || m.ref) return;
       $("see").addEventListener("click", function () { $("ok").disabled = false; $("first").textContent = ""; });
       if (m.sign) { pad = makePad($("pad")); $("clear").onclick = function () { pad.clear(); }; }
       $("go").onclick = function () {
@@ -729,7 +838,10 @@
     else if (p.has("team")) team();
     else if (p.has("recommend")) recommend();
     else if (p.get("eval")) evaluation(p.get("eval"));
-    else if (p.get("new")) newAsk(p.get("new"));
+    else if (p.get("new")) newAsk(p.get("new"), p.get("ask"));
+    else if (p.has("answers")) answers((p.get("q") || "").trim());
+    else if (p.has("documents")) documents();
+    else if (p.has("practice")) practice(p.get("practice"));
     else home();
   }
   window.addEventListener("hashchange", function () { flush().then(route); });

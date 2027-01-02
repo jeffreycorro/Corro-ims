@@ -342,7 +342,7 @@ hr-artifact/
 Jeffrey asked for the Applicant window's data and choices on the second HR site, for the hiring committee, "very easy step by step" and "with proper tiles on their status". `/committee` there (`public/committee.html`, `netlify/functions/committee.js`, `netlify/lib/committee.js`).
 
 - **Tiles** are the seven steps (add their papers, send the link, answering, interview, recommend, final interview, decide), then To hire, Follow up, On hold, Older applicants (no movement for 60 days) and Closed. The step is `nextStep` in `hr-hire.js`, the same rule as in the HR portal. An applicant's page has one Next button for the step they are on.
-- **Who gets in:** HR ticks Hiring committee under Staff Training, Sign-in cards (kept in `docs` `meta/hiringCommittee`, no SQL needed). The member signs in on `/staff` with employee number and PIN and presses Open hiring. HR staff are always members. Jeffrey and HR can also press Open the hiring page under Paperless Hiring, or on an applicant. Every call checks again that the person still works here, is still ticked and has the same PIN. Claude's view-only sign-in does not open it.
+- **Who gets in:** HR staff only, by the department or position on the 201 (Jeffrey, 2 Jan 2027: "staff aside hr should not see hiring committee in staff portal"). The tick for other staff is gone. HR signs in on `/staff` and presses Open hiring. Jeffrey and HR can also press Open the hiring page under Paperless Hiring or on an applicant, or the link in the yellow bar when they look at the staff page. Every call checks again that the person still works here, is HR and has the same PIN. Claude's view-only sign-in does not open it.
 - **Every member can do every step**, decide included; the name is kept with each change (Who changed what). Hire sets the stage Offer. Making the 201, deleting an applicant and a role's rate range stay in the HR portal.
 - **Upload documents** is on the first page (whose, then what each file is), at the top of each applicant and under Documents. **Wrong?** beside an uploaded file moves it to the right row or takes it off the applicant (`refilePatch`); the file stays in storage and its address in `moved`, so an old HR screen does not put it back.
 - **Interview dates:** Set the interview date is beside the Next button. A final interview date goes in `finalInterview`, the field the HR portal already shows. Interviews this week is at the top of the first page.
@@ -425,6 +425,9 @@ Jeffrey: "also aside from QR , can it be copy to screen ? so that similar to Fin
 - QR codes for time in/out and site report show to HR positions, and to those HR allows under Sign-in cards.
 - Needs `20261230000030_hr_staff_site.sql` in the HR Supabase project. Publish the applicants' site and the HR site together.
 - The link to `/desk` shows only when `public/desk.html` exists.
+- **Questions and answers** (`/staff#answers`, `netlify/lib/staff-faq.js`): `BUILT` is how our own pages work and what the law sets. A company rule on which our papers disagree goes in `GAPS`; HR sees it as a question to answer and staff do not see it until HR does. What HR writes is in docs `meta/staffFaq` and takes the place of the shipped entry with the same id. Keep the ids. Portal questions stay in the portal's own Help.
+- **Documents** (`#documents`) lists every document given to the person, also after it is finished. `staff.ref` (Only to look up) keeps one there with nothing to finish, sign or count.
+- **Practice exams** (`#practice`, `netlify/lib/staff-practice.js`): one set per department, for those who want it. Nothing is saved. Their answers do go to the browser, so never copy a real exam question into that file.
 
 ## Staff requests: leave, cash advance and others (2026-12-30)
 
