@@ -41,6 +41,13 @@ test("files receipt links under LIQ-<vrf>, once, and counts them", async () => {
   assert.strictEqual(s.docs["ops/photoindex"].counts["LIQ-6352"], 2);
 });
 
+test("a receipt kept by the main portal is filed; any other address is refused and counted", async () => {
+  const s = store(), portal = "https://corcondev-materials.netlify.app/api/receipt?id=812";
+  const r = await fileReceipts({ vrf: "6352", voucherNo: "PC2027-0001", receipts: [portal, portal + "&next=x", "https://corcondev-materials.netlify.app.evil.test/api/receipt?id=1", "https://example.com/a.jpg"] }, s);
+  assert.deepStrictEqual([r.added, r.refused], [1, 3]);
+  assert.strictEqual(s.photos[0].url, portal);
+});
+
 test("a PSRF number is not a motorpool VRF", async () => {
   await assert.rejects(() => fileReceipts({ vrf: "UPShe-0222", voucherNo: "PC1", receipts: [] }, store()), /digits/);
 });
