@@ -129,6 +129,10 @@
     return h + "</div>";
   }
 
+  function presidentSigned(signing) {
+    return !!signing && (signing.signers || []).some(function (s) { return s.key === "company" && s.signedAt; });
+  }
+
   function show(host, rec, signing, error) {
     var body = host.document.querySelector("#modal-root .modal .modal-b");
     if (!body) return;
@@ -136,6 +140,9 @@
     var box = host.document.createElement("div");
     box.innerHTML = panelHtml(host, rec, signing, witness, error);
     var panel = box.firstChild;
+    /* signed there, so nothing waits in the Approver */
+    var note = body.querySelector("[data-sf-note]");
+    if (note && presidentSigned(signing)) note.innerHTML = "<b>Jeffrey signed it on the iPad.</b> Print it from the panel here.";
     var old = body.querySelector("#cs-panel");
     if (old) old.parentNode.replaceChild(panel, old);
     else body.insertBefore(panel, body.firstChild);

@@ -195,8 +195,18 @@
 
   /* Jeffrey, 2 Jan 2027: "Goal is i should sign online before letting them
      print". These do not print, save or download until he has signed
-     (hr-sign-first.js). Contracts keep their own signing order. */
-  var SIGN_FIRST = { COE: 1, NTE: 1, DM: 1, CM: 1, NOD: 1, WW: 1 };
+     (hr-sign-first.js). Later that day: "This includes contracts also right ?",
+     "Also recommendations , CA ,leaves etc". SIR is the salary increase
+     recommendation. Leaves and cash advances are not register papers:
+     requestLocked() below. */
+  var SIGN_FIRST = { COE: 1, NTE: 1, DM: 1, CM: 1, NOD: 1, WW: 1, CON: 1, SIR: 1 };
+  /* a contract filed as already signed keeps the rules it had */
+  function gateAlso(series) { return signsFirst(series) && str(series) !== "CON"; }
+
+  /* A leave or cash advance nobody has decided, or that was refused. */
+  function requestLocked(rec) {
+    return !!rec && !rec.pdfIncludesSignature && /^(|Filed|Requested|Draft|For signature|For approval|Disapproved|Cancelled)$/.test(str(rec.status));
+  }
 
   function signsFirst(series) {
     return Object.prototype.hasOwnProperty.call(SIGN_FIRST, str(series));
@@ -230,7 +240,7 @@
     var parts;
     if (str(rec.body)) parts = [str(rec.body)];
     else {
-      var src = from || sourceOf(S, rec);
+      var src = PAPER_FIELDS[rec.seriesKey] && (from || sourceOf(S, rec));
       if (!src) return "";
       parts = PAPER_FIELDS[rec.seriesKey].map(function (f) {
         var v = src[f];
@@ -400,10 +410,10 @@
         return markEvaluated(next, S, "docreg");
       }
       var firstIssue =
-        (next.status === "Issued" || (next.status === "Acknowledged" && signsFirst(next.seriesKey))) &&
+        (next.status === "Issued" || (next.status === "Acknowledged" && gateAlso(next.seriesKey))) &&
         (!prev || prev.status === "Draft" || !prev.status || prev.approverStatus === "Draft");
       /* a memo scanned from Drive was signed on paper */
-      var scan = signsFirst(next.seriesKey) && ((next.tags || []).indexOf("filed") >= 0 || /read from drive/i.test(str(next.notes)));
+      var scan = gateAlso(next.seriesKey) && ((next.tags || []).indexOf("filed") >= 0 || /read from drive/i.test(str(next.notes)));
       if (firstIssue && !scan && next.approverStatus !== "Rejected") {
         next.approverStatus = FOR_APPROVAL;
         return markEvaluated(next, S, "docreg");
@@ -1039,6 +1049,7 @@
           .join(" · "),
         evaluator: l.evaluatedBy || evaluatorName(S, "leaves"),
         pdf: l.approvedPdfLink || l.signedLink || "",
+        requested: l.evaluatedAt || "",
         when: l.evaluatedAt || l.filedOn || l.from || "",
       });
     });
@@ -1054,6 +1065,7 @@
           .join(" · "),
         evaluator: a.evaluatedBy || evaluatorName(S, "advances"),
         pdf: a.approvedPdfLink || a.signedLink || "",
+        requested: a.evaluatedAt || "",
         when: a.evaluatedAt || a.date || "",
       });
     });
@@ -1363,12 +1375,14 @@
     var prevS = host.__hrStamp;
     var prevW = host.__hrForApproval;
     var prevR = host.__hrDocRec;
+    var prevK = host.__hrStampKind;
     var S = bindStore(host);
     try {
+      host.__hrStampKind = kind;
       host.__hrDocRec = rec || null;
       if (rec && kind === "contract") host.__hrLastDocRec = rec;
       if (rec && rec.pdfIncludesSignature) {
-        var test = kind === "leave" ? leaveStampTest : kind === "ca" ? caStampTest : contractStampTest;
+        var test = /^leave/.test(kind) ? leaveStampTest : /^ca/.test(kind) ? caStampTest : contractStampTest;
         var who = signatoryName(S);
         host.__hrStamp = {
           src: rec.signatureStamp || signatureSrc(S, rec),
@@ -1395,6 +1409,7 @@
       return fn();
     } finally {
       host.__hrStamp = prevS;
+      host.__hrStampKind = prevK;
       host.__hrForApproval = prevW;
       host.__hrDocRec = prevR;
     }
@@ -1535,7 +1550,7 @@
         return;
       }
     }
-    if (kind === "doc") {
+    if (kind === "doc" || kind === "contract") {
       var dated = noticeDates(S, found.rec, result.record.approvedOn);
       if (dated) {
         result.record.date = dated.issued;
@@ -1795,7 +1810,7 @@
           return;
         }
         var args = arguments;
-        return withStamp(host, "leave", l, function () {
+        return withStamp(host, opt && opt.asBody ? "leave-file" : "leave", l, function () {
           return origLeave.apply(host, args);
         });
       };
@@ -1810,7 +1825,7 @@
           return;
         }
         var args = arguments;
-        return withStamp(host, "ca", a, function () {
+        return withStamp(host, opt && opt.asBody ? "ca-file" : "ca", a, function () {
           return origCA.apply(host, args);
         });
       };
@@ -1866,7 +1881,8 @@
       host.viewContracts = function () {
         var html = origContracts.apply(this, arguments);
         try {
-          html = contractStrip(host, bindStore(host)) + html;
+          /* hr-sign-first.js lists them with what to do next */
+          if (!host.__hrSignFirstAttached) html = contractStrip(host, bindStore(host)) + html;
         } catch (e) {}
         return html;
       };
@@ -1948,6 +1964,7 @@
     sendAgain: sendAgain,
     SIGN_FIRST: SIGN_FIRST,
     signsFirst: signsFirst,
+    requestLocked: requestLocked,
     sourceOf: sourceOf,
     paperKey: paperKey,
     paperChanged: paperChanged,

@@ -142,3 +142,54 @@ describe("when it was requested", () => {
   });
 });
 
+
+describe("contracts, salary increases, leaves and cash advances too", () => {
+  it("a contract does not print as a draft or while it waits, and prints once signed", () => {
+    const S = store(null), con = (x) => Object.assign({ id: "c1", seriesKey: "CON", kind: "contract", no: "2027 - 01", body: "He works.", status: "Draft" }, x);
+    assert.equal(appr.docSigsFor(S, con()).approved, false);
+    assert.equal(appr.docSigsFor(S, con({ status: "Issued", approverStatus: "For approval" })).approved, false);
+    const ok = signed(S, con({ status: "Issued", approverStatus: "For approval" }));
+    assert.equal(appr.docSigsFor(S, ok).approved, true);
+    assert.equal(appr.docSigsFor(S, Object.assign({}, ok, { body: "She works." })).changed, true);
+    assert.equal(appr.docSigsFor(S, con({ status: "Issued" })), null, "issued before this");
+  });
+
+  it("a salary increase prints only after he signs", () => {
+    const S = store(null), sir = { id: "s1", seriesKey: "SIR", no: "SIR2027-0001", status: "Issued", approverStatus: "For approval", raise: { lines: [] } };
+    assert.equal(appr.docSigsFor(S, sir).approved, false);
+    const ok = signed(S, sir);
+    ok.raise = { lines: [], appliedOn: "2027-01-02" };
+    assert.equal(appr.docSigsFor(S, ok).approved, true, "saving the rates does not undo the signature");
+  });
+
+  it("leaves and cash advances: locked until decided, older approved ones are not", () => {
+    for (const s of ["", "Filed", "Requested", "For signature", "For approval", "Disapproved", "Cancelled"]) assert.equal(appr.requestLocked({ status: s }), true, s);
+    for (const s of ["Approved", "Availed", "Released", "Liquidated", "Fully deducted"]) assert.equal(appr.requestLocked({ status: s }), false, s);
+    assert.equal(appr.requestLocked({ status: "For approval", pdfIncludesSignature: true }), false);
+  });
+
+  it("the form the employee signs is made without the print lock", async () => {
+    const S = store(null), log = [];
+    const host = {
+      S, hrApprover: appr, toast: () => {}, openModal: () => {}, put: async () => {},
+      pfHead: () => "<head>", printDoc: (n, b) => { log.push(b); return true; }, savePDF: async (n, b) => b,
+      printLeave(l, o) { const b = this.pfHead() + "leave"; host.draw = b; return o && o.asBody ? b : undefined; },
+    };
+    appr.attach(host); docs.attach(host); sf.attach(host);
+    const l = { id: "l1", no: "LRF2027-0001", status: "Filed" };
+    assert.equal(sf.blocked(host.printLeave(l, { asBody: true })), false);
+    host.printLeave(l, {});
+    assert.equal(host.printDoc("x", host.draw), false);
+    host.printLeave(Object.assign({}, l, { status: "Approved" }), {});
+    assert.equal(host.printDoc("x", host.draw), true);
+  });
+
+  it("who may sign on HR's screen", () => {
+    const es = require("../public/hr-emp-sign"), S = { employees: { e1: {} } };
+    const l = { no: "LRF2027-0001", empId: "e1", type: "VL", status: "Filed" };
+    assert.equal(es.problem("leaves", l, S), "");
+    assert.match(es.problem("leaves", Object.assign({}, l, { no: "" }), S), /number/);
+    assert.match(es.problem("leaves", Object.assign({}, l, { signedLink: "x" }), S), /already signed/);
+    assert.match(es.problem("leaves", Object.assign({}, l, { status: "Approved" }), S), /cannot be signed/);
+  });
+});
