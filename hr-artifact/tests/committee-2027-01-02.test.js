@@ -332,3 +332,27 @@ test("papers are dropped on an applicant, only from that applicant's own folder"
   const one = (await w.post("one", { id: "a1" })).body;
   assert.ok(one.sheet.docs.some((d) => d.t === "NBI clearance: NBI.pdf" && d.url)); assert.ok(one.papers.nbi);
 });
+
+test("each person shows once, and somebody who already has a 201 is not waiting", async () => {
+  const w = world(), on = w.docs.applicants.a1.appliedOn, d = (n) => new Date(Date.parse(on) + n * 86400000).toISOString().slice(0, 10);
+  w.docs.applicants = {
+    p1: { name: "MARIO DELA ROSA", position: "Clerk", stage: "Applied", appliedOn: on, mobile: "0917 111 2222" },
+    p2: { name: "Dela Rosa, Mario", position: "Mason", stage: "Final Interview", hrVerdict: "Recommend", appliedOn: on },
+    p3: { name: "Mario Dela Rosa", position: "Mason", stage: "Applied", appliedOn: on, mobile: "0999 333 4444" },
+    q1: { name: "Josefa Abad Peña", stage: "Final Interview", appliedOn: on }, q2: { name: "Nena Tan Uy", stage: "Final Interview", appliedOn: on, mobile: "0918 555 6666" },
+    q4: { name: "NENA TAN UY", stage: "Final Interview", hrVerdict: "Recommend", appliedOn: on },
+    q3: { name: "Ramon Sy Go", stage: "Final Interview", appliedOn: on },
+  };
+  w.employees.push({ id: "e8", name: "Pena, Josefa A.", empNo: "9008", dateHired: d(5) }, { id: "e9", name: "Uy, Nenita T.", empNo: "9009", dateHired: d(9), mobile: "+63 918 555 6666" }, { id: "e10", name: "Go, Ramon S.", empNo: "9010", dateHired: d(-400) });
+  const rows = (await w.post("list")).body.rows, by = Object.fromEntries(rows.map((r) => [r.id, r]));
+  assert.deepEqual(Object.keys(by).sort(), ["p2", "p3", "q1", "q2", "q3"], "a different number is a different person");
+  assert.deepEqual(by.p2.also, [{ position: "Clerk", on }]);
+  assert.deepEqual([by.q1.tile, by.q1.hired, by.q2.tile, by.q3.tile], ["closed", "Already hired, No. 9008", "closed", "papers"], "hired long before applying means applying again");
+  assert.match((await w.post("one", { id: "q2" })).body.next[1], /employee No\. 9009/);
+  assert.equal((await w.post("one", { id: "q4" })).body.tile, "closed", "the record without a number follows its twin");
+  assert.equal(w.a("q1").stage, "Final Interview", "nothing is changed on file");
+  const add = (name, mobile) => w.post("add", { key: "c_abcdefghijkl", name, roleId: "r1", mobile });
+  assert.equal((await add("ramon sy go", "")).body.code, "twin");
+  const staff = await add("LIM CORA", "");
+  assert.match(staff.body.twins[0].stage, /employee No\. 9001/);
+});
