@@ -22,9 +22,10 @@ const page = require("../../public/hr-hire.js");
 
 const MEMBERS = "hiringCommittee"; /* docs meta/hiringCommittee {ids} */
 const STAGES = ["Applied", "Screening", "Shortlisted", "On Hold", "Written Exam", "Interview", "Background Check", "Final Interview", "Offer", "Hired", "Rejected"];
-const SOURCES = ["Walk-in", "Email", "Referral", "Facebook / Online", "JobStreet", "PESO / LGU", "School", "Agency"]; /* appEditor in index.html */
+const SOURCES = ["Walk-in", "Email", "Referral", "Facebook / Online", "JobStreet", "PESO / LGU", "School", "Agency", "Mynimo"]; /* appEditor in index.html */
 const TILES = [
-  { k: "send", t: "Send the link", d: "Bio-data, exam and questions in one link" },
+  { k: "papers", t: "Add their papers", d: "HR adds the valid ID and other papers" },
+  { k: "send", t: "Send the link", d: "Bio-data and exam in one link" },
   { k: "answer", t: "Answering", d: "Waiting for the applicant, or an exam to mark" },
   { k: "interview", t: "Interview", d: "Answers are in. Interview them" },
   { k: "rec", t: "Recommend", d: "Interviewed. Write the recommendation" },
@@ -37,6 +38,7 @@ const TILES = [
   { k: "closed", t: "Closed", d: "Hired, not hired or archived" },
 ];
 const NEXT = {
+  papers: ["Add their papers", "Scan or photograph the valid ID first, then the resume and the other papers they gave. The bio-data comes after."],
   send: ["Send the link", "Send one link. The applicant does the bio-data with a photo, then the exam."],
   wait: ["Show the link", "The applicant is still answering. Show the QR again, or interview now if they are already here."],
   mark: ["Mark the exam", "The applicant typed some exam answers. Give each one its points."],
@@ -55,7 +57,7 @@ const NEXT = {
 };
 const OLD_MS = 60 * 86400000;
 const LOG_MAX = 40;
-const STEPS = ["send", "answer", "interview", "rec", "final", "decide"];
+const STEPS = ["papers", "send", "answer", "interview", "rec", "final", "decide"];
 /* What the page may change directly, with the longest text each may hold. */
 const EDIT = { name: 160, roleId: 60, stage: 40, appliedOn: 10, source: 60, expected: 120, mobile: 40, email: 160 };
 const OPINIONS = ["Hire", "Not sure", "Do not hire"];
@@ -99,9 +101,22 @@ function placeOf(a, links, now) {
   return { tile: tile, k: k, id: n.id };
 }
 
-function rowOf(a, links, now) {
-  const p = placeOf(a, links, now), first = a.initialInterview || {};
-  return { id: a.id, name: line(a.name, 160) || "No name yet", position: line(a.position, 120), stage: line(a.stage, 40) || "Applied", on: str(a.appliedOn).slice(0, 10), tile: p.tile, next: NEXT[p.k][0],
+/* Who shows on the list: each person once, at the step furthest along, with
+   their other applications on the same row. Already hired comes before every
+   step (indexOf gives -1), so one 201 takes all their records off the steps. */
+const AHEAD = ["offer", "decide", "final", "rec", "interview", "answer", "follow", "hold", "send", "papers", "old"];
+function oncePerPerson(rows) {
+  const open = rows.filter(function (r) { return r.tile !== "closed" || r.hired; }).sort(function (x, y) { return AHEAD.indexOf(x.tile) - AHEAD.indexOf(y.tile) || (x.on < y.on ? 1 : x.on > y.on ? -1 : 0); });
+  return page.onePerPerson(open.map(function (r) { return { name: r.name === NO_NAME ? "" : r.name, mobile: r.digits, r: r }; })).map(function (g) {
+    return Object.assign({}, g.a.r, g.also.length ? { also: g.also.map(function (x) { return { position: x.r.position, on: x.r.on }; }) } : {});
+  }).concat(rows.filter(function (r) { return r.tile === "closed" && !r.hired; }));
+}
+function hiredText(e) { return ["Already hired", "This person already has a 201" + (e.empNo ? ", employee No. " + str(e.empNo) : "") + (e.dateHired ? ", hired " + str(e.dateHired).slice(0, 10) : "") + ". There is nothing to do here."]; }
+
+const NO_NAME = "No name yet";
+function rowOf(a, links, now, staff) {
+  const e = staff ? page.hiredAs(a, staff) : null, p = e ? { tile: "closed", k: "none" } : placeOf(a, links, now), first = a.initialInterview || {};
+  return { id: a.id, name: line(a.name, 160) || NO_NAME, position: line(a.position, 120), stage: line(a.stage, 40) || "Applied", on: str(a.appliedOn).slice(0, 10), tile: p.tile, next: NEXT[p.k][0], hired: e ? hiredText(e)[0] + (e.empNo ? ", No. " + str(e.empNo) : "") : "",
     meet: /^(scheduled|rescheduled)$/i.test(str(first.status)) && Date.parse(str(first.at)) > now.getTime() - 86400000 ? str(first.at).slice(0, 16) : "", hr: line(a.hrVerdict, 80), ai: line(a.aiVerdict, 80), digits: str(a.mobile).replace(/\D/g, "").slice(-10) };
 }
 
@@ -151,7 +166,7 @@ function keep(stored, payload) {
 
 /* A paper dropped on the page: a row of the applicant's documents, by the same
    keys as the 201 checklist, so it follows them there when hired. */
-const PAPERS = Object.freeze(Object.assign({}, hire.UPLOADS, { iqtest: "IQ test", initint: "Interview paper", recoletter: "Recommendation letter", endorse: "Endorsement letter" }));
+const PAPERS = Object.freeze(Object.assign({ govid: "", license: "" }, hire.UPLOADS, { iqtest: "IQ test", initint: "Interview paper", recoletter: "Recommendation letter", endorse: "Endorsement letter" }));
 function attachPatch(a, body, today) {
   const k = str(body.doc);
   if (!Object.prototype.hasOwnProperty.call(PAPERS, k)) return fail(400, "bad_request", "Pick what the document is.");
@@ -161,8 +176,12 @@ function attachPatch(a, body, today) {
   const row = Object.assign({ expiry: "" }, was, { s: "on", link: was.link || url, filed: was.filed || today, links: links.concat([{ url: url, title: PAPERS[k] + ": " + line(body.title, 100), on: today }]) });
   const n = Object.assign({}, a, { docs: Object.assign({}, a.docs, { [k]: row }) });
   if (k === "resume" && !str(a.resumeLink)) n.resumeLink = url;
+  if (k === "photo" && !str(a.photoLink) && /\.(jpe?g|png|webp)$/i.test(str(body.path))) n.photoLink = url;
   return { status: 200, next: n };
 }
+
+/* HR goes on without the valid ID or license; the page keeps saying Missing. */
+function noPapersPatch(a, by, today) { return { status: 200, next: Object.assign({}, a, { noPapers: line(by, 120) + ", " + today }) }; }
 
 /* What the boxes on the page may change. */
 function editPatch(a, set, roles) {
@@ -191,6 +210,27 @@ function recPatch(a, body, by, today) {
   if (!/^[1-5]$/.test(rate)) return fail(400, "bad_request", "Choose a rating.");
   if (body.go === true && !/^Recommend/.test(body.verdict)) return fail(400, "bad_request", "You chose \u201c" + body.verdict + "\u201d. Press Save only, or change your answer.");
   return { status: 200, next: Object.assign({}, a, { hrVerdict: body.verdict, hrRating: rate, hrNotes: why, hrBy: line(by, 120), hrOn: today }, body.go === true ? { stage: "Final Interview" } : {}) };
+}
+
+/* Close, at any step: the person leaves every list and the record stays. Only
+   a judgement about them counts as Rejected. */
+const CLOSE = [
+  { k: "Did not pass", to: "Rejected" }, { k: "Does not fit the job", to: "Rejected" }, { k: "Did not come or cannot be reached", to: "Archived" },
+  { k: "Withdrew or took another job", to: "Archived" }, { k: "The position is filled", to: "Archived" }, { k: "Same person listed twice", to: "Archived" }, { k: "Other", to: "Archived" },
+];
+function closePatch(a, body, by, today) {
+  const pick = CLOSE.filter(function (x) { return x.k === str(body.reason); })[0], note = block(body.note, 1000), stage = str(a.stage).trim();
+  if (a.hiredEmpId || /^hired$/i.test(stage)) return fail(409, "done", "This person already has a 201. HR changes that in the HR portal.");
+  if (/^(rejected|archived)$/i.test(stage)) return fail(409, "done", "This application is already closed.");
+  if (!pick) return fail(400, "bad_request", "Pick why you are closing it.");
+  if (pick.k === "Other" && !note) return fail(400, "bad_request", "Write the reason in one sentence.");
+  return { status: 200, next: Object.assign({}, a, { stage: pick.to, decision: { how: "close", why: pick.k === "Other" ? note : pick.k + (note ? ". " + note : ""), by: line(by, 120), on: today, was: stage || "Applied" } }) };
+}
+/* Opened again at the stage it had. A go signal has to be given again. */
+function reopenPatch(a) {
+  if (a.hiredEmpId || !/^(rejected|archived)$/i.test(str(a.stage).trim())) return fail(409, "done", "This application is not closed.");
+  const was = (a.decision || {}).was;
+  return { status: 200, next: Object.assign({}, a, { stage: was === "Offer" ? "Final Interview" : STAGES.indexOf(was) >= 0 ? was : "Shortlisted", decision: null }) };
 }
 
 const DECIDE = { hire: "Offer", hold: "On Hold", no: "Rejected", back: "Shortlisted" };
@@ -252,4 +292,4 @@ function choicesFor(a, role, all) {
   return { exams: all.filter(sittable).map(name).sort(abc), exam: examFor(a, role, all), own: ((role || {}).examIds || []).some(function (id) { return all.some(function (x) { return x.id === id && sittable(x); }); }), guides: guides.map(name).sort(abc), guide: page.guideFor(a, role || {}, guides), test: role ? (a.examWaived ? "waived" : testNeeded(role) ? "needed" : "no") : "" };
 }
 
-module.exports = { MEMBERS, NEXT, OPINIONS, PAPERS, attachPatch, SOURCES, STAGES, STEPS, TILES, choicesFor, decidePatch, editPatch, finalGuide, isMember, keep, meetPatch, newPass, placeOf, readPass, recPatch, rowOf, sayPatch, setMember, stamp, twins };
+module.exports = { CLOSE, MEMBERS, closePatch, reopenPatch, NEXT, OPINIONS, PAPERS, attachPatch, SOURCES, STAGES, STEPS, TILES, choicesFor, decidePatch, editPatch, finalGuide, isMember, keep, meetPatch, newPass, noPapersPatch, placeOf, readPass, recPatch, oncePerPerson, hiredText, rowOf, sayPatch, setMember, stamp, twins };

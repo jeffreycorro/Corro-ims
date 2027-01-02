@@ -21088,6 +21088,8 @@ async function appEditor(id){
     $("#a-rffi").onclick=async()=>{ grab(); await put("applicants",a.id,a); rffiEditor(a.id); };
     $("#a-save").onclick=async()=>{
       grab(); if(!a.name){ toast("Enter the applicant's name.","err"); return; }
+      const twin=!S.applicants[a.id] && window.hrHire ? window.hrHire.sameAs(a,Object.values(S.applicants)) : null;
+      if(twin && !(await askConfirm(twin.name+" is already on the list.\nApplied "+(twin.appliedOn||"earlier")+(twin.position?" for "+twin.position:"")+", stage "+(twin.stage||"Applied")+". Add a second record only if this is somebody else.",{yes:"Add anyway",no:"Go back",danger:false}))) return;
       const ok=await put("applicants",a.id,a);
       S.ui=S.ui||{};
       S.ui.rmode="pipeline";

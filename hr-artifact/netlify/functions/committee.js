@@ -43,7 +43,7 @@ const files = require("./files");
 
 const DOCS = "/rest/v1/docs";
 const LINKS = "/rest/v1/hr_hire_links";
-const LIST_FIELDS = ["name", "position", "roleId", "stage", "appliedOn", "mobile", "email", "initialInterview", "hrVerdict", "hrOn", "aiVerdict", "hiredEmpId", "hiredOn", "decision", "desk>at"];
+const LIST_FIELDS = ["name", "position", "roleId", "stage", "appliedOn", "mobile", "email", "initialInterview", "hrVerdict", "hrOn", "aiVerdict", "hiredEmpId", "hiredOn", "decision", "docs", "resumeLink", "noPapers", "desk>at"];
 const FILE_SECONDS = 8 * 3600;
 
 function enc(v) { return encodeURIComponent(String(v == null ? "" : v)); }
@@ -87,7 +87,7 @@ function defaultStore() {
     async linksOf(id) { return (await get(LINKS, "ref_id=eq." + enc(id) + "&select=*&order=created_at.asc&limit=100")) || []; },
     async link(id) { return ((await get(LINKS, "id=eq." + enc(id) + "&select=*")) || [])[0] || null; },
     async employees() {
-      const f = ["name", "empNo", "status", "separatedOn", "rehireDate", "dateHired", "project", "deleted", "dept", "position"];
+      const f = ["name", "empNo", "status", "separatedOn", "rehireDate", "dateHired", "project", "deleted", "dept", "position", "mobile"];
       return (await get(DOCS, "collection=eq.employees&select=id," + f.map(function (x) { return x + ":data->>" + x; }).join(","))) || [];
     },
     async tombstones() { const r = await supabase.getDoc("meta", "employeeTombstones"); return (r && r.data && r.data.byId) || {}; },
@@ -186,11 +186,11 @@ function makeHandler(deps) {
   }
 
   async function list(who, event) {
-    let got = await Promise.all([store.applicants(), store.links(), store.roles()]);
-    if (await fileAll(who, event, got[1])) got = (await Promise.all([store.applicants(), store.links()])).concat([got[2]]);
+    let got = await Promise.all([store.applicants(), store.links(), store.roles(), store.employees()]);
+    if (await fileAll(who, event, got[1])) got = (await Promise.all([store.applicants(), store.links()])).concat([got[2], got[3]]);
     const by = {};
     got[1].forEach(function (r) { if (r.ref_id) (by[r.ref_id] = by[r.ref_id] || []).push(brief(r, event)); });
-    const rows = got[0].map(function (a) { return lib.rowOf(a, (by[a.id] || []).concat(by[a.hiredEmpId] || []), now()); }).sort(function (x, y) { return x.on < y.on ? 1 : x.on > y.on ? -1 : x.name.localeCompare(y.name); });
+    const rows = lib.oncePerPerson(got[0].map(function (a) { return lib.rowOf(a, (by[a.id] || []).concat(by[a.hiredEmpId] || []), now(), got[3]); })).sort(function (x, y) { return x.on < y.on ? 1 : x.on > y.on ? -1 : x.name.localeCompare(y.name); });
     return json(200, { ok: true, me: who.name, tiles: lib.TILES, rows: rows, roles: rolesOf(got[2]), sources: lib.SOURCES });
   }
   function rolesOf(all) { return all.filter(function (r) { return str(r.title).trim(); }).map(function (r) { return { id: r.id, title: str(r.title) }; }).sort(function (x, y) { return x.title.localeCompare(y.title); }); }
@@ -198,11 +198,11 @@ function makeHandler(deps) {
   async function one(who, event, id) {
     let rows = await store.linksOf(id);
     if (await fileAll(who, event, rows)) rows = await store.linksOf(id);
-    const got = await Promise.all([store.applicant(id), store.applicants(), store.roles(), store.exams()]);
+    const got = await Promise.all([store.applicant(id), store.applicants(), store.roles(), store.exams(), store.employees()]);
     if (!got[0]) return gone();
     const a = got[0].a, role = got[2].filter(function (r) { return r.id === a.roleId; })[0] || null;
     const mine = a.hiredEmpId ? (await store.linksOf(a.hiredEmpId)).map(function (r) { return brief(r, event); }) : [];
-    const ls = rows.map(function (r) { return brief(r, event); }), at = lib.placeOf(a, ls.concat(mine), now()), p = page.progressOf(a, ls);
+    const ls = rows.map(function (r) { return brief(r, event); }), was = page.hiredAmong(a, got[1], got[4]), at = was ? { tile: "closed", k: "none" } : lib.placeOf(a, ls.concat(mine), now()), p = page.progressOf(a, ls);
     const sheet = hire.sheetOf(a, rows), input = review.inputOf(a, rows, role);
     const signed = async function (path) { try { return await store.fileUrl(path); } catch (e) { return ""; } };
     const face = /^\/\.netlify\/functions\/files\?path=([^&#]+)$/.exec(sheet.photo);
@@ -210,8 +210,9 @@ function makeHandler(deps) {
     await Promise.all(sheet.docs.map(async function (d) { if (d.path) { d.pic = /\.(jpe?g|png|webp)$/i.test(d.path); d.url = await signed(d.path); delete d.path; } }));
     const last = (a.interviews || []).slice(-1)[0] || {}, first = a.initialInterview || {};
     return json(200, {
-      ok: true, me: who.name, id: a.id, tile: at.tile, k: at.k, link: at.id || "", next: lib.NEXT[at.k],
-      steps: { send: !!(p.apply.done || p.talked || p.judged), answer: !!((p.apply.done && (p.exam.done || p.examined) && !p.mark) || p.talked || p.judged), interview: p.talked, rec: p.judged, final: p.finished, decide: /^(offer|hired|rejected)$/i.test(str(a.stage)) },
+      ok: true, me: who.name, id: a.id, tile: at.tile, k: at.k, link: at.id || "", next: was ? lib.hiredText(was) : lib.NEXT[at.k],
+      missing: a.hiredEmpId ? [] : page.missingPapers(a), needs: ["govid"].concat(/driver|operator/i.test(str(a.position)) ? ["license"] : []),
+      steps: { papers: page.papersIn(a), send: !!(p.apply.done || p.talked || p.judged), answer: !!((p.apply.done && (p.exam.done || p.examined) && !p.mark) || p.talked || p.judged), interview: p.talked, rec: p.judged, final: p.finished, decide: /^(offer|hired|rejected)$/i.test(str(a.stage)) },
       board: at.tile === "offer" ? at.k : a.hiredEmpId && (a.decision || {}).how === "hire" ? page.boardStep(a, mine).k : "",
       part: { apply: !!p.apply.done, exam: !!p.exam.done || p.examined },
       f: { name: str(a.name), roleId: str(a.roleId), position: str(a.position), stage: str(a.stage) || "Applied", appliedOn: str(a.appliedOn).slice(0, 10), source: str(a.source), expected: str(a.expected), mobile: str(a.mobile), email: str(a.email), hired: /^hired$/i.test(str(a.stage)) },
@@ -220,7 +221,7 @@ function makeHandler(deps) {
       rec: { verdict: str(a.hrVerdict) || str(last.verdict), rating: str(a.hrVerdict ? a.hrRating : last.overall) || "3", notes: str(a.hrNotes) || str(last.notes), from: a.hrVerdict || !last.verdict ? "" : str(last.type || "interview") + " by " + str(last.interviewer || "HR") },
       meet: { at: str(first.at).slice(0, 16), status: str(first.status) }, said: a.committee || [], decision: a.decision || null,
       twins: lib.twins(a, got[1]), role: role ? { title: str(role.title), purpose: str(role.purpose), competencies: [].concat(role.competencies || []).map(str), quals: [].concat(role.quals || []).map(str) } : null,
-      choices: lib.choicesFor(a, role, got[3]), papers: a.hiredEmpId ? null : lib.PAPERS, roles: rolesOf(got[2]), stages: lib.STAGES, sources: lib.SOURCES,
+      choices: lib.choicesFor(a, role, got[3]), papers: a.hiredEmpId ? null : lib.PAPERS, close: a.hiredEmpId || /^(hired|rejected|archived)$/i.test(str(a.stage).trim()) ? null : lib.CLOSE.map(function (x) { return x.k; }), reopen: !a.hiredEmpId && /^(rejected|archived)$/i.test(str(a.stage).trim()), roles: rolesOf(got[2]), stages: lib.STAGES, sources: lib.SOURCES,
       links: ls.slice().reverse().map(function (l) { return { id: l.id, kind: l.kind, typed: l.kind === "interview" && l.by === "applicant", title: l.title, status: l.status, toMark: l.toMark, createdAt: l.createdAt, openedAt: l.openedAt, doneAt: l.doneAt, url: l.url }; }),
       log: ((a.desk || {}).log || []).slice(-15).reverse().map(function (c) { return { at: c.at, by: c.by, f: c.f, from: typeof c.from === "object" ? "" : str(c.from).slice(0, 80), to: typeof c.to === "object" ? "" : str(c.to).slice(0, 80) }; }),
     });
@@ -234,7 +235,8 @@ function makeHandler(deps) {
     const out = lib.editPatch(base, Object.assign({ name: "" }, set), await store.roles());
     if (out.status !== 200) return no(out);
     if (!out.next.roleId) return bad(400, "bad_request", "Choose the position applied for.");
-    const like = lib.twins(out.next, await store.applicants());
+    const like = lib.twins(out.next, await store.applicants()).concat((await store.employees()).filter(function (e) { return !e.deleted && page.samePerson(out.next, e); }).slice(0, 3)
+      .map(function (e) { return { id: "", name: str(e.name), position: str(e.position), stage: "Has a 201, employee No. " + str(e.empNo), on: str(e.dateHired).slice(0, 10) }; }));
     if (like.length && body.anyway !== true) return json(409, { code: "twin", error: "This person may already be on file.", twins: like });
     await store.add(lib.stamp(base, out.next, who.name, now()));
     return json(200, { ok: true, id: id });
@@ -294,6 +296,14 @@ function makeHandler(deps) {
     return change(str(body.id), by, function (a) { return lib.attachPatch(a, body, today()); });
   }
 
+  /* the applicant's own links stop with it */
+  async function closeOne(who, body, event) {
+    const out = await change(str(body.id), who.name, function (a) { return lib.closePatch(a, body, who.name, today()); });
+    if (out.statusCode !== 200) return out;
+    for (const r of await store.linksOf(str(body.id))) if ((r.kind === "apply" || r.kind === "exam") && (r.status === "Open" || r.status === "Started")) await viaHire(who, event, { action: "stop", id: r.id });
+    return out;
+  }
+
   async function act(who, action, body, event) {
     const id = str(body.id), by = who.name;
     if (action === "list") return list(who, event);
@@ -303,9 +313,12 @@ function makeHandler(deps) {
     if (action === "review") return read(who, body);
     if (action === "upload") return upload(body);
     if (action === "attach") return attachPaper(body, by);
+    if (action === "nopapers") return change(id, by, function (a) { return lib.noPapersPatch(a, by, today()); });
     if (action === "save") { const roles = await store.roles(); return change(id, by, function (a) { return lib.editPatch(a, body.set, roles); }); }
     if (action === "rec") return change(id, by, function (a) { return lib.recPatch(a, body, by, today()); });
     if (action === "decide") return change(id, by, function (a) { return lib.decidePatch(a, body, by, today()); });
+    if (action === "close") return closeOne(who, body, event);
+    if (action === "reopen") return change(id, by, function (a) { return lib.reopenPatch(a); });
     if (action === "say") return change(id, by, function (a) { return lib.sayPatch(a, body, who, now()); });
     if (action === "meet") return change(id, by, function (a) { return lib.meetPatch(a, body, by, now()); });
     if (action === "send") return (await viaHire(who, event, { action: "packet", refId: id, apply: body.apply === true, examId: body.examId })).raw;

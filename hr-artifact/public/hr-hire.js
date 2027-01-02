@@ -125,9 +125,58 @@
   }
   /* Somebody already on file with the same number or the same name. */
   function digits(v) { return str(v).replace(/\D/g, "").slice(-10); }
-  function letters(v) { return str(v).toLowerCase().replace(/[^a-z]+/g, " ").trim().split(" ").sort().join(" "); }
+  function words(v) { var t = str(v); if (t.normalize) t = t.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); return t.toLowerCase().replace(/[^a-z]+/g, " ").trim().split(" ").filter(Boolean).sort(); }
+  function letters(v) { return words(v).join(" "); }
   function sameAs(n, list) {
     return list.filter(function (x) { return x.id !== n.id && ((digits(n.mobile).length === 10 && digits(n.mobile) === digits(x.mobile)) || (letters(n.name) && letters(n.name) === letters(x.name))); })[0] || null;
+  }
+  /* The same name, where a middle name may be only its initial. */
+  function sameName(x, y) {
+    var a = words(x), b = words(y), full = 0;
+    if (a.length < 2 || a.length !== b.length) return false;
+    a.filter(function (w) { var i = b.indexOf(w); if (i < 0) return true; b.splice(i, 1); if (w.length > 1) full += 1; return false; }).forEach(function (w) {
+      var i = b.findIndex(function (v) { return (w.length === 1 || v.length === 1) && w.charAt(0) === v.charAt(0); });
+      if (i >= 0) b.splice(i, 1);
+    });
+    return !b.length && full >= 2;
+  }
+  /* One person: the same number and a name in common, or the same name with
+     no second number that says otherwise. */
+  function samePerson(x, y) {
+    var m = digits(x.mobile), n = digits(y.mobile), both = m.length === 10 && n.length === 10;
+    if (both && m !== n) return false;
+    if (both) { var w = words(y.name); return words(x.name).some(function (v) { return v.length > 1 && w.indexOf(v) >= 0; }); }
+    return sameName(x.name, y.name);
+  }
+  /* The 201 of an applicant who was hired without being linked to it: the same
+     person, hired within six months after applying. Somebody who applies again
+     after working here was hired before, so they still show. */
+  function hiredAs(a, staff) {
+    if (!a || a.hiredEmpId || CLOSED.test(str(a.stage).trim())) return null;
+    var on = Date.parse(str(a.appliedOn).slice(0, 10));
+    return on ? (staff || []).filter(function (e) {
+      var d = e && !e.deleted ? Date.parse(str(e.dateHired).slice(0, 10)) : 0;
+      return d >= on && d <= on + 183 * 86400000 && samePerson(a, e);
+    })[0] || null : null;
+  }
+  /* The same, also where another record of that person is the one that fits. */
+  function hiredAmong(a, list, staff) {
+    return hiredAs(a, staff) || (a.hiredEmpId || CLOSED.test(str(a.stage).trim()) ? null : list.filter(function (x) { return x.id !== a.id && samePerson(a, x); }).map(function (x) { return hiredAs(x, staff); }).filter(Boolean)[0] || null);
+  }
+  /* Each person once. The first record of a person is the one shown, so the
+     list comes in with the most important first. */
+  function onePerPerson(list) {
+    var at = {}, out = [];
+    list.forEach(function (a) {
+      var keys = [letters(a.name) && "n" + letters(a.name), digits(a.mobile).length === 10 && "m" + digits(a.mobile)].filter(Boolean), g = null;
+      keys.forEach(function (k) { (at[k] || []).forEach(function (x) {
+        var all = [x.a].concat(x.also), m = digits(a.mobile);
+        if (!g && all.some(function (y) { return samePerson(a, y); }) && !all.some(function (y) { var n = digits(y.mobile); return m.length === 10 && n.length === 10 && n !== m; })) g = x;
+      }); });
+      if (g) g.also.push(a); else out.push(g = { a: a, also: [] });
+      keys.forEach(function (k) { at[k] = (at[k] || []).concat([g]); });
+    });
+    return out;
   }
   function blankApplicant(id, today) {
     return { id: id, name: "", roleId: "", position: "", dept: "Technical", source: "Facebook / Online", appliedOn: today, stage: "Applied", mobile: "", email: "", resumeLink: "", expected: "", notes: "",
@@ -244,17 +293,43 @@
   }
   function actions(l) {
     var b = function (a, t, pri) { return '<button type="button" class="btn sm' + (pri ? " pri" : "") + '" data-hh="' + a + '" data-id="' + esc(l.id) + '">' + t + "</button>"; };
-    if (l.url && l.kind === "interview" && !typed(l)) return '<button type="button" class="btn sm pri" data-hh="talk" data-ref="' + esc(l.refId) + '">Open on the Hiring Committee page</button> ' + b("stop", "Stop");
+    if (l.url && l.kind === "interview" && !typed(l)) return '<button type="button" class="btn sm pri" data-hh="talk" title="Opens the Hiring Committee page" data-ref="' + esc(l.refId) + '">Open</button> ' + b("stop", "Stop");
     if (l.url) return b("show", "QR and link") + " " + b("stop", "Stop");
     if (l.status !== "Done") return "";
     return (l.kind === "onboard" && !l.filedAt ? b("check", "Check and file to 201", 1) + " " : "") + (l.toMark ? b("mark", "Mark answers", 1) + " " : "")
       + '<a class="btn sm" href="' + esc(recordUrl(l.id)) + '" target="_blank" rel="noopener">Open the paper</a>';
   }
-  function table(links, withName) {
+  function staffNow() { return typeof S === "undefined" ? [] : Object.values(S.employees || {}); }
+  function hiredPill(e) { return '<span class="pill ok">Already hired' + (e.empNo ? ", No. " + esc(e.empNo) : "") + "</span>"; }
+  function titleOf(l) { return l.title && l.title !== KIND[l.kind] && l.title !== "Application form" ? '<div class="lbl" style="text-transform:none;letter-spacing:0">' + esc(l.title) + "</div>" : ""; }
+  function table(links) {
     if (!links.length) return "";
-    return '<div class="tw"><table><thead><tr>' + (withName ? "<th>Name</th>" : "") + "<th>Form</th><th>Status</th><th>Sent</th><th></th></tr></thead><tbody>" + links.map(function (l) {
-      return "<tr>" + (withName ? '<td class="nm">' + esc(l.name || "New applicant") + "</td>" : "") + "<td>" + esc(kindOf(l)) + (l.title && l.title !== KIND[l.kind] ? '<div class="lbl" style="text-transform:none;letter-spacing:0">' + esc(l.title) + "</div>" : "") + "</td><td>" + pill(l)
-        + '</td><td class="mono">' + esc(when(l.createdAt)) + '</td><td style="white-space:nowrap">' + actions(l) + "</td></tr>";
+    return '<div class="tw"><table><thead><tr><th>Form</th><th>Status</th><th>Sent</th><th></th></tr></thead><tbody>' + links.map(function (l) {
+      return "<tr><td>" + esc(kindOf(l)) + titleOf(l) + "</td><td>" + pill(l) + '</td><td class="mono">' + esc(when(l.createdAt)) + '</td><td style="white-space:nowrap">' + actions(l) + "</td></tr>";
+    }).join("") + "</tbody></table></div>";
+  }
+  /* One row per person, their forms side by side (Jeffrey, 2 Jan 2027: "names
+     are redundant", "can the links be side by side in one row"). */
+  function people(links) {
+    var apps = typeof S === "undefined" ? {} : S.applicants || {}, rows = [], by = {};
+    links.forEach(function (l) {
+      var a = apps[l.refId], r = l.refId ? by[l.refId] || (a && rows.filter(function (x) { return x.a && samePerson(x.a, a); })[0]) : null;
+      if (!r) rows.push(r = { name: l.name, a: a, of: {} });
+      if (l.refId) by[l.refId] = r;
+      (r.of[l.kind] = r.of[l.kind] || []).push(l);
+    });
+    return rows;
+  }
+  function peopleTable(links) {
+    if (!links.length) return "";
+    var kinds = Object.keys(KIND).filter(function (k) { return links.some(function (l) { return l.kind === k; }); });
+    return '<div class="tw"><table class="hh-people"><thead><tr><th>Name</th>' + kinds.map(function (k) { return "<th>" + KIND[k] + "</th>"; }).join("") + "</tr></thead><tbody>" + people(links).map(function (r) {
+      var e = r.a && hiredAs(r.a, staffNow());
+      return '<tr style="vertical-align:top"><td class="nm">' + esc(r.name || "New applicant") + (r.a && r.a.position ? '<div class="lbl" style="text-transform:none;letter-spacing:0">' + esc(r.a.position) + "</div>" : "") + (e ? "<div>" + hiredPill(e) + "</div>" : "") + "</td>" + kinds.map(function (k) {
+        return "<td>" + ((r.of[k] || []).map(function (l) {
+          return '<div style="margin-bottom:8px">' + pill(l) + titleOf(l) + (l.openedAt && l.url ? "" : '<div class="lbl" style="text-transform:none;letter-spacing:0">Sent ' + esc(when(l.createdAt)) + "</div>") + '<div style="margin-top:5px;white-space:nowrap">' + actions(l) + "</div></div>";
+        }).join("") || '<span class="lbl">—</span>') + "</td>";
+      }).join("") + "</tr>";
     }).join("") + "</tbody></table></div>";
   }
   function errorNote() { return st.error ? '<div class="note" style="border-left-color:var(--danger)">' + esc(st.error) + "</div>" : ""; }
@@ -273,10 +348,10 @@
     var w = waiting(), live = st.links.filter(function (l) { return l.url; }), old = st.links.filter(function (l) { return !l.url && w.indexOf(l) < 0; }).slice(0, 60);
     var sec = function (t, h) { return '<div class="sect-h"><h2>' + t + '</h2><span class="rule"></span></div>' + h; };
     var card = function (h, none) { return '<div class="card">' + (h || '<div class="empty">' + none + "</div>") + "</div>"; };
-    return errorNote() + '<div class="row" style="margin-bottom:14px"><button type="button" class="btn pri" data-hh="new-apply">New applicant: send the bio-data</button><button type="button" class="btn" data-hh="committee">Open the Hiring Committee page</button><button type="button" class="btn" data-hh="screens">Screens</button><button type="button" class="btn" data-hh="reload">Refresh</button></div>'
+    return errorNote() + '<div class="row" style="margin-bottom:14px"><button type="button" class="btn pri" data-hh="new-apply">Add an applicant</button><button type="button" class="btn" data-hh="committee">Open the Hiring Committee page</button><button type="button" class="btn" data-hh="screens">Screens</button><button type="button" class="btn" data-hh="reload">Refresh</button></div>'
       + '<div class="note">Send a form as a link, or show its QR and scan it with the office iPad. Interviews, recommendations and decisions are on the Hiring Committee page; the <b>Next</b> button on a row under Recruitment opens the person there. Onboarding starts from the employee’s 201, Onboarding tab.</div>'
       + sec("Go signal: start the onboarding", card(goTable(), "Nobody has a go signal waiting."))
-      + sec("For final interview", card(finals(), "Nobody is waiting for a final interview.")) + sec("Needs you", card(table(w, true), st.loaded ? "Nothing to check." : "Loading…")) + sec("Sent, not finished", card(table(live, true), "No open links.")) + sec("Finished and closed", card(table(old, true), "None yet."));
+      + sec("For final interview", card(finals(), "Nobody is waiting for a final interview.")) + sec("Needs you", card(peopleTable(w), st.loaded ? "Nothing to check." : "Loading…")) + sec("Sent, not finished", card(peopleTable(live), "No open links.")) + sec("Finished and closed", card(peopleTable(old), "None yet."));
   }
 
   /* The script for a position: the one set on the role, or the one whose title
@@ -299,6 +374,24 @@
 
   var CLOSED = /^(hired|rejected|archived)$/i;
   /* Where the applicant is: what came in, what is out, who spoke to them. */
+  /* The papers a person brought when they applied: what HR scanned in, or the
+     resume that came by email. HR's own papers about them do not count. */
+  var OURS = ["initint", "iqtest", "reqcheck", "recoletter"];
+  function heldPapers(a) {
+    var d = a && a.docs && typeof a.docs === "object" ? a.docs : {};
+    var has = Object.keys(d).filter(function (k) { var v = d[k] || {}; return OURS.indexOf(k) < 0 && (!!v.link || (Array.isArray(v.links) && v.links.length > 0)); });
+    if (str((a || {}).resumeLink).trim() && has.indexOf("resume") < 0) has.unshift("resume");
+    return has;
+  }
+  /* Jeffrey, 2 Jan 2027: "Valid ID , driver's license are the most important
+     uploads". A driver's license is a valid ID too. It is asked for only where
+     the job is driving or operating equipment. */
+  function missingPapers(a) {
+    var has = heldPapers(a), drives = /driver|operator/i.test(str((a || {}).position));
+    return (has.indexOf("govid") < 0 && has.indexOf("license") < 0 ? ["govid"] : []).concat(drives && has.indexOf("license") < 0 ? ["license"] : []);
+  }
+  /* In, or HR said they do not have them yet. */
+  function papersIn(a) { return !missingPapers(a).length || !!str((a || {}).noPapers); }
   function progressOf(a, links) {
     var has = function (f) { return links.filter(f); };
     var part = function (is) { return { done: has(function (l) { return is(l) && l.status === "Done"; })[0] || null, open: has(function (l) { return is(l) && !!l.url; })[0] || null }; };
@@ -361,18 +454,22 @@
     if (p.talked) return { k: "rec", t: "Recommend", say: "The interview is done. Write your recommendation. What the interviewer said is filled in for you." };
     if (p.room.open) return { k: "enter", id: p.room.open.id, t: "Continue the interview", say: "You started an interview. Go back to it. What you typed is saved." };
     if (out) return { k: "wait", id: out.id, t: "Show the link", say: "The applicant is still answering: " + kindOf(out).toLowerCase() + ". Show the QR again, or interview now if they are here." };
+    if (!p.apply.done && !p.exam.done && !papersIn(a)) return { k: "papers", t: "Add their papers", say: "Scan or photograph the valid ID first, then the resume and the other papers they gave. The bio-data comes after." };
     if (!p.apply.done && !p.exam.done) return { k: "send", t: "Send the link", say: "Send one link. The applicant does the bio-data with a photo, then the exam." };
     return { k: "talk", t: "Interview now", say: "The bio-data and scores are in. They show beside the questions on the Hiring Committee page." };
   }
 
   /* On each row of Recruitment, Initial interviews. */
   function interviewCell(a) {
-    var links = linksFor(a.id), n = nextStep(a, links);
+    var links = linksFor(a.id), n = nextStep(a, links), e = hiredAs(a, staffNow());
+    if (e) return hiredPill(e);
     return '<button type="button" class="btn sm pri" title="Opens this applicant on the Hiring Committee page" data-hh="talk" data-ref="' + esc(a.id) + '">' + (n.k === "none" ? "Open" : "Next: " + esc(n.t)) + "</button>";
   }
   function finals() {
     if (typeof S === "undefined" || !S.applicants) return "";
-    var rows = Object.values(S.applicants).filter(function (a) { return /^(for )?final interview$/i.test(str(a.stage)); }).sort(function (x, y) { return str(x.name).localeCompare(str(y.name)); });
+    /* each person once, the record with a recommendation first; not those who already have a 201 */
+    var rows = onePerPerson(Object.values(S.applicants).filter(function (a) { return /^(for )?final interview$/i.test(str(a.stage)); }).sort(function (x, y) { return (y.hrVerdict ? 1 : 0) - (x.hrVerdict ? 1 : 0); }))
+      .filter(function (g) { return ![g.a].concat(g.also).some(function (a) { return hiredAs(a, staffNow()); }); }).map(function (g) { return g.a; }).sort(function (x, y) { return str(x.name).localeCompare(str(y.name)); });
     return rows.length ? '<div class="tw"><table><thead><tr><th>Name</th><th>Position</th><th>HR says</th><th>AI says</th><th></th></tr></thead><tbody>' + rows.map(function (a) {
       return '<tr><td class="nm">' + esc(a.name) + "</td><td>" + esc(a.position || "—") + "</td><td>" + esc(a.hrVerdict || "No recommendation yet") + "</td><td>" + esc(a.aiVerdict || "Not read yet") + '</td><td style="white-space:nowrap"><button type="button" class="btn sm pri" data-hh="talk" data-ref="' + esc(a.id) + '">Final interview</button></td></tr>';
     }).join("") + "</tbody></table></div>" : "";
@@ -698,12 +795,12 @@
   /* ---- clicks ---- */
 
   /* The hiring committee's page on the second site, for whoever is signed in here. */
-  function committee(ref, t) {
+  function committee(ref, t, more) {
     var w = window.open("", "_blank");
     t.disabled = true;
     post("/.netlify/functions/committee", { action: "door" }).then(function (out) {
       t.disabled = false;
-      var url = out.url + (ref ? "&a=" + encodeURIComponent(ref) : "");
+      var url = out.url + (ref ? "&a=" + encodeURIComponent(ref) : "") + (more || "");
       if (!w) { window.location.href = url; return; }
       w.opener = null;
       w.location.replace(url);
@@ -713,7 +810,7 @@
   function onClick(t) {
     var a = t.dataset.hh, ref = t.dataset.ref, l = st.links.filter(function (x) { return x.id === t.dataset.id; })[0];
     if (a === "committee") committee(ref, t);
-    else if (a === "new-apply") make({ kind: "apply" });
+    else if (a === "new-apply") committee("", t, "&add=1"); /* the person, then their papers, then the bio-data */
     else if (a === "reload") refresh().then(redraw);
     else if (a === "openapp") window.appEditor(ref);
     else if (a === "board") boardModal(S.applicants[ref]);
@@ -768,7 +865,7 @@
 
   var api = {
     VIEW: VIEW, applicantPanel: applicantPanel, attach: attach, boardStep: boardStep, goList: goList, onBoard: onBoard, blankApplicant: blankApplicant, employeePanel: employeePanel, examButton: examButton, examProblem: examProblem, guideFor: guideFor,
-    store: store, fileApplication: fileApplication, fileExam: fileExam, fileInterview: fileInterview, fileReview: fileReview, nextStep: nextStep, progressOf: progressOf, reviewText: reviewText, interviewCell: interviewCell, onboardDiff: onboardDiff, onboardLinks: onboardLinks, resourceButton: resourceButton, sameAs: sameAs, state: st,
+    store: store, fileApplication: fileApplication, fileExam: fileExam, fileInterview: fileInterview, fileReview: fileReview, nextStep: nextStep, heldPapers: heldPapers, missingPapers: missingPapers, samePerson: samePerson, hiredAs: hiredAs, hiredAmong: hiredAmong, onePerPerson: onePerPerson, people: people, papersIn: papersIn, progressOf: progressOf, reviewText: reviewText, interviewCell: interviewCell, onboardDiff: onboardDiff, onboardLinks: onboardLinks, resourceButton: resourceButton, sameAs: sameAs, state: st,
   };
   return api;
 });

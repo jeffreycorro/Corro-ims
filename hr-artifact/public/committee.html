@@ -29,7 +29,7 @@
   input[type=checkbox]{width:24px;height:24px;margin:0;flex:0 0 auto}
   .f{margin:0 0 12px}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 14px}
   .msg{padding:12px 14px;border-radius:10px;margin:0 0 12px;font-weight:500}.msg.err{background:#fbecec;color:var(--err);border:1px solid #efc7c7}.msg.ok{background:#e9f5ee;color:var(--ok);border:1px solid #bfe0cb}
-  .tiles{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin:12px 0 10px}
+  .tiles{display:grid;grid-template-columns:repeat(7,1fr);gap:10px;margin:12px 0 10px}
   .tile{display:flex;flex-direction:column;text-align:left;padding:12px;min-height:128px;border:1px solid var(--line);border-top:5px solid #9aa6b6;border-radius:12px;line-height:1.3}
   .tile.has{border-top-color:var(--act)}.tile .s{font-size:12px;font-weight:600;color:var(--muted)}.tile .n{font-size:30px;font-weight:750;line-height:1.15}.tile small{font-weight:500;color:var(--muted);margin-top:4px}
   .tile.zero .n{color:#9aa6b6}
@@ -38,7 +38,8 @@
   .find{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;margin:10px 0 0}
   .who{display:flex;gap:12px;align-items:center;border-top:1px solid var(--line);padding:12px 0;width:100%;text-align:left}
   .who:first-of-type{border-top:0}.who .n{flex:1;min-width:0;font-weight:650;overflow-wrap:anywhere}.who small{display:block;font-weight:500;color:var(--muted)}.who .meet{color:var(--act);font-weight:650}
-  .steps{list-style:none;display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:12px 0;padding:0}
+  .must{list-style:none;margin:0 0 12px;padding:0}.must li{display:flex;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid currentColor;border-radius:8px;margin-bottom:6px}.must b{color:var(--ink,#16202e)}.must span{font-weight:700;white-space:nowrap}
+  .steps{list-style:none;display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin:12px 0;padding:0}
   .steps li{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-weight:600;font-size:14px;color:var(--muted)}.steps li b{display:block;font-size:12px}
   .steps li.done{color:var(--ok);background:#f1f9f4;border-color:#bfe0cb}.steps li.here{color:#fff;background:var(--brand);border-color:var(--brand)}
   .steps.five{grid-template-columns:repeat(5,1fr)}
@@ -128,9 +129,9 @@
     if (L) drawHome(); else if (!quiet) app.innerHTML = '<p class="muted">Opening…</p>';
     return call({ action: "list" }).then(function (j) { if (t !== turn) return; L = j; $("me").textContent = j.me; drawHome(); }, function (err) { if (t === turn) oops(err); });
   }
-  function list(k) { return L.rows.filter(function (r) { return r.tile === k && (!role || r.position === role); }); }
+  function list(k) { return L.rows.filter(function (r) { return r.tile === k && (!role || r.position === role || (r.also || []).some(function (x) { return x.position === role; })); }); }
   function drawHome() {
-    if (!tile) tile = ["decide", "final", "rec", "interview", "answer", "send"].filter(function (k) { return list(k).length; })[0] || "send";
+    if (!tile) tile = ["decide", "final", "rec", "interview", "answer", "send", "papers"].filter(function (k) { return list(k).length; })[0] || "papers";
     var btn = function (x, i) {
       var n = list(x.k).length;
       return '<button type="button" class="tile ' + (n ? "has" : "zero") + '" data-tile="' + x.k + '" aria-pressed="' + (tile === x.k && !find) + '"><span class="s">Step ' + (i + 1) + '</span><span class="n">' + n + "</span>" + esc(x.t) + "<small>" + esc(x.d) + "</small></button>";
@@ -139,7 +140,7 @@
     L.rows.forEach(function (r) { if (r.position && r.tile !== "closed" && r.tile !== "old") jobs[r.position] = true; });
     if (role) jobs[role] = true;
     app.innerHTML = '<div id="msg"></div><div class="row" style="justify-content:space-between"><h1>Applicants</h1><button type="button" class="pri" data-do="add">Add an applicant</button></div>'
-      + '<div class="tiles">' + L.tiles.slice(0, 6).map(btn).join("") + '</div><div class="more">' + L.tiles.slice(6).map(function (x) { return '<button type="button" data-tile="' + x.k + '" aria-pressed="' + (tile === x.k && !find) + '">' + esc(x.t) + " (" + list(x.k).length + ")</button>"; }).join("") + "</div>"
+      + '<div class="tiles">' + L.tiles.slice(0, 7).map(btn).join("") + '</div><div class="more">' + L.tiles.slice(7).map(function (x) { return '<button type="button" data-tile="' + x.k + '" aria-pressed="' + (tile === x.k && !find) + '">' + esc(x.t) + " (" + list(x.k).length + ")</button>"; }).join("") + "</div>"
       + '<section class="card"><div class="find"><input id="find" type="search" aria-label="Find an applicant" placeholder="Find a name or mobile number" value="' + esc(find) + '"><select id="job" aria-label="Position"><option value="">All positions</option>' + Object.keys(jobs).sort().map(function (j) { return "<option" + (j === role ? " selected" : "") + ">" + esc(j) + "</option>"; }).join("") + '</select></div><div id="rows" style="margin-top:12px"></div></section>';
     drawRows();
   }
@@ -150,13 +151,13 @@
     $("rows").innerHTML = "<h2>" + (q ? "Found " + rows.length : esc(x.t) + " (" + rows.length + ")") + "</h2>" + (q ? "" : '<p class="hint">' + esc(x.d) + ".</p>")
       + (rows.slice(0, shown).map(function (r) {
         var says = [r.hr ? "HR: " + r.hr : "", r.ai ? "AI: " + r.ai : ""].filter(Boolean).join(" · ");
-        return '<div class="who"><span class="n">' + esc(r.name) + "<small>" + esc([r.position, r.on ? "applied " + day(r.on) : "", q ? r.stage : ""].filter(Boolean).join(" · ")) + "</small>" + (r.meet ? '<small class="meet">Interview ' + esc(day(r.meet, 1)) + "</small>" : "") + (says ? "<small>" + esc(says) + "</small>" : "") + '</span><a class="btn' + (r.tile === "closed" || r.tile === "old" ? "" : " pri") + '" href="#a=' + esc(r.id) + '">' + (r.tile === "closed" ? "Open" : esc(r.next)) + "</a></div>";
+        return '<div class="who"><span class="n">' + esc(r.name) + "<small>" + esc([r.position, r.on ? "applied " + day(r.on) : "", r.hired || (q ? r.stage : "")].filter(Boolean).join(" · ")) + "</small>" + (r.also ? "<small>Also applied: " + esc(r.also.map(function (x) { return [x.position, x.on ? day(x.on) : ""].filter(Boolean).join(", "); }).join("; ")) + "</small>" : "") + (r.meet ? '<small class="meet">Interview ' + esc(day(r.meet, 1)) + "</small>" : "") + (says ? "<small>" + esc(says) + "</small>" : "") + '</span><a class="btn' + (r.tile === "closed" || r.tile === "old" ? "" : " pri") + '" href="#a=' + esc(r.id) + '">' + (r.tile === "closed" ? "Open" : esc(r.next)) + "</a></div>";
       }).join("") || "<p>Nobody here now.</p>") + (rows.length > shown ? '<button type="button" data-do="more">Show more</button>' : "");
   }
 
   /* ---- one applicant ---- */
 
-  var STEP = [["send", "Send the link"], ["answer", "Answers in"], ["interview", "Interview"], ["rec", "Recommend"], ["final", "Final interview"], ["decide", "Decide"]];
+  var STEP = [["papers", "Papers in"], ["send", "Send the link"], ["answer", "Answers in"], ["interview", "Interview"], ["rec", "Recommend"], ["final", "Final interview"], ["decide", "Decide"]];
   function open(id, quiet) {
     var t = ++turn;
     if (!quiet) { A = null; app.innerHTML = '<p class="muted">Opening…</p>'; window.scrollTo(0, 0); }
@@ -165,7 +166,7 @@
       A = j; $("me").textContent = j.me; drawOne(); review();
     }, function (err) { if (t === turn) oops(err); });
   }
-  function doneNow() { return { send: A.steps.send, answer: A.steps.answer, interview: A.steps.interview, rec: A.steps.rec, final: A.steps.final, decide: A.steps.decide }; }
+  function doneNow() { return { papers: A.steps.papers, send: A.steps.send, answer: A.steps.answer, interview: A.steps.interview, rec: A.steps.rec, final: A.steps.final, decide: A.steps.decide }; }
   /* from the go signal to the signed papers; the HR portal does these */
   var BOARD = [["go", "Go signal"], ["make", "201 made"], ["start", "Onboarding sent"], ["sign", "New hire signs"], ["check", "Filed in the 201"]];
   function boardRow() {
@@ -178,13 +179,13 @@
   function pts(t, l) { return l && l.length ? "<b>" + t + '</b><ul class="pts">' + l.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>" : ""; }
   function btn(act, text, cls, of) { return '<button type="button" class="' + (cls || "") + '" data-do="' + act + '"' + (of ? ' data-of="' + esc(of) + '"' : "") + ">" + text + "</button>"; }
   function nextCard() {
-    var k = A.k, main = { send: "send", wait: "show", mark: "mark", talk: "talk", enter: "enter", rec: "rec", final: "final", decide: "decide", follow: "meet", hold: "back" }[k];
-    var extra = { wait: btn("talk", "Interview now"), send: btn("talk", "Interview without it"), follow: btn("decide", "Close or keep for later"), final: btn("decide", "Decide without it"), make: btn("decide", "Change the decision"), hold: btn("decide", "Decide"), talk: A.steps.send ? "" : btn("send", "Send the link again") }[k] || "";
-    return '<section class="card next"><h2>' + (main ? "Next: " : "") + esc(A.next[0]) + '</h2><p>' + esc(A.next[1]) + "</p>" + (A.decision && k !== "decide" ? '<p class="hint pre">' + esc({ hire: "Go signal", hold: "Keep for later", no: "Not hired" }[A.decision.how] + " by " + A.decision.by + " on " + day(A.decision.on) + (A.decision.why ? ": " + A.decision.why : "")) + "</p>" : "")
-      + '<div class="row">' + (main ? btn(main, k === "follow" ? "Set a new date" : esc(A.next[0]), "pri") : "") + extra + "</div></section>";
+    var k = A.k, main = { papers: "papers", send: "send", wait: "show", mark: "mark", talk: "talk", enter: "enter", rec: "rec", final: "final", decide: "decide", follow: "meet", hold: "back" }[k];
+    var extra = { papers: btn("nopapers", "They don't have it yet"), wait: btn("talk", "Interview now"), send: btn("talk", "Interview without it"), follow: btn("decide", "Close or keep for later"), final: btn("decide", "Decide without it"), make: btn("decide", "Change the decision"), hold: btn("decide", "Decide"), talk: A.steps.send ? "" : btn("send", "Send the link again") }[k] || "";
+    return '<section class="card next"><h2>' + (main ? "Next: " : "") + esc(A.next[0]) + '</h2><p>' + esc(A.next[1]) + "</p>" + (A.decision && k !== "decide" ? '<p class="hint pre">' + esc({ hire: "Go signal", hold: "Keep for later", no: "Not hired", close: "Closed" }[A.decision.how] + " by " + A.decision.by + " on " + day(A.decision.on) + (A.decision.why ? ": " + A.decision.why : "")) + "</p>" : "")
+      + '<div class="row">' + (A.reopen ? btn("reopen", "Open it again") : "") + (main ? btn(main, k === "follow" ? "Set a new date" : esc(A.next[0]), "pri") : "") + extra + "</div></section>";
   }
   function drawOne() {
-    var s = A.sheet, f = A.f, d = doneNow(), here = { send: 0, answer: 1, interview: 2, rec: 3, final: 4, decide: 5 }[A.k === "follow" ? "interview" : A.tile === "old" ? { wait: "answer", mark: "answer", talk: "interview", enter: "interview" }[A.k] || A.k : A.tile];
+    var s = A.sheet, f = A.f, d = doneNow(), here = { papers: 0, send: 1, answer: 2, interview: 3, rec: 4, final: 5, decide: 6 }[A.k === "follow" ? "interview" : A.tile === "old" ? { wait: "answer", mark: "answer", talk: "interview", enter: "interview" }[A.k] || A.k : A.tile];
     document.title = f.name + " · Hiring";
     var fact = function (t, v) { return v ? "<dt>" + t + "</dt><dd>" + v + "</dd>" : ""; };
     var exams = s.exams.map(function (e) {
@@ -194,16 +195,16 @@
     var talks = s.interviews.map(function (n) { return "<details><summary>" + esc([n.type, n.by ? "by " + n.by : "", n.on ? day(n.on) : "", n.overall ? n.overall + " / 5" : "", n.verdict].filter(Boolean).join(" · ")) + "</summary>" + (n.notes ? '<p class="pre">' + esc(n.notes) + "</p>" : "") + qa(n.answers) + "</details>"; }).join("")
       + (s.initial ? "<details><summary>Initial interview: " + esc([s.initial.status, s.initial.by ? "by " + s.initial.by : "", s.initial.on ? day(s.initial.on) : ""].filter(Boolean).join(" · ")) + '</summary><p class="pre">' + esc(s.initial.notes || "No notes.") + "</p></details>" : "");
     var bio = s.work.length || s.skills || s.education;
-    app.innerHTML = '<div id="msg"></div><div class="row" style="margin-bottom:12px"><a class="btn" href="#">Back to all applicants</a></div>'
+    app.innerHTML = '<div id="msg"></div><div class="row" style="margin-bottom:12px;justify-content:space-between"><a class="btn" href="#">Back to all applicants</a>' + (A.close ? btn("close-win", "Close this application") : "") + '</div>'
       + '<section class="card"><div class="head">' + (s.photo ? '<img alt="Photo of the applicant" src="' + esc(s.photo) + '">' : "") + "<div><h1>" + esc(f.name || "No name yet") + '</h1><p class="muted" style="margin:0">' + esc([f.position || "No position yet", f.appliedOn ? "applied " + day(f.appliedOn) : "", f.stage].filter(Boolean).join(" · ")) + "</p>"
       + (A.meet.at && /sched/i.test(A.meet.status) ? '<p style="margin:4px 0 0"><b>Interview ' + esc(day(A.meet.at, 1)) + "</b></p>" : "") + "</div></div></section>"
-      + '<ol class="steps">' + STEP.map(function (x, i) { return '<li class="' + (i === here ? "here" : d[x[0]] ? "done" : "") + '"' + (i === here ? ' aria-current="step"' : "") + "><b>" + (i === here ? "Now" : d[x[0]] ? "✓ Done" : A.board ? "Skipped" : "Step " + (i + 1)) + "</b>" + x[1] + "</li>"; }).join("") + "</ol>" + boardRow()
+      + '<ol class="steps">' + STEP.map(function (x, i) { return '<li class="' + (i === here ? "here" : d[x[0]] ? "done" : "") + '"' + (i === here ? ' aria-current="step"' : "") + "><b>" + (i === here ? "Now" : d[x[0]] ? "✓ Done" : A.board || i < here ? "Skipped" : "Step " + (i + 1)) + "</b>" + x[1] + "</li>"; }).join("") + "</ol>" + boardRow()
       + nextCard()
       + '<div class="cols"><div><section class="card"><div class="row" style="justify-content:space-between"><h2>Details</h2>' + (f.hired ? "" : btn("edit", "Change")) + "</div><dl>"
       + fact("Mobile", f.mobile ? '<a href="tel:' + esc(f.mobile.replace(/[^+\d]/g, "")) + '">' + esc(f.mobile) + "</a>" : "") + fact("Email", esc(f.email)) + fact("Address", esc(s.address)) + fact("Expected pay", esc(f.expected || s.expected)) + fact("Can start", esc(s.available)) + fact("Willing to go to any site", esc(s.sites)) + fact("Where they heard of us", esc(f.source)) + "</dl>"
       + (bio ? "<details><summary>Work, education and skills</summary><dl>" + s.work.map(function (w) { return fact(esc([w.from, w.to].filter(Boolean).join(" to ") || "Work"), esc([w.position, w.company, w.reason ? "Left: " + w.reason : ""].filter(Boolean).join("\n"))); }).join("") + fact("Education", esc(s.education)) + fact("Skills and licenses", esc(s.skills)) + fact("Languages", esc(s.languages)) + s.refs.map(function (r) { return fact("Reference", esc([r.name, r.relation, r.mobile].filter(Boolean).join("\n"))); }).join("") + "</dl></details>" : "")
       + (A.role && (A.role.purpose || A.role.competencies.length) ? "<details><summary>About this position</summary>" + (A.role.purpose ? '<p class="pre">' + esc(A.role.purpose) + "</p>" : "") + pts("Looking for", A.role.competencies) + pts("Qualifications", A.role.quals) + "</details>" : "") + "</section>"
-      + '<section class="card"><h2>Documents (' + s.docs.length + ')</h2><ul class="docs">' + (s.docs.map(function (x, i) { return "<li>" + (x.id || x.pic || x.audio ? '<button type="button" data-doc="' + i + '">' : '<a target="_blank" rel="noopener noreferrer" href="' + esc(x.url) + '">') + esc(x.t) + (x.on ? "<small>" + esc(day(x.on)) + "</small>" : "") + (x.id || x.pic || x.audio ? "</button>" : "</a>") + (x.audio && (s.docs[i + 1] || {}).of !== x.of ? btn("unrec", "Delete this recording", "", x.of) : "") + "</li>"; }).join("") || '<li class="hint">Nothing yet. Files the applicant sends show here.</li>') + "</ul>" + (A.papers ? btn("papers", "Add documents") : "") + "</section>"
+      + '<section class="card"><h2>Documents (' + s.docs.length + ')</h2>' + (A.papers ? mostly() : "") + '<ul class="docs">' + (s.docs.map(function (x, i) { return "<li>" + (x.id || x.pic || x.audio ? '<button type="button" data-doc="' + i + '">' : '<a target="_blank" rel="noopener noreferrer" href="' + esc(x.url) + '">') + esc(x.t) + (x.on ? "<small>" + esc(day(x.on)) + "</small>" : "") + (x.id || x.pic || x.audio ? "</button>" : "</a>") + (x.audio && (s.docs[i + 1] || {}).of !== x.of ? btn("unrec", "Delete this recording", "", x.of) : "") + "</li>"; }).join("") || '<li class="hint">Nothing yet. Add the papers they gave.</li>') + "</ul>" + (A.papers ? btn("papers", "Add documents") : "") + "</section>"
       + (A.twins.length ? '<section class="card"><h2>Applied before?</h2><p class="hint">Same name, number or email.</p>' + A.twins.map(function (x) { return '<div class="who"><span class="n">' + esc(x.name) + "<small>" + esc([x.position, x.on ? day(x.on) : "", x.stage].filter(Boolean).join(" · ")) + '</small></span><a class="btn" href="#a=' + esc(x.id) + '">Open</a></div>'; }).join("") + "</section>" : "") + "</div>"
       + '<div><section class="card"><h2>What they say</h2><div class="says2"><div class="says" id="ai"></div><div class="says"><h3>HR recommendation</h3>' + (s.hr ? '<span class="v">' + esc(s.hr.verdict || "No verdict yet") + (s.hr.rating ? " · " + esc(s.hr.rating) + " / 5" : "") + "</span>" + (s.hr.notes ? '<p class="pre">' + esc(s.hr.notes) + "</p>" : "") + (s.hr.by ? '<small class="muted">' + esc(s.hr.by) + "</small>" : "") : '<p class="hint">Not written yet.</p>') + (A.steps.interview && !f.hired ? '<div style="margin-top:8px">' + btn("rec", s.hr ? "Change it" : "Write it") + "</div>" : "") + "</div></div>"
       + "<h3>Committee</h3>" + (A.said.map(function (x) { return '<div class="ex"><span><b>' + esc(x.by) + "</b>" + (x.note ? '<br><span class="pre">' + esc(x.note) + "</span>" : "") + '</span><b class="' + (x.say === "Hire" ? "good" : x.say === "Do not hire" ? "low" : "") + '" style="white-space:nowrap">' + esc(x.say) + "</b></div>"; }).join("") || '<p class="hint">No member has given an opinion yet.</p>')
@@ -215,7 +216,7 @@
       + (A.log.length ? '<section class="card"><details style="border:0"><summary>Who changed what</summary>' + A.log.map(function (c) { return '<p class="hint"><b>' + esc(c.by) + "</b>, " + esc(day(c.at, 1)) + "<br>" + esc((NAMES[c.f] || "Details") + (c.from || c.to ? ": " + (c.from || "blank") + " to " + (c.to || "blank") : "")) + "</p>"; }).join("") + "</details></section>" : "") + "</div></div>";
     drawReview("");
   }
-  var NAMES = { docs: "Documents", name: "Name", roleId: "Role", position: "Position", stage: "Stage", appliedOn: "Applied on", source: "Source", expected: "Expected pay", mobile: "Mobile", email: "Email", hrVerdict: "Recommendation", hrNotes: "Recommendation notes", hrRating: "Rating", hrBy: "Recommended by", hrOn: "Recommended on", initialInterview: "Interview date", decision: "Decision", photoLink: "Photo", resumeLink: "Resume", education: "Education" };
+  var NAMES = { docs: "Documents", noPapers: "Went on without the ID or license", name: "Name", roleId: "Role", position: "Position", stage: "Stage", appliedOn: "Applied on", source: "Source", expected: "Expected pay", mobile: "Mobile", email: "Email", hrVerdict: "Recommendation", hrNotes: "Recommendation notes", hrRating: "Rating", hrBy: "Recommended by", hrOn: "Recommended on", initialInterview: "Interview date", decision: "Decision", photoLink: "Photo", resumeLink: "Resume", education: "Education" };
 
   /* ---- the AI comment ---- */
 
@@ -251,7 +252,7 @@
   var addKey = "";
   function addWin() {
     addKey = "c_" + Array.from(crypto.getRandomValues(new Uint8Array(10)), function (b) { return b.toString(16).padStart(2, "0"); }).join("");
-    ask("Add an applicant", inp("n-name", "Last name, first name", "", 'autocomplete="off"') + box("n-role", "Position applied for", '<select id="n-role">' + opts(L.roles, "", "Choose…") + "</select>") + '<div class="two">' + inp("n-mobile", "Mobile", "", 'inputmode="tel" autocomplete="off"') + inp("n-email", "Email, if any", "", 'inputmode="email" autocomplete="off"') + "</div>" + box("n-src", "Where they heard of us", '<select id="n-src">' + texts(L.sources, "Walk-in") + "</select>") + '<div id="twins"></div>', btn("add-go", "Add and send the link", "pri"));
+    ask("Add an applicant", inp("n-name", "Last name, first name", "", 'autocomplete="off"') + box("n-role", "Position applied for", '<select id="n-role">' + opts(L.roles, "", "Choose…") + "</select>") + '<div class="two">' + inp("n-mobile", "Mobile", "", 'inputmode="tel" autocomplete="off"') + inp("n-email", "Email, if any", "", 'inputmode="email" autocomplete="off"') + "</div>" + box("n-src", "Where they heard of us", '<select id="n-src">' + texts(L.sources, "Walk-in") + "</select>") + '<div id="twins"></div>', btn("add-go", "Add, then their papers", "pri"));
   }
   function editWin() {
     var f = A.f;
@@ -279,6 +280,9 @@
     how = "";
     var s = A.sheet;
     ask("Decide on " + A.f.name, '<p class="hint">' + esc([s.hr && s.hr.verdict ? "HR: " + s.hr.verdict : "", A.review ? "AI: " + A.review.verdict : "", A.said.length ? "Committee: " + A.said.map(function (x) { return x.by + ", " + x.say.toLowerCase(); }).join("; ") : ""].filter(Boolean).join(" · ") || "No recommendation is on file yet.") + '</p><div class="pick" id="how">' + [["hire", "Go, hire"], ["hold", "Keep for later"], ["no", "Do not hire"]].map(function (x) { return '<button type="button" data-how="' + x[0] + '" aria-pressed="false">' + x[1] + "</button>"; }).join("") + '</div><p id="how-say" class="hint" aria-live="polite"></p>' + box("d-why", "Why", '<textarea id="d-why"></textarea>') + '<p class="hint">Nothing is sent to the applicant. Your name is kept with the decision.</p>', btn("decide-go", "Save the decision", "pri"));
+  }
+  function closeWin() {
+    ask("Close the application of " + A.f.name, '<p>They will not show in the process any more, here or in the HR portal, and their link stops working. Nothing is deleted or sent. You can find them under Closed and open it again.</p>' + box("c-r", "Why", '<select id="c-r"><option value="">Choose…</option>' + texts(A.close, "") + "</select>") + inp("c-n", "Note, if you want to add one", "", 'autocomplete="off"') + '<p class="hint">Your name and the date are kept with it.</p>', btn("close-go", "Close the application", "pri"));
   }
   function meetWin() {
     ask("Set the interview date", inp("m-at", "Date and time", "", 'type="datetime-local"') + inp("m-why", "Reason, if it was moved", ""), btn("meet-go", "Save the date", "pri"));
@@ -321,9 +325,13 @@
   var drops = [];
   var SAYS = [[/resume|biodata|\bcv\b/, "resume"], [/diploma|transcript|\btor\b/, "tor"], [/\bnbi\b/, "nbi"], [/barangay|brgy|police/, "brgy"], [/birth|\bpsa\b/, "psa"], [/licen[sc]e/, "license"], [/\bsss\b/, "sss"], [/phil ?health/, "phic"], [/pag ?ibig|hdmf/, "hdmf"], [/\btin\b|2316|1902/, "tin"], [/iq test/, "iqtest"], [/interview/, "initint"], [/recommendation/, "recoletter"], [/endorse/, "endorse"], [/drug/, "drug"], [/medical|med cert/, "med"], [/\bcoe\b|certificate of employment/, "coeemp"], [/sketch/, "sketch"], [/2x2|1x1|photo/, "photo"], [/valid id|passport|national id|umid/, "govid"], [/certificate|tesda|\bcert/, "certs"]];
   function guess(name) { var t = name.toLowerCase().replace(/[^a-z0-9]+/g, " "), hit = SAYS.filter(function (x) { return x[0].test(t); })[0]; return hit ? hit[1] : ""; }
+  /* the papers that matter most, and whether they are in */
+  function mostly() {
+    return '<ul class="must">' + A.needs.map(function (k) { var no = A.missing.indexOf(k) >= 0; return '<li class="' + (no ? "low" : "good") + '"><b>' + esc(A.papers[k]) + "</b><span>" + (no ? "Missing" : "✓ On file") + "</span></li>"; }).join("") + "</ul>";
+  }
   function papersWin() {
     drops = [];
-    ask("Add documents of " + A.f.name, '<label class="drop" id="drop"><b>Drop scans and photos here, or press to choose them</b><span class="hint">Many at once. PDF, pictures, Word or Excel, up to 25 MB each.</span><input type="file" id="drop-f" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx,.xls,.xlsx,image/*,application/pdf"></label><div id="drop-l"></div>', btn("papers-go", "Save the documents", "pri"));
+    ask("Add documents of " + A.f.name, mostly() + (A.k === "papers" ? "<p>Then the resume, diploma and certificates they gave. After this you send the bio-data.</p>" : "") + '<label class="drop" id="drop"><b>Drop scans and photos here, or press to choose them</b><span class="hint">Many at once. PDF, pictures, Word or Excel, up to 25 MB each.</span><input type="file" id="drop-f" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx,.xls,.xlsx,image/*,application/pdf"></label><div id="drop-l"></div>', (!A.steps.papers ? btn("nopapers", "They don't have it yet") : "") + btn("papers-go", "Save the documents", "pri"));
     drawDrops();
   }
   function addDrops(files) { Array.from(files).forEach(function (f) { if (!drops.some(function (d) { return d.f.name === f.name && d.f.size === f.size; })) drops.push({ f: f, doc: guess(f.name), e: "" }); }); drawDrops(); }
@@ -332,10 +340,12 @@
       return '<div class="opt"><label for="dr' + i + '">' + esc(d.f.name) + '</label><div class="row" style="flex-wrap:nowrap"><select id="dr' + i + '" data-drop="' + i + '"><option value="">What is it?</option>' + Object.keys(A.papers).map(function (k) { return '<option value="' + k + '"' + (k === d.doc ? " selected" : "") + ">" + esc(A.papers[k]) + "</option>"; }).join("") + "</select>" + btn("undrop", "Remove", "", String(i)) + "</div>" + (d.e ? '<p class="low">' + esc(d.e) + "</p>" : "") + "</div>";
     }).join("");
   }
+  /* the papers are in: the bio-data is next */
+  function sendNow(id) { if (A && A.id === id && A.k === "send" && !dlg.open) sendWin(); }
   function saveDrops() {
     if (!drops.length) return need("Drop or choose a file first.");
     if (drops.some(function (d) { return !d.doc; })) return need("Pick what each document is.");
-    var id = A.id, all = drops.length, left = [];
+    var id = A.id, all = drops.length, left = [], first = A.k === "papers";
     return drops.reduce(function (p, d, i) {
       return p.then(function () {
         $("dmsg").innerHTML = '<div class="msg ok" role="status">Saving ' + (i + 1) + " of " + all + "…</div>";
@@ -344,7 +354,7 @@
         }).catch(function (err) { d.e = err.message; left.push(d); });
       });
     }, Promise.resolve()).then(function () {
-      if (!left.length) return saved(all === 1 ? "The document is saved." : all + " documents are saved.")();
+      if (!left.length) return saved(all === 1 ? "The document is saved." : all + " documents are saved.")().then(function () { if (first) sendNow(id); });
       drops = left; drawDrops(); return need(left.length + " of " + all + " were not saved. Press Save again.");
     });
   }
@@ -352,6 +362,7 @@
   document.addEventListener("drop", function (ev) { if ($("drop")) { ev.preventDefault(); addDrops(ev.dataTransfer.files); } });
   var DO = {
     papers: papersWin, "papers-go": saveDrops,
+    nopapers: function () { var id = A.id; return call({ action: "nopapers", id: id }).then(saved("Noted. It stays marked Missing until you add it.")).then(function () { sendNow(id); }); },
     undrop: function (b) { drops.splice(+b.dataset.of, 1); drawDrops(); },
     again: function () { route(); },
     more: function () { shown += 60; drawRows(); },
@@ -360,9 +371,9 @@
     "add-go": function () {
       if (!val("n-name")) return need("Type the name.");
       if (!val("n-role")) return need("Choose the position applied for.");
-      return call({ action: "add", key: addKey, name: val("n-name"), roleId: val("n-role"), mobile: val("n-mobile"), email: val("n-email"), source: val("n-src"), anyway: !!$("anyway") }).then(function (j) { L = null; close(); turn += 1; history.pushState(null, "", "#a=" + j.id); return open(j.id).then(function () { if (A) sendWin(); }); }, function (err) {
+      return call({ action: "add", key: addKey, name: val("n-name"), roleId: val("n-role"), mobile: val("n-mobile"), email: val("n-email"), source: val("n-src"), anyway: !!$("anyway") }).then(function (j) { L = null; close(); turn += 1; history.pushState(null, "", "#a=" + j.id); return open(j.id).then(function () { if (A) papersWin(); }); }, function (err) {
         if (err.code !== "twin") throw err;
-        $("twins").innerHTML = '<div class="msg err" id="anyway" role="alert">This person may already be on file. Open the record, or press Add again if it is somebody else.</div>' + err.twins.map(function (x) { return '<div class="who"><span class="n">' + esc(x.name) + "<small>" + esc([x.position, x.on ? day(x.on) : "", x.stage].filter(Boolean).join(" · ")) + '</small></span><a class="btn" href="#a=' + esc(x.id) + '">Open</a></div>'; }).join("");
+        $("twins").innerHTML = '<div class="msg err" id="anyway" role="alert">This person may already be on file. Open the record, or press Add again if it is somebody else.</div>' + err.twins.map(function (x) { return '<div class="who"><span class="n">' + esc(x.name) + "<small>" + esc([x.position, x.on ? day(x.on) : "", x.stage].filter(Boolean).join(" · ")) + '</small></span>' + (x.id ? '<a class="btn" href="#a=' + esc(x.id) + '">Open</a>' : "") + "</div>"; }).join("");
       });
     },
     edit: editWin,
@@ -392,6 +403,13 @@
     "rec-go": function () { return sendRec(true); },
     decide: decideWin,
     "decide-go": function () { return how ? call({ action: "decide", id: A.id, how: how, why: val("d-why") }).then(saved({ hire: "Go signal given. HR sees it on the HR Dashboard and starts the onboarding.", hold: "Saved under On hold.", no: "Saved under Closed." }[how])) : need("Choose one of the three."); },
+    "close-win": closeWin,
+    "close-go": function () {
+      var name = A.f.name;
+      if (!val("c-r")) return need("Pick why you are closing it.");
+      return call({ action: "close", id: A.id, reason: val("c-r"), note: val("c-n") }).then(function () { L = null; close(); history.pushState(null, "", "#"); return home().then(function () { if (L) $("msg").innerHTML = '<div class="msg ok" role="status">' + esc(name) + " is closed. Find them under Closed.</div>"; }); });
+    },
+    reopen: function () { return call({ action: "reopen", id: A.id }).then(saved("Open again, at the step they were on.")); },
     back: function () { return call({ action: "decide", id: A.id, how: "back" }).then(saved("Back in the process.")); },
     meet: meetWin,
     "meet-go": function () { return call({ action: "meet", id: A.id, at: val("m-at"), reason: val("m-why") }).then(saved("The new date is saved. Tell the applicant.")); },
@@ -435,12 +453,12 @@
   function route() {
     var h = new URLSearchParams(location.hash.slice(1)), door = h.get("d");
     if (door) {
-      var to = h.get("a") ? "#a=" + encodeURIComponent(h.get("a")) : "#";
+      var to = h.get("a") ? "#a=" + encodeURIComponent(h.get("a")) : h.get("add") ? "#add=1" : "#";
       history.replaceState(null, "", location.pathname + to);
       post(API, { action: "enter", door: door }).then(function (j) { pass = j.pass; kept(pass); route(); }, oops);
       return;
     }
-    if (h.get("a")) open(h.get("a")); else home();
+    if (h.get("a")) open(h.get("a")); else if (h.get("add")) { history.replaceState(null, "", location.pathname + "#"); home().then(function () { if (L) addWin(); }); } else home();
   }
   pass = kept();
   window.addEventListener("hashchange", route);

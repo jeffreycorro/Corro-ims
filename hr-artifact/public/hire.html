@@ -88,6 +88,7 @@
   @media (max-width:820px){.cols{grid-template-columns:1fr}.side{position:static;max-height:none}}
   .face{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
   .face .ph{width:132px;height:132px;border-radius:12px;border:2px dashed #9aa6b6;background:#fbfcfe;object-fit:cover;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted);font-size:13px;padding:8px}
+  .cam video{display:block;width:100%;max-width:420px;border-radius:12px;background:#000;margin-bottom:10px;transform:scaleX(-1)}
   .face img.ph{border-style:solid;border-color:var(--line);padding:0}
   .btn.go{display:flex;background:var(--brand);border-color:var(--brand);color:#fff;font-size:18px;min-height:54px;margin:10px 0}
   .who{display:flex;gap:12px;align-items:center}.who img{width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid var(--line);flex:0 0 auto}
@@ -319,10 +320,37 @@
   }
   /* Kept in the page only, until it closes. */
   var faceNow = "";
+  /* A phone or tablet opens its own camera. A laptop would only offer the files
+     on it, which are not the applicant's, so the page uses its webcam. */
+  function webcam() { return !(navigator.maxTouchPoints > 0 && matchMedia("(pointer: coarse)").matches); }
+  var eye = null;
+  function camOff() { if (eye) eye.getTracks().forEach(function (t) { t.stop(); }); eye = null; }
+  function cam(does) {
+    var box = app.querySelector('[data-up="photo"]');
+    var ask = function (text) { redrawUpload("photo", text); if (text) app.querySelector('[data-up="photo"] small').insertAdjacentHTML("afterend", '<button type="button" data-cam="check">Check again</button>'); };
+    if (does === "stop") { camOff(); redrawUpload("photo"); return; }
+    if (does === "check") { call({ action: "view" }).then(function (v) { V.onFile = v.onFile || V.onFile; ask(V.onFile.photo ? "" : "HR has not added it yet. Ask HR, then press Check again."); }, function (err) { ask(err.message); }); return; }
+    if (does === "snap") {
+      var v = box.querySelector("video"), c = document.createElement("canvas");
+      if (!v.videoWidth) return;
+      c.width = v.videoWidth; c.height = v.videoHeight; c.getContext("2d").drawImage(v, 0, 0);
+      camOff();
+      c.toBlob(function (b) { redrawUpload("photo"); b.name = "photo.jpg"; sendFile("photo", b); }, "image/jpeg", 0.9);
+      return;
+    }
+    var none = function () { ask("The camera did not open. Ask HR to add your photo, then press Check again."); };
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { none(); return; }
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 } } }).then(function (s) {
+      camOff(); eye = s;
+      box.innerHTML = '<div class="cam"><video autoplay playsinline muted aria-label="Camera"></video><div class="row"><button type="button" class="pri" data-cam="snap">Take the picture</button><button type="button" data-cam="stop">Cancel</button></div></div>';
+      box.querySelector("video").srcObject = s;
+    }, none);
+  }
+  window.addEventListener("pagehide", camOff);
   function faceRow(u) {
-    var has = (files.photo || []).length;
-    return '<div data-up="photo"><div class="face">' + (faceNow ? '<img class="ph" alt="Your photo" src="' + faceNow + '">' : '<span class="ph">' + (has ? "Photo received" : "No photo yet") + "</span>")
-      + '<span><label class="btn" style="margin:0">' + (has ? "Take it again" : "Take my photo") + '<input type="file" accept="image/*" capture="user" data-file="photo" aria-label="Take my photo"></label><small class="saved" style="display:block;margin-top:8px">' + (has ? "Received. You can take it again if it is not clear." : "Face the camera in good light, with no cap or sunglasses.") + "</small></span></div></div>";
+    var has = (files.photo || []).length, kept = !has && V.onFile.photo;
+    return '<div data-up="photo"><div class="face">' + (faceNow ? '<img class="ph" alt="Your photo" src="' + faceNow + '">' : '<span class="ph">' + (has ? "Photo received" : kept ? "HR has your photo" : "No photo yet") + "</span>")
+      + '<span>' + (webcam() ? '<button type="button" data-cam="on">' + (has || kept ? "Take it again" : "Take my photo") + "</button>" : '<label class="btn" style="margin:0">' + (has || kept ? "Take it again" : "Take my photo") + '<input type="file" accept="image/*" capture="user" data-file="photo" aria-label="Take my photo"></label>') + '<small class="saved" style="display:block;margin-top:8px">' + (has ? "Received. You can take it again if it is not clear." : kept ? "You can go on, or take a new one." : "Face the camera in good light, with no cap or sunglasses.") + "</small></span></div></div>";
   }
   function uploadRow(u) {
     if (u.k === "photo" && V.kind === "apply") return faceRow(u);
@@ -354,8 +382,9 @@
       if (t.dataset.ack) { D.acks[t.dataset.ack] = t.checked; changed(); }
     });
     app.addEventListener("click", function (ev) {
-      var t = ev.target.closest("[data-doc],[data-undo],[data-more],[data-open],[data-r],[data-o],[data-overall]");
+      var t = ev.target.closest("[data-cam],[data-doc],[data-undo],[data-more],[data-open],[data-r],[data-o],[data-overall]");
       if (!t) return;
+      if (t.dataset.cam) { cam(t.dataset.cam); return; }
       if (t.dataset.doc) showDoc(V.sheet.docs[+t.dataset.doc]);
       if (t.dataset.undo) undo(t);
       if (t.dataset.more) { D.form[t.dataset.more].push({}); drawList(t.dataset.more); }
@@ -508,7 +537,7 @@
       + '<section class="card"><h2>Education and skills</h2><p></p>' + field("education", "Highest education: school and course", "", { area: 1 }) + field("skills", "Skills, licenses and trainings", "", { area: 1, ph: "for example welding NC II, BOSH, AutoCAD" }) + field("languages", "Languages you speak", "", { ph: "for example Cebuano, Tagalog, English" }) + "</section>"
       + '<section class="card"><h2>Work history</h2><p>Latest first. Leave blank if this is your first job.</p><div id="list-work">' + listHtml("work") + "</div></section>"
       + '<section class="card"><h2>People we can ask about you</h2><p></p><div id="list-refs">' + listHtml("refs") + "</div></section>"
-      + '<section class="card"><h2>Resume and certificates</h2><p>If you have them, take a photo or attach the file.</p>' + V.uploads.slice(1).map(uploadRow).join("") + "</section>"
+      + '<section class="card"><h2>Your papers</h2><p>' + (V.onFile.papers.length ? "HR already has: " + esc(V.onFile.papers.join(", ")) + "." : "Give your resume, certificates and other papers to HR.") + " You do not need to add any file here." + ceb("Dili na kinahanglan nga mag-upload ka dinhi.") + "</p></section>"
       + signCard("Your full name", "I-type ang imong tibuok ngalan", "What I wrote here is true and complete.", "Tinuod ug kompleto ang akong gisulat dinhi.", "Send my bio-data");
     wireCommon();
     document.getElementById("go").onclick = function () {

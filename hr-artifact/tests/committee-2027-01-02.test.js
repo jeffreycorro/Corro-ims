@@ -87,7 +87,11 @@ test("the HR portal's door is for HR, and works once it is changed for a pass", 
 test("each applicant is on the tile of the next step", () => {
   const now = new Date("2027-01-02T01:00:00Z"), on = "2026-12-30", link = (x) => ({ createdAt: "2027-01-01T00:00:00Z", status: "Open", url: "u", kind: "apply", by: "", id: "h", ...x });
   const at = (a, l) => lib.placeOf({ appliedOn: on, ...a }, l || [], now).tile;
-  assert.equal(at({}), "send");
+  assert.equal(at({}), "papers");
+  assert.equal(at({ noPapers: "HR" }), "send");
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../netlify/functions/committee.js"), "utf8");
+  for (const f of ["docs", "noPapers", "resumeLink", "position"]) assert.ok(src.match(/LIST_FIELDS = \[(.*)\]/)[1].includes(`"${f}"`), f + " decides the step, so the list must read it");
+  assert.deepEqual(Object.keys(lib.PAPERS).slice(0, 3), ["govid", "license", "resume"]);
   assert.equal(at({}, [link()]), "answer");
   assert.equal(at({}, [link({ status: "Done", url: "", kind: "exam", toMark: true })]), "answer");
   assert.equal(at({}, [link({ status: "Done", url: "" })]), "interview");
@@ -113,6 +117,10 @@ test("each applicant is on the tile of the next step", () => {
 
 test("a finished form is filed without the HR portal, and the exam waits for its marks", async () => {
   const w = world();
+  assert.equal((await w.post("send", { id: "a1", apply: true })).body.code, "papers_first");
+  assert.equal((await w.post("nopapers", { id: "a1" })).status, 200);
+  assert.match(w.a("a1").noPapers, /, 20/);
+  assert.equal((await w.post("one", { id: "a1" })).body.tile, "send");
   const sent = await w.post("send", { id: "a1", apply: true, examId: "x1", guideId: "g1" });
   assert.deepEqual(sent.body.links.map((l) => l.kind), ["apply", "exam"], "never the interview questions");
   const done = (kind, result) => { const r = w.rows.find((x) => x.kind === kind); Object.assign(r, { status: "Done", done_at: w.at.toISOString(), result }); return r; };
@@ -182,6 +190,27 @@ test("adding somebody already on file asks first, and a second press adds nothin
   assert.equal(Object.keys(w.docs.applicants).length, 3);
 });
 
+test("closing takes a person off every list, stops their links, deletes nothing, and can be undone", async () => {
+  const w = world(), a = () => w.a("a1");
+  a().noPapers = "HR";
+  await w.post("send", { id: "a1", apply: true });
+  const rows = w.rows.length;
+  assert.equal((await w.post("close", { id: "a1" })).status, 400, "needs a reason");
+  assert.equal((await w.post("close", { id: "a1", reason: "Other" })).status, 400);
+  assert.equal((await w.post("close", { id: "a1", reason: "Withdrew or took another job", note: "Works in Mactan" })).status, 200);
+  assert.deepEqual([a().stage, a().decision.was, a().decision.why], ["Archived", "Applied", "Withdrew or took another job. Works in Mactan"]);
+  assert.equal(w.rows.length, rows);
+  assert.ok(w.rows.filter((r) => r.ref_id === "a1").every((r) => r.status === "Stopped"));
+  const one = (await w.post("one", { id: "a1" })).body;
+  assert.deepEqual([one.tile, one.close, one.reopen], ["closed", null, true]);
+  assert.equal((await w.post("close", { id: "a1", reason: "Did not pass" })).status, 409);
+  assert.equal((await w.post("reopen", { id: "a1" })).status, 200);
+  assert.deepEqual([a().stage, a().decision], ["Applied", null]);
+  assert.equal(lib.reopenPatch({ stage: "Rejected", decision: { was: "Offer" } }).next.stage, "Final Interview", "a go has to be given again");
+  assert.equal(lib.closePatch({ stage: "Applied" }, { reason: "Did not pass" }, "x", "y").next.stage, "Rejected");
+  assert.equal(lib.closePatch({ stage: "Hired", hiredEmpId: "e" }, { reason: "Did not pass" }, "x", "y").status, 409);
+});
+
 test("a new interview date keeps the old one and restarts the step", async () => {
   const w = world();
   w.a("a1").initialInterview = { at: "2026-12-30T09:00", status: "No-show" };
@@ -189,7 +218,7 @@ test("a new interview date keeps the old one and restarts the step", async () =>
   assert.equal((await w.post("meet", { id: "a1", at: "2030-01-01T09:00", reason: "Sick" })).status, 200);
   const iv = w.a("a1").initialInterview;
   assert.deepEqual([iv.status, iv.originalAt, iv.reschedules[0].reason], ["Rescheduled", "2026-12-30T09:00", "Sick"]);
-  assert.equal((await w.post("one", { id: "a1" })).body.tile, "send");
+  assert.equal((await w.post("one", { id: "a1" })).body.tile, "papers");
 });
 
 test("an HR screen left open cannot undo what the committee did", () => {
@@ -302,4 +331,28 @@ test("papers are dropped on an applicant, only from that applicant's own folder"
   assert.equal((await w.post("attach", { id: "a1", doc: "nbi", title: "NBI.pdf", path: up.path })).status, 200);
   const one = (await w.post("one", { id: "a1" })).body;
   assert.ok(one.sheet.docs.some((d) => d.t === "NBI clearance: NBI.pdf" && d.url)); assert.ok(one.papers.nbi);
+});
+
+test("each person shows once, and somebody who already has a 201 is not waiting", async () => {
+  const w = world(), on = w.docs.applicants.a1.appliedOn, d = (n) => new Date(Date.parse(on) + n * 86400000).toISOString().slice(0, 10);
+  w.docs.applicants = {
+    p1: { name: "MARIO DELA ROSA", position: "Clerk", stage: "Applied", appliedOn: on, mobile: "0917 111 2222" },
+    p2: { name: "Dela Rosa, Mario", position: "Mason", stage: "Final Interview", hrVerdict: "Recommend", appliedOn: on },
+    p3: { name: "Mario Dela Rosa", position: "Mason", stage: "Applied", appliedOn: on, mobile: "0999 333 4444" },
+    q1: { name: "Josefa Abad Peña", stage: "Final Interview", appliedOn: on }, q2: { name: "Nena Tan Uy", stage: "Final Interview", appliedOn: on, mobile: "0918 555 6666" },
+    q4: { name: "NENA TAN UY", stage: "Final Interview", hrVerdict: "Recommend", appliedOn: on },
+    q3: { name: "Ramon Sy Go", stage: "Final Interview", appliedOn: on },
+  };
+  w.employees.push({ id: "e8", name: "Pena, Josefa A.", empNo: "9008", dateHired: d(5) }, { id: "e9", name: "Uy, Nenita T.", empNo: "9009", dateHired: d(9), mobile: "+63 918 555 6666" }, { id: "e10", name: "Go, Ramon S.", empNo: "9010", dateHired: d(-400) });
+  const rows = (await w.post("list")).body.rows, by = Object.fromEntries(rows.map((r) => [r.id, r]));
+  assert.deepEqual(Object.keys(by).sort(), ["p2", "p3", "q1", "q2", "q3"], "a different number is a different person");
+  assert.deepEqual(by.p2.also, [{ position: "Clerk", on }]);
+  assert.deepEqual([by.q1.tile, by.q1.hired, by.q2.tile, by.q3.tile], ["closed", "Already hired, No. 9008", "closed", "papers"], "hired long before applying means applying again");
+  assert.match((await w.post("one", { id: "q2" })).body.next[1], /employee No\. 9009/);
+  assert.equal((await w.post("one", { id: "q4" })).body.tile, "closed", "the record without a number follows its twin");
+  assert.equal(w.a("q1").stage, "Final Interview", "nothing is changed on file");
+  const add = (name, mobile) => w.post("add", { key: "c_abcdefghijkl", name, roleId: "r1", mobile });
+  assert.equal((await add("ramon sy go", "")).body.code, "twin");
+  const staff = await add("LIM CORA", "");
+  assert.match(staff.body.twins[0].stage, /employee No\. 9001/);
 });

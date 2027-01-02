@@ -38,6 +38,7 @@
 const crypto = require("crypto");
 const notice = require("./notice-sign");
 const { formatManilaDate } = require("./manila");
+const page = require("../../public/hr-hire.js");
 const { sessionSecret, signSession, verifySession } = require("./session");
 
 const INTERVIEW_ONLY = "Interview questions open only on the Hiring Committee page. Applicants: HR will message you the interview schedule.";
@@ -272,14 +273,21 @@ function late(row, now, grace) {
 
 /* What the page may see. Never the answer key, the model answers, or
    anything about a finished link beyond the fact that it is finished. */
-function viewOf(row, now, steps) {
+/* What the applicant's page says about papers and the photo HR already has.
+   Applicants do not add papers themselves: it is an office laptop (Jeffrey,
+   2 Jan 2027: "applicants can't add documents since its not their laptop"). */
+function onFile(a) {
+  const had = a || {}, face = ((had.docs || {}).photo || {});
+  return { papers: page.heldPapers(had).filter(function (k) { return k !== "photo"; }).map(function (k) { return UPLOADS[k] || OLD_DOCS[k] || "Document"; }).filter(function (t, i, all) { return all.indexOf(t) === i; }), photo: !!(str(had.photoLink) || face.link || (face.links || []).length) };
+}
+function viewOf(row, now, steps, held) {
   if (row && row.status === "Done") return { status: 200, body: Object.assign({ kind: row.kind, status: "Done", doneAt: str(row.done_at) }, steps && steps.length ? { steps: steps } : {}) };
   const no = closed(row, now);
   if (no) return no;
   const p = row.payload || {};
   const g = row.progress || {};
   const body = { kind: row.kind, status: row.status, title: str(row.title), name: str(row.person_name), draft: g.draft || {}, files: publicFiles(g.uploads), steps: steps || [] };
-  if (row.kind === "apply") Object.assign(body, { prefill: p.prefill || {}, notice: p.notice, uploads: APPLY_UPLOADS });
+  if (row.kind === "apply") Object.assign(body, { prefill: p.prefill || {}, notice: p.notice, uploads: APPLY_UPLOADS.slice(0, 1), onFile: held || { papers: [], photo: false } });
   if (row.kind === "onboard") Object.assign(body, { empNo: p.empNo, position: p.position, prefill: p.prefill || {}, notice: p.notice, presentation: str(p.presentation), ppe: p.ppe || [], uploads: p.uploads || [], docs: (p.docs || []).map(function (d) { return { id: d.id, title: d.title, version: d.version, path: d.path, mime: d.mime }; }) });
   if (row.kind === "interview") Object.assign(body, { position: p.position, type: p.type, interviewer: p.interviewer, items: p.items, verdicts: VERDICTS, types: TYPES });
   if (row.kind === "exam") {
@@ -497,7 +505,7 @@ function uploadPatch(row, body, now) {
   const no = closed(row, now);
   if (no) return no;
   const key = str(body.key);
-  const allowed = row.kind === "apply" ? APPLY_UPLOADS.map(function (u) { return u.k; }) : row.kind === "onboard" ? (row.payload.uploads || []).map(function (u) { return u.k; }) : [];
+  const allowed = row.kind === "apply" ? ["photo"] : row.kind === "onboard" ? (row.payload.uploads || []).map(function (u) { return u.k; }) : [];
   if (allowed.indexOf(key) < 0) return fail(400, "bad_request", "That file is not asked for here.");
   const uploads = Object.assign({}, (row.progress || {}).uploads);
   const list = (uploads[key] || []).slice();
@@ -633,7 +641,7 @@ function submitPatch(row, body, meta, now) {
   } else {
     const miss = needed(d.form, row.kind === "apply" ? APPLY_NEED : ONBOARD_NEED);
     if (miss) return fail(400, "missing", miss);
-    if (row.kind === "apply" && !(((row.progress || {}).uploads || {}).photo || []).length) return fail(400, "missing", "Take your photo first.");
+    if (row.kind === "apply" && !(((row.progress || {}).uploads || {}).photo || []).length && !(meta && meta.photo)) return fail(400, "missing", "Take your photo first.");
     if (body.privacy !== true) return fail(400, "no_consent", "Read and accept the data privacy notice first.");
     result.privacy = p.notice;
     result.uploads = (row.progress || {}).uploads || {};
@@ -677,5 +685,5 @@ function summary(row, origin, secret, now) {
 
 module.exports = {
   APPLICANT_SITE, FINAL_GUIDE, GO, GRACE_MS, ID_RE, INTERVIEW_ONLY, KINDS, LIST_COLUMNS, MAX_FILE, PRIVACY, UPLOADS, VERDICTS,
-  audioPatch, createRow, examPayload, expirePatch, isWritten, linkOf, markPatch, newPass, readPass, rowForDoc, safePath, savePatch, sha256, sheetOf, signatureError, sniff, startPatch, stepsOf, submitPatch, summary, tokenHash, unrecordPatch, uploadPatch, viewOf,
+  audioPatch, createRow, examPayload, expirePatch, isWritten, onFile, linkOf, markPatch, newPass, readPass, rowForDoc, safePath, savePatch, sha256, sheetOf, signatureError, sniff, startPatch, stepsOf, submitPatch, summary, tokenHash, unrecordPatch, uploadPatch, viewOf,
 };
