@@ -91,7 +91,7 @@ function body(row, photo) {
   if (row.kind === "interview") {
     return "<h1>Interview evaluation</h1>" + rows([["Applicant", row.person_name], ["Position", p.position], ["Interview", r.type || p.type], ["Script", p.guideTitle], ["Date", stamp(row.done_at)]])
       + grid(["No.", "Question", "What they said", "Rating"], r.answers.map(function (a, i) { return [String(i + 1), a.q, a.a, a.r ? a.r + " / 5" : ""]; }))
-      + rows([["Overall rating", r.overall + " / 5"], ["Recommendation", r.verdict], ["Remarks", r.notes], ["Recording", (r.audio || []).length ? r.audio.length + (r.audio.length === 1 ? " part" : " parts") + ". The applicant agreed to be recorded, " + stamp(r.recordingAgreed) : ""]]) + signed(row, "Interviewer");
+      + rows([["Overall rating", r.overall + " / 5"], ["Recommendation", r.verdict], ["Decision", hire.GO[r.go] || ""], ["Remarks", r.notes], ["Recording", (r.audio || []).length ? r.audio.length + (r.audio.length === 1 ? " part" : " parts") + ". The applicant agreed to be recorded, " + stamp(r.recordingAgreed) : r.audioGone ? "Deleted by " + r.audioGone.by + ", " + stamp(r.audioGone.at) : ""]]) + signed(row, "Interviewer");
   }
   const f = r.form;
   return "<h1>Onboarding record</h1>" + rows([["Employee", row.person_name], ["Employee no.", p.empNo], ["Position", p.position]])

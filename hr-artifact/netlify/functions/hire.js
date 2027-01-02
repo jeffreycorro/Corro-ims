@@ -4,7 +4,7 @@
  * /.netlify/functions/hire — paperless hiring links (see netlify/lib/hire.js).
  *
  * POST, HR signed in:  create {kind, refId, …}   packet {refId, apply, examId, guideId}   list {ids?}   get {id}
- *                      stop {id}  filed {id}  mark {id, marks}  library {path}
+ *                      stop {id}  filed {id}  mark {id, marks}  unrecord {id}  library {path}
  * POST, with a link:   view {token}   start {token}   save {token, draft}
  *                      upload {token, key, name, data | remove}
  *                      submit {token, draft, signature, …}
@@ -202,6 +202,18 @@ function makeHandler(deps) {
       await store.putFile(out.path, out.bytes, out.mime);
       if (await store.patch(row, out.patch)) return json(200, { ok: true, parts: out.count });
       try { await store.dropFile(out.path); } catch (e) { /* never on the record */ }
+    }
+    return busy();
+  }
+
+  /* The files go first: if one cannot be deleted, the paper still lists them
+     and the person is told. A second try finds the deleted ones already gone. */
+  async function unrecord(body, who) {
+    for (let i = 0; i < 4; i += 1) {
+      const row = await byId(body.id), out = lib.unrecordPatch(row, who, now());
+      if (out.status !== 200) return no(out);
+      for (const path of out.files) await store.dropFile(path);
+      if (await store.patch(row, out.patch)) return json(200, { ok: true });
     }
     return busy();
   }
@@ -429,6 +441,7 @@ function makeHandler(deps) {
       if (action === "library") return await library(body);
       if (action === "stop") return await patchById(body, function (row) { return row.status === "Done" ? { status: 409, error: { code: "done", error: "This is already finished." } } : { status: 200, patch: { status: "Stopped" } }; });
       if (action === "filed") return await patchById(body, function (row) { return row.status === "Done" ? { status: 200, patch: { filed_at: now().toISOString(), ref_id: row.ref_id || String(body.refId || "") } } : { status: 409, error: { code: "not_done", error: "This is not finished yet." } }; });
+      if (action === "unrecord") return await unrecord(body, g.who.name || g.who.email || "HR");
       if (action === "mark") return await patchById(body, function (row) { return lib.markPatch(row, body, g.who); });
       return json(400, { code: "bad_request", error: "Unknown action." });
     } catch (err) {

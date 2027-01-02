@@ -170,6 +170,7 @@
       signed: links.filter(function (l) { return l.kind === "onboard"; }).length,
       toMark: links.filter(function (l) { return l.toMark; }).length,
       siteReports: h.siteReports || 0,
+      go: h.go || [],
       approver: appr,
       approverTotal: (h.approverItems || []).length,
     };
@@ -223,6 +224,13 @@
       return '<div class="hd-s"><span>' + esc(s.stage) + '</span><i style="width:' + Math.max(2, Math.round(s.n / max * 100)) + '%"></i><span>' + s.n + "</span></div>";
     }).join("") + '<div style="height:10px"></div>';
     return card("Hiring", to("recruit"), "Recruitment", h);
+  }
+  /* Somebody said go: HR brings the person in (hr-hire.js, boardModal). */
+  function goCard(m) {
+    if (!m.go.length) return "";
+    return card("Go signal: start the onboarding", to("hiring"), "Paperless Hiring", m.go.map(function (r) {
+      return row(' data-hh="board" data-ref="' + esc(r.id) + '"', r.name, [r.position, r.go].filter(Boolean).join(" · "), pill(r.k === "sign" ? "mut" : "warn", r.k === "sign" ? "Waiting for the new hire" : r.t));
+    }).join(""));
   }
   function startCard(m) {
     var h = m.signed ? row(to("hiring"), plural(m.signed, "signed onboarding", "signed onboardings") + " to check", "Check it, then it files to the 201", pill("warn", "Check")) : "";
@@ -283,7 +291,7 @@
       tile(n && n.release ? short(n.release) : "Ready", late ? "Pay day missed" : "Next pay day", n ? n.name + ": " + RUN[n.status].t.toLowerCase() : "every open payroll is approved", late ? "crit" : n && n.closed ? "warn" : "ok", n ? to("payrun", { kind: n.kind, from: n.from }) : to("payrun")),
     ];
     return "<style>" + CSS + '</style><div class="hd-tiles">' + tiles.join("") + '</div><div class="hd-cols">'
-      + payCard(m) + leaveCard(m) + approvalCard(m) + contractCard(m) + hiringCard(m) + startCard(m) + paperCard(m) + "</div>";
+      + goCard(m) + payCard(m) + leaveCard(m) + approvalCard(m) + contractCard(m) + hiringCard(m) + startCard(m) + paperCard(m) + "</div>";
   }
 
   /* ---- the portal's side ---- */
@@ -303,7 +311,7 @@
       notary: rn ? rn.forNotary(S).map(function (d) { return { id: d.id, no: str(d.no), name: str((S.employees[d.empId] || {}).name) }; }) : [],
       emps: host.atWork(), active: host.activeEmps(), compliance: host.compliance, obProgress: host.obProgress, contractState: host.contractState,
       payPeriod: host.payPeriod, payRelease: host.payRelease, payRunGet: host.payRunGet, payRunStatusOf: host.payRunStatusOf,
-      leaveName: leaveName, approverItems: queue, hireLinks: host.hrHire ? host.hrHire.state.links : [],
+      leaveName: leaveName, approverItems: queue, hireLinks: host.hrHire ? host.hrHire.state.links : [], go: host.hrHire ? host.hrHire.goList() : [],
       siteReports: sr && typeof sr.waitingTotal === "number" ? sr.waitingTotal : 0,
     });
   }

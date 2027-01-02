@@ -175,7 +175,7 @@ This site must **not** be a casual public crawl target. Preview URLs leak privat
 2. **Disable Deploy Previews**
 3. Do not publish branch deploys
 
-Privacy headers (`X-Robots-Tag: noindex, nofollow`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`) are set for `/*`. `public/robots.txt` disallows all crawlers.
+Privacy headers (`X-Robots-Tag: noindex, nofollow`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: no-referrer`) are set for `/*`. `public/robots.txt` disallows all crawlers.
 
 ### 8. Restore data
 
@@ -346,6 +346,28 @@ Jeffrey asked for the Applicant window's data and choices on the second HR site,
 - **Finished links are filed by this page too**, by the same functions as the HR portal, so nobody has to open the portal. Filing twice puts one record, by link id.
 - **Two places now write applicants.** The portal saves a whole applicant at once. Each change made here is logged in `desk.log`, and `db.js` puts it back (`keep`) when an older copy is saved over it, unless HR typed something else in that box. Another function that writes `applicants` should go through `stamp`, or an open HR screen will undo it.
 - The AI comment is asked again only when something new came in.
+- **Go signal:** "Go, hire" by Jeffrey, or a go at the end of his final interview, records `decision` on the applicant (who, when, why) and sets the stage Offer. HR then sees it first on the Dashboard and under Paperless Hiring, **Go signal: start the onboarding**, with one button for the next step (`boardStep`: make the 201, send the onboarding link, they sign, HR checks). The committee's page shows the same steps.
+- **Jeffrey and HR sign in with their email** at `corcondev-hr.netlify.app/go.html?to=hiring` or `?to=staff` (`public/go.html`), linked from the staff page and the hiring page. It uses the HR portal's own sign-in and gives the same short door link, so no employee number or PIN is needed.
+- **Delete this recording**, under Documents, deletes the sound files for good (`unrecord`). The files go first; the interview's paper keeps who deleted them and when.
+
+## Drop box for HR papers (2027-01-02)
+
+Jeffrey: "where can HR attach and drop in drop box", "make them choose what is the uploaded document also", "all dropdown and spoon feeding". **201 Files, Drop box** (`public/hr-dropbox.js`): drop many files, pick whose each is and what it is, press File. It then lists what the 201 still lacks. HR papers do not go in the main portal's Drop box, where most office staff can open filed documents.
+
+- The lists are filled in from the file name only: the employee number in front ("1394 - RESUME.pdf") or the surname with a first name, and `guessDoc` for the document. If two people fit, it stays blank. No AI reads the papers.
+- Nothing is sent before File is pressed. Files not yet filed are lost when the page closes, after a warning.
+- On the hiring page, **Add documents** does the same for one applicant (`upload`, `attach` in `committee.js`), on the same document keys (`PAPERS`).
+- **Making the 201 from an applicant now carries the applicant's papers** to their rows (`carry`): resume, signed bio-data, photo, exams, interviews and everything under `docs`. Before this, a new 201 started with an empty checklist.
+
+## Send to screen (2027-01-02)
+
+Jeffrey: "also aside from QR , can it be copy to screen ? so that similar to Finance ?" A paper opens by itself on an office tablet. `netlify/lib/screen.js`, `netlify/functions/screen.js`, `public/screen.html` (the tablet, `/screen`), `public/hr-screen.js` (the button). No SQL: one row of `docs` per screen, collection `hr_screens`, read only by these functions.
+
+- **Pairing:** Hiring, Paperless Hiring, **Screens**. Add a screen, then type its 8-digit code on the tablet (10 minutes, once). The tablet keeps a random key in a cookie; only hashes are stored. A tablet signed in to the HR portal is refused.
+- **To add the button to another paper:** put `hrScreen.slot({ ref, url, person, what })` beside its QR code, and call `await require("../lib/screen").ended(ref)` in the function after the signature is saved. `ended` never throws. `url` must be one of the pages in `PAGES`, all made for the person who signs.
+- Hiring links use `slot({ link })`. The tablet goes from the bio-data to the exam to the questions by itself. An interviewer's own page cannot be sent.
+- One paper per tablet. It leaves when signed, taken back, closed, not opened in 10 minutes, left alone (2 minutes, 15 for hiring forms, after asking), or after 4 hours. The address is wiped then.
+- The paper sits in a frame, so this site sends `X-Frame-Options: SAMEORIGIN`. The applicants' site keeps DENY: a page shown on the tablet must stay on this host (`stay` in `hire.html`).
 
 ## Dashboard: HR's day (2026-12-30)
 
