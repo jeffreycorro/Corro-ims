@@ -3,15 +3,17 @@
 /**
  * /.netlify/functions/hire — paperless hiring links (see netlify/lib/hire.js).
  *
- * POST, HR signed in:  create {kind, refId, …}   list {ids?}   get {id}
+ * POST, HR signed in:  create {kind, refId, …}   packet {refId, apply, examId, guideId}   list {ids?}   get {id}
  *                      stop {id}  filed {id}  mark {id, marks}  library {path}
  * POST, with a link:   view {token}   start {token}   save {token, draft}
  *                      upload {token, key, name, data | remove}
  *                      submit {token, draft, signature, …}
  * POST, HR signed in, the interview view:
  *                      room {id}   room-save {id, draft}   room-submit {id, …}
+ *                      room-review {id}   room-paper {id, paper}   room-audio {id, agreed, data}
  *                      room-door {id}: the same view on the second site
- * POST, on the second site: room-enter {door}, then the three above with {pass}
+ *                      review {refId}: the AI's reading, for the portal to keep
+ * POST, on the second site: room-enter {door}, then the room calls above with {pass}
  * GET ?record=<id>, HR signed in: the finished paper.
  *
  * Rows live in public.hr_hire_links
@@ -27,9 +29,11 @@ const storage = require("../lib/supabase-storage");
 const docSign = require("../lib/doc-sign");
 const lib = require("../lib/hire");
 const { recordHtml } = require("../lib/hire-record");
+const review = require("../lib/hire-review");
 
 const TABLE = "/rest/v1/hr_hire_links";
 const FILE_SECONDS = 3600;
+const ROOM_SECONDS = 8 * 3600; /* as long as the pass of an interview */
 
 function enc(v) { return encodeURIComponent(String(v == null ? "" : v)); }
 function first(rows) { return Array.isArray(rows) && rows[0] ? rows[0] : null; }
@@ -56,7 +60,7 @@ function defaultStore() {
     },
     async putFile(path, bytes, mime) { await storage.putObject(path, bytes, mime); },
     async dropFile(path) { await storage.removeObject(path); },
-    async fileUrl(path) { return (await storage.signDownload(path, FILE_SECONDS)).signedUrl; },
+    async fileUrl(path, seconds) { return (await storage.signDownload(path, seconds || FILE_SECONDS)).signedUrl; },
     async readFile(path) { return storage.readObject(path); },
   };
 }
@@ -75,6 +79,7 @@ function makeHandler(deps) {
   const now = deps.now || function () { return new Date(); };
   const session = deps.session || readSession;
   const secret = deps.secret;
+  const askAi = deps.askAi || review.ask;
 
   function no(out) { return json(out.status, out.error); }
   function busy() { return json(409, { code: "conflict", error: "Something else saved at the same time. Try again." }); }
@@ -135,20 +140,92 @@ function makeHandler(deps) {
     const row = await byId(body.id);
     return row && row.kind === "interview" && !lib.isWritten(row) ? row : null;
   }
-  async function room(body, away) {
+  async function personAndRole(refId) {
+    const a = await store.doc("applicants", refId);
+    const role = a && a.roleId ? await store.doc("roles", a.roleId) : null;
+    return { a: a, role: role, rows: await store.forPerson([refId]) };
+  }
+  /* The newest AI review on file, and whether anything came in after it. */
+  function reviewFor(row, who) {
+    const input = review.inputOf(who.a, who.rows, who.role);
+    if (!input) return null;
+    const kept = [(who.a || {}).aiReview, (row.progress || {}).review].filter(function (x) { return x && x.comment && x.at; }).sort(function (x, y) { return x.at < y.at ? 1 : -1; })[0];
+    return forRoom(row, kept ? Object.assign({ fresh: kept.basis === review.basisOf(input) }, kept) : { fresh: false });
+  }
+  /* Only the final interview shows the AI's opinion. Whoever interviews before
+     that gets what to clarify, so their own rating stays their own. */
+  function forRoom(row, r) {
+    if (row.payload.type === "Final") return Object.assign({ whole: true }, r);
+    return { whole: false, fresh: r.fresh, at: r.at, mismatch: r.mismatch, clarify: r.clarify };
+  }
+  async function roomReview(body) {
+    const row = await roomRow(body);
+    const out = lib.viewOf(row, now());
+    if (out.status !== 200) return no(out);
+    if (row.status === "Done") return json(409, { code: "done", error: "This interview is already finished." });
+    const who = await personAndRole(row.ref_id);
+    const input = review.inputOf(who.a, who.rows, who.role);
+    if (!input) return json(409, { code: "nothing", error: "There are no answers to review yet." });
+    const made = await askAi(input, now());
+    for (let i = 0; i < 3; i += 1) {
+      const fresh = await roomRow(body);
+      if (!fresh || fresh.status === "Done" || await store.patch(fresh, { progress: Object.assign({}, fresh.progress, { review: made }) })) break;
+    }
+    return json(200, { ok: true, review: forRoom(row, Object.assign({ fresh: true }, made)) });
+  }
+  /* For the portal, which keeps it on the applicant. Not asked twice for the
+     same answers. */
+  async function reviewPerson(body) {
+    const who = await personAndRole(String(body.refId || ""));
+    if (!who.a) return json(404, { code: "not_found", error: "That applicant is not on file." });
+    const input = review.inputOf(who.a, who.rows, who.role);
+    if (!input) return json(409, { code: "nothing", error: "There are no answers to review yet." });
+    const kept = who.a.aiReview;
+    if (kept && kept.comment && kept.basis === review.basisOf(input)) return json(200, { ok: true, review: kept, same: true });
+    return json(200, { ok: true, review: await askAi(input, now()) });
+  }
+
+  /* One finished paper of the person being interviewed, to show over the page. */
+  async function roomPaper(body) {
+    const row = await roomRow(body);
+    const paper = row && await byId(body.paper);
+    if (!paper || !row.ref_id || paper.ref_id !== row.ref_id || paper.status !== "Done") return json(404, { code: "not_found", error: "That paper is not on file." });
+    /* the files it names are in the list beside it, and their links need the portal */
+    return json(200, { ok: true, html: recordHtml(paper, await face(paper)).replace(/<a href="[^"]*files\?path=[^"]*"[^>]*>([\s\S]*?)<\/a>/g, "$1") });
+  }
+
+  async function roomAudio(body) {
+    for (let i = 0; i < 4; i += 1) {
+      const row = await roomRow(body);
+      const out = lib.audioPatch(row, body, now());
+      if (out.status !== 200) return no(out);
+      await store.putFile(out.path, out.bytes, out.mime);
+      if (await store.patch(row, out.patch)) return json(200, { ok: true, parts: out.count });
+      try { await store.dropFile(out.path); } catch (e) { /* never on the record */ }
+    }
+    return busy();
+  }
+
+  async function room(body) {
     const row = await roomRow(body);
     const out = lib.viewOf(row, now());
     if (out.status !== 200) return no(out);
     if (row.status !== "Done") {
-      const rows = await store.forPerson([row.ref_id]);
-      const sheet = out.body.sheet = lib.sheetOf(await store.doc("applicants", row.ref_id), rows);
-      out.body.typed = lib.typedOf(row, rows);
-      if (away) {
-        /* the portal's own file links need its sign-in, which is not there */
-        const file = /^\/\.netlify\/functions\/files\?path=([^&#]+)$/.exec(sheet.resume);
-        sheet.applicationId = "";
-        if (file) { try { sheet.resume = await store.fileUrl(lib.safePath(decodeURIComponent(file[1]))); } catch (e) { sheet.resume = ""; } }
-      }
+      const who = await personAndRole(row.ref_id);
+      const sheet = out.body.sheet = lib.sheetOf(who.a, who.rows);
+      out.body.typed = lib.typedOf(row, who.rows);
+      out.body.review = reviewFor(row, who);
+      out.body.recorded = ((row.progress || {}).audio || []).length;
+      /* the portal's own file links need its sign-in, which is not on the second site */
+      const signed = async function (path) { try { return await store.fileUrl(path, ROOM_SECONDS); } catch (e) { return ""; } };
+      const face1 = /^\/\.netlify\/functions\/files\?path=([^&#]+)$/.exec(sheet.photo);
+      if (face1) sheet.photo = await signed(lib.safePath(decodeURIComponent(face1[1])));
+      await Promise.all(sheet.docs.map(async function (d) {
+        if (!d.path) return;
+        d.pic = /\.(jpe?g|png|webp)$/i.test(d.path);
+        d.url = await signed(d.path);
+        delete d.path;
+      }));
     }
     if (!row.opened_at && row.status === "Open") await store.patch(row, { opened_at: now().toISOString() });
     return json(200, out.body);
@@ -205,11 +282,40 @@ function makeHandler(deps) {
       if (!src.applicant) return json(404, { code: "not_found", error: "Save the applicant first, then make the link." });
     }
     if (kind === "exam") src.exam = await store.doc("exams", body.examId);
-    if (kind === "interview") src.guide = await store.doc("exams", body.guideId);
+    if (kind === "interview") src.guide = body.guideId === lib.FINAL_GUIDE.id ? lib.FINAL_GUIDE : await store.doc("exams", body.guideId);
+    if (kind === "interview" && body.room === true && body.refId) {
+      /* an interview HR already opened on these questions goes on */
+      const open = (await store.forPerson([body.refId])).filter(function (r) { return r.kind === "interview" && r.status === "Open" && r.payload.room && r.payload.guideId === String(body.guideId) && r.payload.type === String(body.type || r.payload.type) && Date.parse(r.expires_at) > now().getTime(); })[0];
+      if (open) return json(200, { ok: true, link: lib.summary(open, originOf(event), secret, now()) });
+    }
     const made = lib.createRow(body, src, who, now(), secret);
     if (made.status !== 200) return no(made);
     await store.insert(made.row);
     return json(200, { ok: true, link: lib.summary(made.row, originOf(event), secret, now()) });
+  }
+
+  /* One link for everything before the interview. Each part is a link of its
+     own; the applicant's page leads from one to the next, in this order. */
+  async function packet(body, who, event) {
+    const a = body.refId ? await store.doc("applicants", body.refId) : null;
+    if (!a) return json(404, { code: "not_found", error: "Save the applicant first, then make the link." });
+    const want = [];
+    if (body.apply === true) want.push({ input: { kind: "apply" }, src: { applicant: a }, same: function (r) { return r.kind === "apply"; } });
+    if (body.examId) want.push({ input: { kind: "exam" }, src: { applicant: a, exam: await store.doc("exams", body.examId) }, same: function (r) { return r.kind === "exam" && r.payload.examId === String(body.examId); } });
+    if (body.guideId) want.push({ input: { kind: "interview", by: "applicant" }, src: { applicant: a, guide: await store.doc("exams", body.guideId) }, same: function (r) { return lib.isWritten(r) && r.payload.guideId === String(body.guideId); } });
+    if (!want.length) return json(400, { code: "bad_request", error: "Tick at least one." });
+    const at = now();
+    const open = (await store.forPerson([body.refId])).filter(function (r) { return r.status === "Open" && Date.parse(r.expires_at) > at.getTime() + 86400000; });
+    const made = [];
+    for (const w of want) {
+      const old = open.filter(w.same).pop();
+      const out = old ? { status: 200, row: old, old: true } : lib.createRow(w.input, w.src, who, at, secret);
+      if (out.status !== 200) return no(out);
+      if (!old) out.row.expires_at = new Date(at.getTime() + 14 * 86400000).toISOString();
+      made.push(out);
+    }
+    for (const m of made) if (!m.old) await store.insert(m.row);
+    return json(200, { ok: true, links: made.map(function (m) { return lib.summary(m.row, originOf(event), secret, at); }) });
   }
 
   async function list(event) {
@@ -230,6 +336,13 @@ function makeHandler(deps) {
     const written = (row.result.written || []).map(function (w, i) { return Object.assign({ model: ((p.written || [])[i] || {}).model || "" }, w); });
     const info = { by: p.by || "", guideTitle: p.guideTitle, examId: p.examId, examTitle: p.examTitle, form: p.form, guideId: p.guideId, roleId: p.roleId, type: p.type, position: p.position };
     return json(200, { ok: true, id: row.id, kind: row.kind, refId: row.ref_id, name: row.person_name, createdBy: row.created_by, doneAt: row.done_at, filedAt: row.filed_at || "", info: info, result: Object.assign({}, row.result, { written: written }) });
+  }
+
+  /* The applicant's photo, drawn into the paper. */
+  async function face(row) {
+    const p = row.kind === "apply" && ((row.result.uploads || {}).photo || []).slice(-1)[0];
+    if (!p) return "";
+    try { return "data:" + p.mime + ";base64," + Buffer.from((await store.readFile(p.path)).bytes).toString("base64"); } catch (e) { return ""; }
   }
 
   async function patchById(body, make) {
@@ -268,7 +381,7 @@ function makeHandler(deps) {
         return {
           statusCode: 200,
           headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex, nofollow", "content-security-policy": "default-src 'none'; img-src data:; style-src 'unsafe-inline'" },
-          body: recordHtml(row),
+          body: recordHtml(row, await face(row)),
         };
       }
       if (event.httpMethod !== "POST") return json(405, { error: "Method not allowed" });
@@ -287,7 +400,10 @@ function makeHandler(deps) {
         const pass = lib.readPass(body.pass, "pass", now(), secret);
         if (!pass) return json(401, { code: "needs_reauth", error: "This interview was open for too long. Open it again from the HR portal. What you typed is saved." });
         const only = Object.assign({}, body, { id: pass.id });
-        if (action === "room") return await room(only, true);
+        if (action === "room") return await room(only);
+        if (action === "room-review") return await roomReview(only);
+        if (action === "room-paper") return await roomPaper(only);
+        if (action === "room-audio") return await roomAudio(only);
         if (action === "room-save") return await save(only, roomRow);
         if (action === "room-submit") return await submit(only, event, roomRow, { email: pass.by });
         return json(403, { code: "not_granted", error: "Open this from the HR portal." });
@@ -300,8 +416,13 @@ function makeHandler(deps) {
         return json(200, { ok: true, url: originOf(event) + "/interview#d=" + lib.newPass("door", row.id, g.who.email || g.who.name || g.who.sub, now(), secret) });
       }
       if (action === "room") return await room(body);
+      if (action === "room-review") return await roomReview(body);
+      if (action === "room-paper") return await roomPaper(body);
+      if (action === "room-audio") return await roomAudio(body);
+      if (action === "review") return await reviewPerson(body);
       if (action === "room-save") return await save(body, roomRow);
       if (action === "room-submit") return await submit(body, event, roomRow, g.who);
+      if (action === "packet") return await packet(body, g.who, event);
       if (action === "create") return await create(body, g.who, event);
       if (action === "list") return await list(event);
       if (action === "get") return await get(body);
