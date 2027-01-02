@@ -6,7 +6,7 @@
  *
  * HR_MYNIMO_MAIL_USER  the address
  * HR_MYNIMO_MAIL_PASS  an app password, never the password used to sign in
- * HR_MYNIMO_MAIL_HOST  optional: imap.gmail.com, or imap.titan.email
+ * HR_MYNIMO_MAIL_HOST  optional: imap.gmail.com, or imap.secureserver.net
  *
  * These are not the HR_APPLICANTS_IMAP_* names on purpose: those switch on the
  * old "Pull", which makes an applicant out of every sender in the inbox.
@@ -16,7 +16,7 @@ const MAX_MAIL = 40 * 1024 * 1024;
 
 function settings() {
   const user = String(process.env.HR_MYNIMO_MAIL_USER || "").trim(), pass = String(process.env.HR_MYNIMO_MAIL_PASS || "").trim();
-  const host = String(process.env.HR_MYNIMO_MAIL_HOST || "").trim() || (/@gmail\.com$/i.test(user) ? "imap.gmail.com" : "imap.titan.email");
+  const host = String(process.env.HR_MYNIMO_MAIL_HOST || "").trim() || (/@gmail\.com$/i.test(user) ? "imap.gmail.com" : "imap.secureserver.net");
   return { on: !!(user && pass), user: user, pass: /gmail\.com$/.test(host) ? pass.replace(/\s+/g, "") : pass, host: host };
 }
 
