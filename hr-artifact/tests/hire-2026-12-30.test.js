@@ -392,6 +392,16 @@ test("the paper exams in the SQL can be sent, and every picture is there", () =>
 const bio = { lastName: "Reyes", firstName: "Ana", mobile: "0917", address: "Lahug", position: "Mason", skills: "Tiles" };
 const opened = (l) => ({ id: l.id, token: l.url.split("#t=")[1] });
 
+test("an exam added later rides on the bio-data link already sent", async () => {
+  const w = world();
+  const [b] = (await w.post({ action: "packet", refId: "a1", apply: true })).body.links;
+  const both = (await w.post({ action: "packet", refId: "a1", apply: true, examId: "x3" })).body.links;
+  assert.deepEqual(both.map((l) => l.kind), ["apply", "exam"]);
+  assert.equal(both[0].url, b.url, "the link they already have");
+  const steps = (await w.post({ action: "view", token: opened(b).token })).body.steps;
+  assert.ok(steps.some((s) => s.url && s.url.split("#t=")[1] === opened(both[1]).token));
+});
+
 test("one link leads from the bio-data to the exam, never to the questions, and is not made twice", async () => {
   const w = world();
   assert.equal((await w.post({ action: "packet", refId: "a1" })).status, 400);
