@@ -104,9 +104,11 @@ Log Date, ID, Name (Year), Category, VRF No., Liters, Purpose, Tolls PHP, Notes
 Log Date, ID, Name (Year), Category, Sub-Category, VRF No., Purpose, Tolls PHP, Notes  
 Non-fuel rows are skipped.
 
-The importer upserts by a stable key (tab, date, VRF, unit, litres, supplier). A second run does not duplicate. It never PATCHes `motorpool_records`, so portal VRF amounts and statuses stay as they are.
+The importer upserts by a stable key that includes the sheet row number, so two fills on the same VRF stay distinct. A second run does not duplicate. It never PATCHes `motorpool_records`, so portal VRF amounts and statuses stay as they are.
 
-Dry-run prints purchase / withdrawal / fill counts, litre totals, amount totals, and unmatched rows (missing date or litres, or a VRF that is not on the portal).
+Slash dates are read day-first or month-first according to which reading lands in the tab month. A row outside that month, or with a year outside 2025–2027, is rejected. Fill litres above Qty, above 500 L, or equal to the peso amount are rejected. Only fuel categories count as fills. Older tabs use **Tolls PHP** as the amount only when no proper amount column exists.
+
+Dry-run prints every flagged row, the tank balance, the amount column used on each tab, collisions, and overlaps with live portal VRFs. Without Supabase credentials it prints `VRF not checked (offline)`.
 
 ## Admin VRF corrections (manual)
 

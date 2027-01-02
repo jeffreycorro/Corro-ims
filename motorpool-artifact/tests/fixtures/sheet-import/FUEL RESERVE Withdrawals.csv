@@ -3,3 +3,4 @@ Cost column is FIFO.
 Date,VRF No.,Vehicle Code,Project,Fuel Type,Containers,Liters (Auto),"Cost (FIFO, Auto)",Rate / Liter,Remarks
 2026-03-09,9101,BH-01,Fixture Site,Diesel,2,40.00,2000.00,50.00,Drum issue
 2026-04-02,9102,DT-01,Fixture Site,Diesel,3,60.00,3000.00,50.00,VOID slip kept
+2026-05-03,9202,BH-01,Fixture Site,Diesel,2,40.00,2000.00,50.00,Reserve issue
