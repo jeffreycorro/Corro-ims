@@ -5,7 +5,7 @@
 const run = require("../lib/mynimo-run");
 
 exports.handler = async function () {
-  const out = await run.make().run();
+  const out = await run.make().run(run.TIMER_MS);
   console.log(JSON.stringify({ op: "mynimo", on: out.on, done: out.done, left: out.left, error: out.error }));
   return { statusCode: 200, body: "" };
 };

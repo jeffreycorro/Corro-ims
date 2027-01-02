@@ -13,8 +13,9 @@ const files = require("../functions/files");
 const lib = require("./mynimo");
 
 const DOCS = "/rest/v1/docs";
-/* Netlify calls a timer again when it has not answered in 15 seconds. */
-const WORK_MS = 9000, BUSY_MS = 60000;
+/* HR's button answers within 10 seconds. The timer has 30; Netlify calls it
+   again when it has not answered in 15, and BUSY_MS turns that call away. */
+const WORK_MS = 8000, TIMER_MS = 20000, BUSY_MS = 60000;
 const TRIES = 3;
 const BY = "Mynimo e-mail";
 
@@ -107,7 +108,7 @@ function make(deps) {
     return "on";
   }
 
-  async function run() {
+  async function run(ms) {
     const set = settings();
     if (!set.on) return { on: false };
     const began = now().getTime(), state = (await store.row("state")) || {}, done = { on: 0, new: 0, ask: 0, old: 0 };
@@ -127,7 +128,7 @@ function make(deps) {
       if (todo.length) {
         const people = await store.people(), roles = await store.roles();
         for (let i = 0; i < todo.length; i += 1) {
-          if (now().getTime() - began > WORK_MS) { left = todo.length - i; break; }
+          if (now().getTime() - began > (ms || WORK_MS)) { left = todo.length - i; break; }
           const uid = todo[i];
           let mail = null;
           try {
@@ -155,8 +156,9 @@ function make(deps) {
       if (box) await box.close();
     }
     state.busy = 0;
+    state.left = left;
     state.at = now().toISOString();
-    ["on", "new"].forEach(function (k) { state["n_" + k] = (state["n_" + k] || 0) + done[k]; });
+    ["on", "new", "ask", "old"].forEach(function (k) { state["n_" + k] = (state["n_" + k] || 0) + done[k]; });
     await store.save("state", state);
     return { on: true, done: done, left: left, error: state.error };
   }
@@ -198,4 +200,4 @@ function make(deps) {
   return { pick, run, view };
 }
 
-module.exports = { make };
+module.exports = { TIMER_MS, make };
