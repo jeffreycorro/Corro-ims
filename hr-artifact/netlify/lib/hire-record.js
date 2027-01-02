@@ -83,11 +83,6 @@ function body(row, photo) {
       + (z ? "<h2>Quiz</h2>" + grid(["No.", "Question", "Answer given"], z.items.map(function (it, i) { return [String(i + 1), it.q, (it.ok ? "✓ " : "✗ ") + it.given]; })) : "")
       + (p.sign ? "<p>I have read this document, I understand it, and I will follow it.</p>" + signed(row, "Employee") : "<p>The employee confirmed that they read or watched it.</p>");
   }
-  if (hire.isWritten(row)) {
-    return "<h1>Interview questions, answered by the applicant</h1>" + rows([["Applicant", row.person_name], ["Position", p.position], ["Questions", p.guideTitle], ["Date", stamp(row.done_at)]])
-      + grid(["No.", "Question", "Answer typed"], r.answers.map(function (a, i) { return [String(i + 1), a.q, a.a || "No answer"]; }))
-      + "<h2>Data privacy consent</h2><p>" + esc(r.privacy.text) + "</p><p>I accept this notice. These are my own answers.</p>" + signed(row, "Applicant");
-  }
   if (row.kind === "interview") {
     return "<h1>Interview evaluation</h1>" + rows([["Applicant", row.person_name], ["Position", p.position], ["Interview", r.type || p.type], ["Script", p.guideTitle], ["Date", stamp(row.done_at)]])
       + grid(["No.", "Question", "What they said", "Rating"], r.answers.map(function (a, i) { return [String(i + 1), a.q, a.a, a.r ? a.r + " / 5" : ""]; }))

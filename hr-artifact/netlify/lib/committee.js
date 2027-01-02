@@ -37,10 +37,10 @@ const TILES = [
   { k: "closed", t: "Closed", d: "Hired, not hired or archived" },
 ];
 const NEXT = {
-  send: ["Send the link", "Send one link. The applicant does the bio-data with a photo, then the exam, then the interview questions."],
+  send: ["Send the link", "Send one link. The applicant does the bio-data with a photo, then the exam."],
   wait: ["Show the link", "The applicant is still answering. Show the QR again, or interview now if they are already here."],
   mark: ["Mark the exam", "The applicant typed some exam answers. Give each one its points."],
-  talk: ["Start the interview", "The answers are in. What the applicant typed shows beside each question."],
+  talk: ["Start the interview", "The bio-data and scores are in. They show beside the questions. The applicant never sees the questions."],
   enter: ["Continue the interview", "An interview was started. Go back to it. What was typed is saved."],
   rec: ["Write the recommendation", "The interview is done. What the interviewer said is filled in for you."],
   final: ["Start the final interview", "Everything is ready. Press this when the applicant is in front of the one who decides."],

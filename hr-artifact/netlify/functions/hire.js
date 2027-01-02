@@ -3,7 +3,7 @@
 /**
  * /.netlify/functions/hire — paperless hiring links (see netlify/lib/hire.js).
  *
- * POST, HR signed in:  create {kind, refId, …}   packet {refId, apply, examId, guideId}   list {ids?}   get {id}
+ * POST, HR signed in:  create {kind, refId, …}   packet {refId, apply, examId}   list {ids?}   get {id}
  *                      stop {id}  filed {id}  mark {id, marks}  unrecord {id}  library {path}
  * POST, with a link:   view {token}   start {token}   save {token, draft}
  *                      upload {token, key, name, data | remove}
@@ -92,6 +92,8 @@ function makeHandler(deps) {
   async function byToken(body) {
     const hash = lib.tokenHash(body.token);
     const row = hash ? await store.byToken(hash) : null;
+    /* no link shows interview questions, the ones sent before 2 Jan 2027 included */
+    if (row && row.kind === "interview") throw Object.assign(new Error(lib.INTERVIEW_ONLY), { statusCode: 410 });
     return row ? settle(row) : null;
   }
 
@@ -111,14 +113,12 @@ function makeHandler(deps) {
   async function view(body, event) {
     const row = await byToken(body);
     let steps = [];
-    if (row && (row.kind === "apply" || row.kind === "exam" || lib.isWritten(row))) {
+    if (row && (row.kind === "apply" || row.kind === "exam")) {
       /* the form still opens if the steps cannot be read */
       try { steps = lib.stepsOf(await person(row), row, now(), function (r) { return lib.linkOf(r, originOf(event), secret); }); } catch (e) { steps = []; }
     }
     const out = lib.viewOf(row, now(), steps);
     if (out.status !== 200) return no(out);
-    /* a department head sees what the applicant typed, but no scores */
-    if (row.kind === "interview" && !lib.isWritten(row) && row.status !== "Done") out.body.typed = lib.typedOf(row, await store.forPerson([row.ref_id]));
     if (!row.opened_at && row.status === "Open") await store.patch(row, { opened_at: now().toISOString() });
     return json(200, await withUrls(out.body));
   }
@@ -225,7 +225,6 @@ function makeHandler(deps) {
     if (row.status !== "Done") {
       const who = await personAndRole(row.ref_id);
       const sheet = out.body.sheet = lib.sheetOf(who.a, who.rows);
-      out.body.typed = lib.typedOf(row, who.rows);
       out.body.review = reviewFor(row, who);
       out.body.recorded = ((row.progress || {}).audio || []).length;
       /* the portal's own file links need its sign-in, which is not on the second site */
@@ -314,7 +313,6 @@ function makeHandler(deps) {
     const want = [];
     if (body.apply === true) want.push({ input: { kind: "apply" }, src: { applicant: a }, same: function (r) { return r.kind === "apply"; } });
     if (body.examId) want.push({ input: { kind: "exam" }, src: { applicant: a, exam: await store.doc("exams", body.examId) }, same: function (r) { return r.kind === "exam" && r.payload.examId === String(body.examId); } });
-    if (body.guideId) want.push({ input: { kind: "interview", by: "applicant" }, src: { applicant: a, guide: await store.doc("exams", body.guideId) }, same: function (r) { return lib.isWritten(r) && r.payload.guideId === String(body.guideId); } });
     if (!want.length) return json(400, { code: "bad_request", error: "Tick at least one." });
     const at = now();
     const open = (await store.forPerson([body.refId])).filter(function (r) { return r.status === "Open" && Date.parse(r.expires_at) > at.getTime() + 86400000; });
@@ -406,11 +404,11 @@ function makeHandler(deps) {
       if (action === "submit") return await submit(body, event);
       if (action === "room-enter") {
         const door = lib.readPass(body.door, "door", now(), secret);
-        return door ? json(200, { ok: true, id: door.id, pass: lib.newPass("pass", door.id, door.by, now(), secret) }) : json(401, { code: "needs_reauth", error: "This page was opened too late. Open the interview again from the HR portal." });
+        return door ? json(200, { ok: true, id: door.id, pass: lib.newPass("pass", door.id, door.by, now(), secret) }) : json(401, { code: "needs_reauth", error: "This page was opened too late. Open the interview again from the Hiring Committee page." });
       }
       if (body.pass) {
         const pass = lib.readPass(body.pass, "pass", now(), secret);
-        if (!pass) return json(401, { code: "needs_reauth", error: "This interview was open for too long. Open it again from the HR portal. What you typed is saved." });
+        if (!pass) return json(401, { code: "needs_reauth", error: "This interview was open for too long. Open it again from the Hiring Committee page. What you typed is saved." });
         const only = Object.assign({}, body, { id: pass.id });
         if (action === "room") return await room(only);
         if (action === "room-review") return await roomReview(only);
@@ -418,7 +416,7 @@ function makeHandler(deps) {
         if (action === "room-audio") return await roomAudio(only);
         if (action === "room-save") return await save(only, roomRow);
         if (action === "room-submit") return await submit(only, event, roomRow, { email: pass.by });
-        return json(403, { code: "not_granted", error: "Open this from the HR portal." });
+        return json(403, { code: "not_granted", error: "Open this from the Hiring Committee page." });
       }
       const g = hr();
       if (g.no) return g.no;

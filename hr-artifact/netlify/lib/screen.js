@@ -60,11 +60,11 @@ function endJob(d, how, at) {
   return Object.assign({}, d, { job: null, last: { n: j.n, ref: j.ref, person: j.person, what: j.what, how: how, at: at.toISOString() } });
 }
 
-/* The parts an applicant does one after the other: bio-data, exam, questions. */
+/* The parts an applicant does one after the other: bio-data, then exam. */
 function partsOf(rows, first, now) {
-  const own = function (r) { return r.kind === "apply" || r.kind === "exam" || hire.isWritten(r); };
+  const own = function (r) { return r.kind === "apply" || r.kind === "exam"; };
   const live = function (r) { return r.status === "Started" || (r.status === "Open" && Date.parse(r.expires_at) > now.getTime()); };
-  const rank = function (r) { return r.kind === "apply" ? 0 : r.kind === "exam" ? 1 : 2; };
+  const rank = function (r) { return r.kind === "apply" ? 0 : 1; };
   return (first.kind === "onboard" ? rows.filter(function (r) { return r.id === first.id; }) : rows.filter(own)).filter(live).sort(function (a, b) { return rank(a) - rank(b) || (str(a.created_at) < str(b.created_at) ? -1 : 1); });
 }
 
@@ -116,7 +116,7 @@ function make(deps) {
     const at = now(), next = { by: line(by), at: at.toISOString(), opened: "" };
     if (job.link) {
       const l = await store.link(job.link), parts = l && l.ref_id ? partsOf(await store.linksOf(l.ref_id), l, at) : l ? partsOf([l], l, at) : [];
-      if (!l || (l.kind === "interview" && !hire.isWritten(l))) return fail(404, "That link is not for the applicant to answer.");
+      if (!l || l.kind === "interview") return fail(404, "That link is not for the applicant to answer.");
       if (!parts.length) return fail(409, "That link is finished or closed. Make a new one.");
       Object.assign(next, { ref: "hire:" + l.id, url: "", person: line(l.person_name) || "New applicant", what: l.kind === "onboard" ? "Onboarding" : "Hiring forms" });
     } else {

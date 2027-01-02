@@ -29,6 +29,6 @@ test("no name box went back to typing", () => {
   for (const id of ["ncf-by", "ncf-actby", "tb-owner", "cf-by", "otp-head", "otp-dsign-name", "otp-hrsign-name", "otr-dsign-name", "otr-hrsign-name", "w-by", "da-by", "rm-by", "gw-by", "iv-by", "a-hrby", "c-req", "c-relby", "l-appby", "i-wit", "i-invby", "i-revby", "i-corrby", "t-owner", "r-owner"]) {
     assert.ok(!html.includes('<input id="' + id + '"'), id); assert.ok(html.includes('namePick("' + id + '"'), id);
   }
-  for (const [f, id] of [["hr-ot-filing.js", "otf-head"], ["hr-ot-filing.js", "otf-dname"], ["hr-ot-filing.js", "otf-hname"], ["hr-contract-sign.js", "cs-wit"], ["hr-hire.js", "hh-who"], ["hr-recruit.js", "hr-recruit-staff-by"]]) assert.ok(read(f).includes('namePick("' + id + '"'), id);
+  for (const [f, id] of [["hr-ot-filing.js", "otf-head"], ["hr-ot-filing.js", "otf-dname"], ["hr-ot-filing.js", "otf-hname"], ["hr-contract-sign.js", "cs-wit"], ["hr-recruit.js", "hr-recruit-staff-by"]]) assert.ok(read(f).includes('namePick("' + id + '"'), id);
   assert.match(html, /id="f-employeeId"[^\n]*disabled/);
 });

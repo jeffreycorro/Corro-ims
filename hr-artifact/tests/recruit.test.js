@@ -823,6 +823,9 @@ describe("hr-recruit initial interviews", () => {
     hr.injectScheduleButtons();
     assert.equal(td.child.textContent, "Schedule");
     assert.equal(td.child.getAttribute("data-hr-iv-open"), "a1");
+    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../public/hr-recruit.js"), "utf8");
+    const row = src.slice(src.indexOf("function openCellHtml"), src.indexOf("function closestAttr"));
+    assert.match(row, /interviewCell\(a\)\s*: '<button[^']*data-open-app/, "a schedule row has the Next button, and Open only without it");
     const opened = hr.openScheduleModal("a1");
     assert.equal(opened.id, "a1");
     assert.match(w.modal.title, /Monte, Domingo Jr\./);

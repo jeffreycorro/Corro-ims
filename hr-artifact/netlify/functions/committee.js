@@ -10,7 +10,7 @@
  *                         save {id, set}   rec {id, …}   decide {id, how, why}
  *                         say {id, say, note}   meet {id, at, reason}
  *                         review {id}
- *                         send {id, apply, examId, guideId}   stop {id, link}
+ *                         send {id, apply, examId}   stop {id, link}
  *                         talk {id, type, guideId}   answers {id, link}
  *                         mark {id, link, marks}   unrecord {id, link}   upload {id, title, size}   attach {id, doc, title, path}
  *                         screen {id, link, does: views | send | back, screen}
@@ -155,7 +155,7 @@ function makeHandler(deps) {
   async function fileOne(who, event, id) {
     const got = (await viaHire(who, event, { action: "get", id: id })).body;
     if (!got.ok || got.filedAt) return false;
-    const put = function (a) { return got.kind === "apply" ? page.fileApplication(a, got) : got.kind === "exam" ? page.fileExam(a, got) : got.info.by === "applicant" ? page.fileWritten(a, got) : page.fileInterview(a, got); };
+    const put = function (a) { return got.kind === "apply" ? page.fileApplication(a, got) : got.kind === "exam" ? page.fileExam(a, got) : page.fileInterview(a, got); };
     let ref = got.refId;
     if (ref || await store.applicant("a_" + got.id)) {
       ref = ref || "a_" + got.id;
@@ -211,11 +211,11 @@ function makeHandler(deps) {
     const last = (a.interviews || []).slice(-1)[0] || {}, first = a.initialInterview || {};
     return json(200, {
       ok: true, me: who.name, id: a.id, tile: at.tile, k: at.k, link: at.id || "", next: lib.NEXT[at.k],
-      steps: { send: !!((p.apply.done && p.asked.done) || p.talked || p.judged), answer: !!((p.apply.done && p.asked.done && (p.exam.done || p.examined) && !p.mark) || p.talked || p.judged), interview: p.talked, rec: p.judged, final: p.finished, decide: /^(offer|hired|rejected)$/i.test(str(a.stage)) },
+      steps: { send: !!(p.apply.done || p.talked || p.judged), answer: !!((p.apply.done && (p.exam.done || p.examined) && !p.mark) || p.talked || p.judged), interview: p.talked, rec: p.judged, final: p.finished, decide: /^(offer|hired|rejected)$/i.test(str(a.stage)) },
       board: at.tile === "offer" ? at.k : a.hiredEmpId && (a.decision || {}).how === "hire" ? page.boardStep(a, mine).k : "",
-      part: { apply: !!p.apply.done, exam: !!p.exam.done || p.examined, ask: !!p.asked.done },
+      part: { apply: !!p.apply.done, exam: !!p.exam.done || p.examined },
       f: { name: str(a.name), roleId: str(a.roleId), position: str(a.position), stage: str(a.stage) || "Applied", appliedOn: str(a.appliedOn).slice(0, 10), source: str(a.source), expected: str(a.expected), mobile: str(a.mobile), email: str(a.email), hired: /^hired$/i.test(str(a.stage)) },
-      sheet: sheet, typed: rows.filter(function (r) { return hire.isWritten(r) && r.status === "Done"; }).map(function (r) { return { title: str(r.title), on: str(r.result.on), answers: r.result.answers }; }),
+      sheet: sheet,
       review: a.aiReview && a.aiReview.comment ? a.aiReview : null, fresh: !!(a.aiReview && a.aiReview.basis === review.basisOf(input)), canReview: !!input,
       rec: { verdict: str(a.hrVerdict) || str(last.verdict), rating: str(a.hrVerdict ? a.hrRating : last.overall) || "3", notes: str(a.hrNotes) || str(last.notes), from: a.hrVerdict || !last.verdict ? "" : str(last.type || "interview") + " by " + str(last.interviewer || "HR") },
       meet: { at: str(first.at).slice(0, 16), status: str(first.status) }, said: a.committee || [], decision: a.decision || null,
@@ -308,7 +308,7 @@ function makeHandler(deps) {
     if (action === "decide") return change(id, by, function (a) { return lib.decidePatch(a, body, by, today()); });
     if (action === "say") return change(id, by, function (a) { return lib.sayPatch(a, body, who, now()); });
     if (action === "meet") return change(id, by, function (a) { return lib.meetPatch(a, body, by, now()); });
-    if (action === "send") return (await viaHire(who, event, { action: "packet", refId: id, apply: body.apply === true, examId: body.examId, guideId: body.guideId })).raw;
+    if (action === "send") return (await viaHire(who, event, { action: "packet", refId: id, apply: body.apply === true, examId: body.examId })).raw;
     if (action === "talk") {
       let link = str(body.link);
       if (link) { if (!(await mine(body))) return bad(404, "not_found", "That interview is not on file."); } else {
