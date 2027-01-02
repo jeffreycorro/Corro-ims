@@ -45,19 +45,19 @@ function signed(row, what) {
 
 const LABEL = {
   mobile: "Mobile", email: "Email", address: "Address", position: "Position applied for", expected: "Expected pay", available: "Can start",
-  sites: "Willing to be assigned to any site", education: "Education", skills: "Skills, licenses and trainings", birthdate: "Birth date", sex: "Sex", civil: "Civil status",
+  sites: "Willing to be assigned to any site", education: "Education", skills: "Skills, licenses and trainings", languages: "Languages", birthdate: "Birth date", sex: "Sex", civil: "Civil status",
   landmark: "Directions and landmarks to the house", emergName: "Emergency contact", emergRel: "Relationship", emergNo: "Emergency number",
   sssNo: "SSS No.", philhealthNo: "PhilHealth No.", pagibigNo: "Pag-IBIG No.", tinNo: "TIN",
 };
 function formRows(form, keys) { return rows(keys.map(function (k) { return [LABEL[k], form[k]]; })); }
 
-function body(row) {
+function body(row, photo) {
   const r = row.result || {};
   const p = row.payload || {};
   if (row.kind === "apply") {
     const f = r.form;
-    return "<h1>Application for employment</h1>" + rows([["Name", [f.lastName + ",", f.firstName, f.middleName].filter(Boolean).join(" ")]])
-      + formRows(f, ["position", "mobile", "email", "address", "expected", "available", "sites", "education", "skills"])
+    return (photo ? '<img class="face" alt="Photo of the applicant" src="' + esc(photo) + '">' : "") + "<h1>Bio-data and application for employment</h1>" + rows([["Name", [f.lastName + ",", f.firstName, f.middleName].filter(Boolean).join(" ")]])
+      + formRows(f, ["position", "mobile", "email", "address", "expected", "available", "sites", "education", "skills", "languages"])
       + (f.work.length ? "<h2>Work history</h2>" + grid(["Company", "Position", "From", "To", "Reason for leaving"], f.work.map(function (w) { return [w.company, w.position, w.from, w.to, w.reason]; })) : "")
       + (f.refs.length ? "<h2>References</h2>" + grid(["Name", "Relationship", "Mobile"], f.refs.map(function (w) { return [w.name, w.relation, w.mobile]; })) : "")
       + files(r.uploads) + "<h2>Data privacy consent</h2><p>" + esc(r.privacy.text) + "</p><p>I accept this notice. What I wrote on this form is true and complete.</p>" + signed(row, "Applicant");
@@ -91,7 +91,7 @@ function body(row) {
   if (row.kind === "interview") {
     return "<h1>Interview evaluation</h1>" + rows([["Applicant", row.person_name], ["Position", p.position], ["Interview", r.type || p.type], ["Script", p.guideTitle], ["Date", stamp(row.done_at)]])
       + grid(["No.", "Question", "What they said", "Rating"], r.answers.map(function (a, i) { return [String(i + 1), a.q, a.a, a.r ? a.r + " / 5" : ""]; }))
-      + rows([["Overall rating", r.overall + " / 5"], ["Recommendation", r.verdict], ["Remarks", r.notes]]) + signed(row, "Interviewer");
+      + rows([["Overall rating", r.overall + " / 5"], ["Recommendation", r.verdict], ["Remarks", r.notes], ["Recording", (r.audio || []).length ? r.audio.length + (r.audio.length === 1 ? " part" : " parts") + ". The applicant agreed to be recorded, " + stamp(r.recordingAgreed) : ""]]) + signed(row, "Interviewer");
   }
   const f = r.form;
   return "<h1>Onboarding record</h1>" + rows([["Employee", row.person_name], ["Employee no.", p.empNo], ["Position", p.position]])
@@ -103,13 +103,13 @@ function body(row) {
     + files(r.uploads) + "<h2>Data privacy consent</h2><p>" + esc(r.privacy.text) + "</p><p>I accept this notice.</p>" + signed(row, "Employee");
 }
 
-function recordHtml(row) {
+function recordHtml(row, photo) {
   return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>' + esc(row.person_name + " - " + row.title) + "</title><style>"
     + "body{margin:0;background:#eef1f5;color:#1d2430;font:14px/1.45 Arial,sans-serif}main{max-width:800px;margin:16px auto;background:#fff;padding:28px 32px}header{border-bottom:2px solid #1f2a3c;padding-bottom:8px;font-weight:700}h1{font-size:20px;margin:16px 0 10px}h2{font-size:14px;margin:20px 0 6px}"
     + "table{width:100%;border-collapse:collapse;margin:6px 0}th{width:34%;text-align:left;font-weight:600}th,td{border:1px solid #cfd5de;padding:6px 8px;vertical-align:top;overflow-wrap:anywhere}tr{break-inside:avoid}small{color:#5d6675;overflow-wrap:anywhere}"
-    + ".sig{margin-top:26px;width:300px;break-inside:avoid}.sig img{display:block;max-height:70px;max-width:280px}.sig b{display:block;border-top:1px solid #1d2430;padding-top:4px}.sig span{display:block;font-size:12px;color:#5d6675}footer{margin-top:24px;font-size:11px;color:#5d6675}"
+    + ".face{float:right;width:120px;height:120px;object-fit:cover;border:1px solid #cfd5de;margin:0 0 10px 14px}table{clear:right}.sig{margin-top:26px;width:300px;break-inside:avoid}.sig img{display:block;max-height:70px;max-width:280px}.sig b{display:block;border-top:1px solid #1d2430;padding-top:4px}.sig span{display:block;font-size:12px;color:#5d6675}footer{margin-top:24px;font-size:11px;color:#5d6675}"
     + "@media (max-width:600px){main{margin:0;padding:16px}}@page{size:A4;margin:14mm}@media print{body{background:#fff}main{margin:0;padding:0;max-width:none}}</style></head><body><main><header>CORRO CONSTRUCTION DEVELOPMENT AND TRADE CORPORATION</header>"
-    + body(row) + "<footer>Electronic record " + esc(row.id) + ". Finished " + esc(stamp(row.done_at)) + " Manila time." + (row.ip ? " IP " + esc(row.ip) + "." : "") + "</footer></main></body></html>";
+    + body(row, photo) + "<footer>Electronic record " + esc(row.id) + ". Finished " + esc(stamp(row.done_at)) + " Manila time." + (row.ip ? " IP " + esc(row.ip) + "." : "") + "</footer></main></body></html>";
 }
 
 module.exports = { recordHtml };

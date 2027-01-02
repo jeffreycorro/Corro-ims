@@ -87,6 +87,24 @@
   .side .good{color:var(--ok)}.side .low{color:var(--err)}
   .side .more{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}.side summary{cursor:pointer;font-weight:600;padding:8px 0;min-height:44px;box-sizing:border-box;display:list-item}
   @media (max-width:820px){.cols{grid-template-columns:1fr}.side{position:static;max-height:none}}
+  .face{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+  .face .ph{width:132px;height:132px;border-radius:12px;border:2px dashed #9aa6b6;background:#fbfcfe;object-fit:cover;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted);font-size:13px;padding:8px}
+  .face img.ph{border-style:solid;border-color:var(--line);padding:0}
+  .btn.go{display:flex;background:var(--brand);border-color:var(--brand);color:#fff;font-size:18px;min-height:54px;margin:10px 0}
+  .who{display:flex;gap:12px;align-items:center}.who img{width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid var(--line);flex:0 0 auto}
+  .docs{list-style:none;margin:0;padding:0}.docs li+li{border-top:1px solid var(--line)}
+  .docs button,.docs a{display:block;width:100%;text-align:left;border:0;border-radius:0;background:none;padding:10px 0;min-height:44px;font-weight:600;color:#1f4b99;text-decoration:none;overflow-wrap:anywhere}
+  .docs small{display:block;font-weight:500;color:var(--muted)}
+  .over{position:fixed;inset:0;z-index:20;background:var(--ground);display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px)}
+  .over .top{display:flex;justify-content:space-between;gap:12px;align-items:center;background:var(--brand);color:#fff;padding:8px 12px}.over .top b{overflow-wrap:anywhere}
+  .over .in{flex:1;overflow:auto;-webkit-overflow-scrolling:touch}.over iframe{border:0;width:100%;height:100%;display:block;background:#fff}.over img{max-width:100%;display:block;margin:0 auto}
+  .over .snd{max-width:640px;margin:0 auto;padding:16px}.over audio{width:100%;margin:4px 0 14px}
+  .two-says{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
+  .says{border:1px solid var(--line);border-radius:10px;padding:12px}.look .says h3{font-size:14px;margin:0 0 6px;color:var(--muted)}.says .v{font-size:17px;font-weight:700;display:block;margin:0 0 6px}.says p{margin:0 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}
+  .pts{margin:4px 0 12px;padding-left:20px}.pts li{margin:0 0 6px}
+  .look details{border-top:1px solid var(--line)}.look summary{cursor:pointer;font-weight:600;padding:12px 0;min-height:44px}.look h3{font-size:15px;margin:14px 0 6px}
+  .good{color:var(--ok)}.low{color:var(--err)}
+  .rec{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.rec .on{color:var(--err);font-weight:700}
   :focus-visible{outline:3px solid #6d8fd6;outline-offset:2px}
 </style>
 </head>
@@ -94,7 +112,7 @@
 <header>CORCONDEV HR<small>Corro Const. Development and Trade Corporation</small></header>
 <main id="app"><p class="muted">Opening…</p></main>
 <script>
-/* One page for the four hiring links (2026-12-30): application form, exam,
+/* One page for the four hiring links (2026-12-30): bio-data, exam,
    interview and onboarding. Applicants open it on their own site
    (applicant-site/). The interview view has the applicant's sheet beside the
    questions: #d=<door> from the HR portal opens it there on a pass for that one
@@ -298,7 +316,15 @@
     return '<section class="card"><h2>Data privacy notice</h2><p>' + esc(V.notice.text) + "</p>"
       + '<label class="agree"><input type="checkbox" id="privacy"><span>I read this notice and I agree.' + ceb("Nabasa nako kini ug mouyon ko.") + "</span></label></section>";
   }
+  /* Kept in the page only, until it closes. */
+  var faceNow = "";
+  function faceRow(u) {
+    var has = (files.photo || []).length;
+    return '<div data-up="photo"><div class="face">' + (faceNow ? '<img class="ph" alt="Your photo" src="' + faceNow + '">' : '<span class="ph">' + (has ? "Photo received" : "No photo yet") + "</span>")
+      + '<span><label class="btn" style="margin:0">' + (has ? "Take it again" : "Take my photo") + '<input type="file" accept="image/*" capture="user" data-file="photo" aria-label="Take my photo"></label><small class="saved" style="display:block;margin-top:8px">' + (has ? "Received. You can take it again if it is not clear." : "Face the camera in good light, with no cap or sunglasses.") + "</small></span></div></div>";
+  }
   function uploadRow(u) {
+    if (u.k === "photo" && V.kind === "apply") return faceRow(u);
     var list = files[u.k] || [];
     return '<div class="up" data-up="' + esc(u.k) + '"><span class="n">' + esc(u.n)
       + (list.length ? '<small class="ok">' + list.length + (list.length === 1 ? " file" : " files") + " received</small>" : "<small>No file yet</small>") + "</span>"
@@ -327,8 +353,9 @@
       if (t.dataset.ack) { D.acks[t.dataset.ack] = t.checked; changed(); }
     });
     app.addEventListener("click", function (ev) {
-      var t = ev.target.closest("[data-undo],[data-more],[data-open],[data-r],[data-o],[data-overall]");
+      var t = ev.target.closest("[data-doc],[data-undo],[data-more],[data-open],[data-r],[data-o],[data-overall]");
       if (!t) return;
+      if (t.dataset.doc) showDoc(V.sheet.docs[+t.dataset.doc]);
       if (t.dataset.undo) undo(t);
       if (t.dataset.more) { D.form[t.dataset.more].push({}); drawList(t.dataset.more); }
       if (t.dataset.open) {
@@ -379,7 +406,7 @@
     }
   }
   function sendFile(key, file) {
-    var s = app.querySelector('[data-up="' + key + '"] small');
+    var s = app.querySelector('[data-up="' + key + '"] small'), sent = "";
     s.className = ""; s.textContent = "Sending…";
     shrink(file).then(function (b) {
       if (b.size > 4 * 1024 * 1024) throw new Error("That file is over 4 MB. Take a photo of it instead.");
@@ -389,8 +416,8 @@
         r.onerror = function () { bad(new Error("That file could not be read.")); };
         r.readAsDataURL(b);
       });
-    }).then(function (data) { return call({ action: "upload", key: key, name: file.name, data: data }); })
-      .then(function (out) { files = out.files; redrawUpload(key); }, function (err) { redrawUpload(key, err.message); });
+    }).then(function (data) { sent = /^data:image\/[a-z]+;base64,[A-Za-z0-9+/=]+$/.test(data) ? data : ""; return call({ action: "upload", key: key, name: file.name, data: data }); })
+      .then(function (out) { files = out.files; if (V.kind === "apply" && key === "photo") faceNow = sent; redrawUpload(key); }, function (err) { redrawUpload(key, err.message); });
   }
   function undo(t) {
     t.disabled = true;
@@ -411,7 +438,13 @@
     var box = document.getElementById("next");
     if (!box || room) return;
     call({ action: "view" }).then(function (v) {
-      if (v.steps && v.steps.length) box.innerHTML = "<h2>Your steps</h2>" + stepsHtml(v.steps) + (inPerson ? "" : '<p class="hint">Keep this link. When HR sends the next step, it shows here.' + ceb("Ayaw iwala kini nga link. Mogawas diri ang sunod nga lakang.") + "</p>");
+      if (!v.steps || !v.steps.length) return;
+      /* the next part opens from one big button, so nobody has to look for it */
+      var go = v.steps.filter(function (s) { return s.url; })[0], bye = document.getElementById("bye");
+      if (go) {
+        bye.innerHTML = "";
+        box.innerHTML = '<p><b>One more part:</b> ' + esc(go.title) + "." + ceb("Naa pa kay sunod nga bahin.") + '</p><a class="btn go" href="' + esc(go.url + (inPerson ? "&p=1" : "")) + '">Next: ' + esc(go.title) + "</a>" + stepsHtml(v.steps);
+      } else box.innerHTML = "<h2>Your steps</h2>" + stepsHtml(v.steps) + (inPerson ? "" : '<p class="hint">Keep this link. When HR sends the next step, it shows here.' + ceb("Ayaw iwala kini nga link. Mogawas diri ang sunod nga lakang.") + "</p>");
     }, function () {});
   }
 
@@ -420,8 +453,8 @@
     try { if (pass) sessionStorage.removeItem(KEEP); } catch (e) { /* nothing kept */ }
     clearTimeout(timer);
     main.className = "";
-    app.innerHTML = '<div class="msg ok" role="status"><b>' + title + "</b></div><p>" + text + "</p>" + (cebText ? '<p class="ceb">' + cebText + "</p>" : "")
-      + '<div id="next"></div><p><b>' + (inPerson ? "Please hand the iPad back to HR." : "You can close this page.") + "</b></p>";
+    app.innerHTML = '<div class="msg ok" role="status"><b>' + title + '</b></div><div id="next"></div><div id="bye"><p>' + text + "</p>" + (cebText ? '<p class="ceb">' + cebText + "</p>" : "")
+      + "<p><b>" + (inPerson ? "Please hand the iPad back to HR." : "You can close this page.") + "</b></p></div>";
     window.scrollTo(0, 0);
     showSteps();
   }
@@ -436,12 +469,12 @@
     go.textContent = "Sending…";
     dirty = false;
     clearTimeout(timer);
-    (saving || Promise.resolve()).then(function () {
+    (saving || Promise.resolve()).then(recFinish).then(function () {
       return call(Object.assign({ action: "submit", draft: D, agree: true, signedName: document.getElementById("nm").value, signature: pad.png(), inPerson: inPerson }, extra));
     }).then(thanks, function (err) { if (err.code === "done") thanks(); else bad(err.message); });
   }
 
-  /* ---- application form ---- */
+  /* ---- bio-data ---- */
   var LISTS = {
     work: [["company", "Company"], ["position", "Position"], ["from", "From (month, year)"], ["to", "To (month, year)"], ["reason", "Reason for leaving"]],
     refs: [["name", "Name"], ["relation", "How they know you"], ["mobile", "Mobile number"]],
@@ -460,22 +493,23 @@
     D = { form: Object.assign({}, V.prefill, (V.draft && V.draft.form) || {}) };
     Object.keys(V.prefill || {}).forEach(function (k) { if (!D.form[k]) D.form[k] = V.prefill[k]; });
     ["work", "refs"].forEach(function (k) { if (!D.form[k] || !D.form[k].length) D.form[k] = [{}]; });
-    app.innerHTML = stepsHtml(V.steps) + "<h1>Application form</h1><p class=\"meta\">Fill in what applies to you. Items with * are needed. Your answers are saved as you type." + ceb("Sulati ang angay kanimo. Kinahanglan ang naay *.") + "</p>"
+    app.innerHTML = stepsHtml(V.steps) + "<h1>Bio-data</h1><p class=\"meta\">This is your application. Fill in what applies to you. Items with * are needed. Your answers are saved as you type." + ceb("Sulati ang angay kanimo. Kinahanglan ang naay *.") + "</p>"
       + privacyCard()
+      + '<section class="card"><h2>Your photo <span class="need" style="color:var(--err)">*</span></h2><p>Take a clear picture of your face.' + ceb("Kuhaa ug litrato ang imong nawong.") + "</p>" + uploadRow(V.uploads[0]) + "</section>"
       + '<section class="card"><h2>About you</h2><p></p><div class="two">'
       + field("lastName", "Last name", "Apelyido", { need: 1, auto: "family-name" }) + field("firstName", "First name", "Pangalan", { need: 1, auto: "given-name" }) + field("middleName", "Middle name", "")
       + field("mobile", "Mobile number", "", { need: 1, type: "tel", auto: "tel" }) + field("email", "Email", "", { type: "email", auto: "email" }) + "</div>"
       + field("address", "Address", "Asa ka nagpuyo", { need: 1, area: 1 }) + "</section>"
       + '<section class="card"><h2>The job</h2><p></p><div class="two">' + field("position", "Position you are applying for", "", { need: 1 }) + field("expected", "Expected pay", "", { ph: "for example 600 a day" })
       + field("available", "When can you start?", "Kanus-a ka makasugod?") + field("sites", "Willing to be assigned to any site?", "", { opts: ["Yes", "Cebu only", "No"] }) + "</div></section>"
-      + '<section class="card"><h2>Education and skills</h2><p></p>' + field("education", "Highest education: school and course", "", { area: 1 }) + field("skills", "Skills, licenses and trainings", "", { area: 1, ph: "for example welding NC II, BOSH, AutoCAD" }) + "</section>"
+      + '<section class="card"><h2>Education and skills</h2><p></p>' + field("education", "Highest education: school and course", "", { area: 1 }) + field("skills", "Skills, licenses and trainings", "", { area: 1, ph: "for example welding NC II, BOSH, AutoCAD" }) + field("languages", "Languages you speak", "", { ph: "for example Cebuano, Tagalog, English" }) + "</section>"
       + '<section class="card"><h2>Work history</h2><p>Latest first. Leave blank if this is your first job.</p><div id="list-work">' + listHtml("work") + "</div></section>"
       + '<section class="card"><h2>People we can ask about you</h2><p></p><div id="list-refs">' + listHtml("refs") + "</div></section>"
-      + '<section class="card"><h2>Resume</h2><p>If you have one, take a photo or attach the file.</p>' + V.uploads.map(uploadRow).join("") + "</section>"
-      + signCard("Your full name", "I-type ang imong tibuok ngalan", "What I wrote here is true and complete.", "Tinuod ug kompleto ang akong gisulat dinhi.", "Send my application");
+      + '<section class="card"><h2>Resume and certificates</h2><p>If you have them, take a photo or attach the file.</p>' + V.uploads.slice(1).map(uploadRow).join("") + "</section>"
+      + signCard("Your full name", "I-type ang imong tibuok ngalan", "What I wrote here is true and complete.", "Tinuod ug kompleto ang akong gisulat dinhi.", "Send my bio-data");
     wireCommon();
     document.getElementById("go").onclick = function () {
-      submit({ privacy: document.getElementById("privacy").checked }, function () { done("Thank you. HR has your application.", "HR will contact you about the next step.", "Kontakon ka sa HR para sa sunod nga lakang."); });
+      submit({ privacy: document.getElementById("privacy").checked }, function () { done("Thank you. HR has your bio-data.", "HR will contact you about the next step.", "Kontakon ka sa HR para sa sunod nga lakang."); });
     };
   }
 
@@ -519,19 +553,157 @@
   /* What HR needs to see while asking: the application and the exam scores. */
   function sheetHtml(x) {
     var row = function (n, v) { return v ? "<dt>" + n + "</dt><dd>" + esc(v) + "</dd>" : ""; };
-    var link = function (href, t) { return '<a class="btn" style="margin:10px 8px 0 0" href="' + esc(href) + '" target="_blank" rel="noopener">' + t + "</a>"; };
-    var typed = (V.typed && V.typed.others) || [];
-    return '<aside class="card side" aria-label="About the applicant"><h2>' + esc(V.name) + "</h2><dl>" + row("Applying for", x.position) + "</dl>"
-      + (x.applicationId ? link("/.netlify/functions/hire?record=" + encodeURIComponent(x.applicationId), "Application form") : "") + (x.resume ? link(x.resume, "Resume") : "")
-      + "<h3>Exam scores</h3>" + (x.exams.length ? x.exams.map(function (e) {
-        var ok = e.score != null && e.passing != null ? (e.score >= e.passing ? "good" : "low") : "";
-        return '<div class="ex"><span>' + esc(e.title) + (e.on ? '<br><small class="muted">' + esc(e.on) + "</small>" : "") + '</span><span class="' + ok + '">' + (e.score == null ? "To be marked" : esc(e.score) + (e.max ? " / " + esc(e.max) : "") + (ok ? "<br><small>" + (ok === "good" ? "Passed" : "Below " + esc(e.passing)) + "</small>" : "")) + "</span></div>";
-      }).join("") : '<p class="hint">No exam taken yet.</p>')
-      + typed.map(function (t) { return '<details class="more"><summary>Typed by the applicant: ' + esc(t.title) + "</summary>" + t.answers.map(function (a) { return '<p style="margin:8px 0"><b>' + esc(ask(a.q)) + '</b><br><span style="white-space:pre-wrap">' + esc(a.a) + "</span></p>"; }).join("") + "</details>"; }).join("")
-      + '<details class="more"' + (window.innerWidth > 820 ? " open" : "") + '><summary>Details and work history</summary><dl>' + row("Mobile", x.mobile) + row("Email", x.email) + row("Address", x.address) + row("Expected pay", x.expected) + row("Can start", x.available) + row("Any site?", x.sites) + row("Years of experience", x.years) + row("Education", x.education) + row("Skills", x.skills) + "</dl>"
+    return '<aside class="card side" aria-label="About the applicant"><div class="who">' + (x.photo ? '<img alt="Photo of the applicant" src="' + esc(x.photo) + '">' : "") + "<h2>" + esc(V.name) + (x.position ? '<br><small class="muted" style="font-weight:500">' + esc(x.position) + "</small>" : "") + "</h2></div>"
+      + '<details class="more"' + (window.innerWidth > 820 ? " open" : "") + "><summary>Documents (" + x.docs.length + ")</summary>" + (x.docs.length ? '<ul class="docs">' + x.docs.map(function (d, i) {
+        var label = esc(d.t) + (d.on ? "<small>" + esc(d.on) + "</small>" : "");
+        if (!d.id && !d.url) return '<li><span class="hint">' + label + "This file could not be opened.</span></li>";
+        return "<li>" + (d.id || d.pic || d.audio ? '<button type="button" data-doc="' + i + '">' + label + "</button>" : '<a href="' + esc(d.url) + '" target="_blank" rel="noopener">' + label + "</a>") + "</li>";
+      }).join("") + "</ul>" : '<p class="hint">None on file yet.</p>') + "</details>"
+      + '<details class="more"' + (window.innerWidth > 820 ? " open" : "") + '><summary>Details and work history</summary><dl>' + row("Mobile", x.mobile) + row("Email", x.email) + row("Address", x.address) + row("Expected pay", x.expected) + row("Can start", x.available) + row("Any site?", x.sites) + row("Years of experience", x.years) + row("Education", x.education) + row("Skills", x.skills) + row("Languages", x.languages) + "</dl>"
       + (x.work.length ? "<h3>Work history</h3>" + x.work.map(function (w) { return '<p style="margin:6px 0"><b>' + esc(w.position || w.company) + "</b><br>" + esc([w.position ? w.company : "", [w.from, w.to].filter(Boolean).join(" to ")].filter(Boolean).join(", ")) + (w.reason ? '<br><span class="hint">Left: ' + esc(w.reason) + "</span>" : "") + "</p>"; }).join("") : "")
       + (x.refs.length ? "<h3>References</h3>" + x.refs.map(function (w) { return '<p style="margin:6px 0"><b>' + esc(w.name) + "</b><br>" + esc([w.relation, w.mobile].filter(Boolean).join(", ")) + "</p>"; }).join("") : "") + "</details></aside>";
   }
+  /* Every assessment so far, before the questions. */
+  function qa(list) { return list.map(function (a) { return '<p style="margin:8px 0"><b>' + esc(ask(a.q)) + "</b>" + (a.r ? " <small>(" + esc(a.r) + " / 5)</small>" : "") + '<br><span style="white-space:pre-wrap;overflow-wrap:anywhere">' + esc(a.a || "Nothing written") + "</span></p>"; }).join(""); }
+  function lookHtml(x) {
+    var typed = (V.typed && V.typed.others) || [];
+    var exams = x.exams.length ? x.exams.map(function (e) {
+      var ok = e.score != null && e.passing != null ? (e.score >= e.passing ? "good" : "low") : "";
+      return '<div class="ex" style="display:flex;justify-content:space-between;gap:12px;padding:6px 0"><span><b>' + esc(e.title) + "</b>" + (e.byCat.length || e.on ? '<br><small class="muted">' + esc([e.on].concat(e.byCat).filter(Boolean).join(" · ")) + "</small>" : "") + '</span><b class="' + ok + '" style="white-space:nowrap;text-align:right">' + (e.score == null ? "To be marked" : esc(e.score) + (e.max ? " / " + esc(e.max) : "") + (ok ? "<br><small>" + (ok === "good" ? "Passed" : "Below " + esc(e.passing)) + "</small>" : "")) + "</b></div>";
+    }).join("") : '<p class="hint">No exam taken yet.</p>';
+    var talks = x.interviews.map(function (n) {
+      return "<details><summary>" + esc([n.type, n.by ? "by " + n.by : "", n.on].filter(Boolean).join(" · ")) + (n.overall ? " · " + esc(n.overall) + " / 5" : "") + (n.verdict ? " · " + esc(n.verdict) : "") + "</summary>" + (n.notes ? '<p style="white-space:pre-wrap">' + esc(n.notes) + "</p>" : "") + qa(n.answers) + "</details>";
+    }).join("") + (x.initial ? "<details open><summary>Initial interview" + esc([x.initial.status ? ": " + x.initial.status : "", x.initial.by ? " · by " + x.initial.by : "", x.initial.on ? " · " + x.initial.on : ""].join("")) + "</summary>" + (x.initial.notes ? '<p style="white-space:pre-wrap">' + esc(x.initial.notes) + "</p>" : "") + "</details>" : "");
+    return '<section class="card look" id="look"><h2>Assessments so far</h2><p></p><div class="two-says"><div class="says" id="ai"></div>'
+      + (V.type !== "Final" ? "" : '<div class="says"><h3>HR recommendation</h3>' + (x.hr ? '<span class="v">' + esc(x.hr.verdict || "No verdict yet") + (x.hr.rating ? " · " + esc(x.hr.rating) + " / 5" : "") + "</span>" + (x.hr.notes ? "<p>" + esc(x.hr.notes) + "</p>" : "") + (x.hr.by ? '<small class="muted">' + esc(x.hr.by) + "</small>" : "") : '<p class="hint">HR has not written one yet.</p>') + (x.finalNote ? "<p>" + esc(x.finalNote) + "</p>" : "") + "</div>")
+      + "</div><h3>Exam scores</h3>" + exams + "<h3>Interviews before this</h3>" + (talks || '<p class="hint">None on file.</p>')
+      + typed.map(function (t) { return "<details><summary>Typed by the applicant: " + esc(t.title) + "</summary>" + qa(t.answers) + "</details>"; }).join("")
+      + (x.background.length ? "<h3>Background check</h3>" + x.background.map(function (b) { return '<p style="margin:6px 0"><b>' + esc(b.company) + "</b><br>" + esc(b.result) + (b.leaving ? '<br><span class="hint">Left: ' + esc(b.leaving) + "</span>" : "") + "</p>"; }).join("") : "") + "</section>";
+  }
+  function pts(title, list) { return list && list.length ? "<b>" + title + '</b><ul class="pts">' + list.map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ul>" : ""; }
+  function drawReview(state) {
+    var box = document.getElementById("ai"), r = V.review;
+    if (!box) return;
+    if (!r) { box.innerHTML = '<h3>AI review</h3><p class="hint">There are no answers to review yet.</p>'; return; }
+    box.innerHTML = "<h3>" + (r.whole ? "AI comment" : "AI: what to clarify") + "</h3>" + (r.at ? (r.whole ? '<span class="v">' + esc(r.verdict) + "</span><p>" + esc(r.comment) + "</p>" + pts("Strong points", r.strengths) : "") + pts("Ask the applicant", r.clarify) + pts("Does not match", r.mismatch) + (!r.whole && !(r.clarify || []).length && !(r.mismatch || []).length ? "<p>Nothing to clarify.</p>" : "") : "")
+      + (state === "busy" ? '<p class="hint" role="status">Reading the answers. This takes about 20 seconds.</p>' : state ? '<p class="hint" role="status">' + esc(state) + '</p><button type="button" id="ai-go">Try again</button>' : '<small class="muted">Written by AI from the answers on file. It can be wrong. You decide.</small>');
+    var b = document.getElementById("ai-go");
+    if (b) b.onclick = makeReview;
+  }
+  function makeReview() {
+    drawReview("busy");
+    call({ action: "review" }).then(function (out) { V.review = out.review; drawReview(""); }, function (err) { drawReview(err.message); });
+  }
+
+  /* A paper, picture or recording over the page, so the interview stays open. */
+  function showDoc(d) {
+    var from = document.activeElement, box = document.createElement("div");
+    box.className = "over";
+    box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-label", d.t);
+    box.innerHTML = '<div class="top"><b>' + esc(d.t) + '</b><button type="button">Close</button></div><div class="in"><p class="hint" style="padding:16px">Opening…</p></div>';
+    var close = function () { box.remove(); document.body.style.overflow = ""; document.removeEventListener("keydown", key); if (from) from.focus(); };
+    var key = function (ev) { if (ev.key === "Escape") close(); };
+    document.addEventListener("keydown", key);
+    document.body.style.overflow = "hidden";
+    document.body.appendChild(box);
+    box.querySelector("button").onclick = close;
+    box.querySelector("button").focus();
+    var body = box.querySelector(".in");
+    if (d.pic) { body.innerHTML = '<img alt="' + esc(d.t) + '" src="' + esc(d.url) + '">'; return; }
+    if (d.audio) { body.innerHTML = '<div class="snd"><p>' + esc(d.t) + '</p><audio controls preload="metadata" src="' + esc(d.url) + '"></audio></div>'; return; }
+    call({ action: "paper", paper: d.id }).then(function (out) {
+      var f = document.createElement("iframe");
+      f.setAttribute("sandbox", "");
+      f.title = d.t;
+      f.srcdoc = out.html;
+      body.innerHTML = "";
+      body.appendChild(f);
+    }, function (err) { body.innerHTML = '<div class="msg err" style="margin:16px">' + esc(err.message) + "</div>"; });
+  }
+
+  /* ---- recording the interview ----
+     Two-minute parts, each sent as soon as it ends. A part that does not go
+     through waits here and is tried again. */
+  var REC = { on: false, rec: null, stream: null, part: null, queue: [], sending: null, sent: 0, lost: false, t0: 0, before: 0, tick: null };
+  var PART_MS = 120000;
+  function recCard() {
+    return '<section class="card" id="rec-card"><h2>Record the interview</h2><p class="hint">Only if you want to. Ask first: "May we record this interview? Only HR and management can listen to it."</p>'
+      + '<label class="agree"><input type="checkbox" id="rec-ok"' + (V.recorded ? " checked" : "") + '><span>I asked, and the applicant agreed to be recorded.</span></label><div style="height:12px"></div><div class="rec"><button type="button" id="rec-go">Record</button><span id="rec-say" role="status"></span></div></section>';
+  }
+  function recSay(t, on) {
+    var s = document.getElementById("rec-say"), b = document.getElementById("rec-go");
+    if (!s) return;
+    s.className = on ? "on" : ""; s.textContent = t; b.textContent = on ? "Stop recording" : REC.sent ? "Record again" : "Record";
+  }
+  function recState() {
+    var wait = REC.queue.length + (REC.sending ? 1 : 0);
+    if (REC.on) { var s = Math.floor((REC.before + Date.now() - REC.t0) / 1000); recSay("● Recording " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") + (REC.lost ? " · no connection, kept here until it returns" : ""), true); }
+    else recSay(wait ? (REC.lost ? "Not saved yet. Keep this page open." : "Saving the recording…") : REC.sent ? "Recording saved." : "", false);
+  }
+  function recSend() {
+    if (REC.sending || !REC.queue.length) return REC.sending || Promise.resolve();
+    var blob = REC.queue[0];
+    REC.sending = new Promise(function (ok, bad) {
+      var r = new FileReader();
+      r.onload = function () { ok(String(r.result)); };
+      r.onerror = function () { bad(new Error("That part could not be read.")); };
+      r.readAsDataURL(blob);
+    }).then(function (data) { return call({ action: "audio", agreed: true, data: data }); }).then(function () { REC.queue.shift(); REC.sent += 1; REC.lost = false; REC.sending = null; recState(); return recSend(); }, function (err) {
+      REC.sending = null;
+      if (err.code === "done" || err.code === "too_many" || err.code === "bad_file") { REC.queue.shift(); recState(); recSay(err.message, REC.on); return recSend(); }
+      REC.lost = true; recState();
+      setTimeout(recSend, 5000);
+    });
+    return REC.sending;
+  }
+  function recPart() {
+    var chunks = [], type = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"].filter(function (t) { return MediaRecorder.isTypeSupported(t); })[0];
+    var opt = { audioBitsPerSecond: 32000 };
+    if (type) opt.mimeType = type;
+    var rec = REC.rec = new MediaRecorder(REC.stream, opt);
+    rec.ended = new Promise(function (ok) {
+      rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
+      rec.onstop = function () { if (chunks.length) REC.queue.push(new Blob(chunks, { type: rec.mimeType })); ok(); recSend(); recState(); };
+    });
+    rec.start();
+    REC.part = setTimeout(function () { if (!REC.on) return; rec.stop(); recPart(); }, PART_MS);
+  }
+  function recStop() {
+    if (!REC.on) return Promise.resolve();
+    REC.on = false;
+    REC.before += Date.now() - REC.t0;
+    clearTimeout(REC.part); clearInterval(REC.tick);
+    var last = REC.rec;
+    if (last.state !== "inactive") last.stop();
+    return last.ended.then(function () { REC.stream.getTracks().forEach(function (t) { t.stop(); }); recState(); });
+  }
+  function recToggle() {
+    if (REC.on) { recStop(); return; }
+    if (!document.getElementById("rec-ok").checked) { recSay("Ask the applicant first, then tick the box.", false); return; }
+    if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { recSay("This browser cannot record. Use Safari or Chrome.", false); return; }
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (s) {
+      REC.stream = s; REC.on = true; REC.t0 = Date.now();
+      /* a phone call or another app can take the microphone away */
+      s.getAudioTracks()[0].onended = recStop;
+      recPart();
+      REC.tick = setInterval(recState, 1000);
+      recState();
+    }).catch(function () { recSay("The microphone is not allowed. Allow it in the browser's settings for this page, then press Record again.", false); });
+  }
+  /* before the interview is signed: the last part must be in */
+  function recFinish() {
+    return recStop().then(function () {
+      var tries = 0;
+      return (function wait() {
+        if (!REC.queue.length && !REC.sending) return Promise.resolve();
+        tries += 1;
+        if (tries > 20) return Promise.reject(new Error("The recording is not saved yet. Check the internet, then press Finish again."));
+        return new Promise(function (ok) { setTimeout(ok, 1000); }).then(wait);
+      })();
+    });
+  }
+  window.addEventListener("beforeunload", function (ev) { if (REC.on || REC.queue.length) { ev.preventDefault(); ev.returnValue = ""; } });
+
   /* some scripts carry their own numbers in the text */
   function ask(q) { return String(q).replace(/^\s*\d{1,2}[.)]\s+/, ""); }
   function rated() {
@@ -572,7 +744,7 @@
     if (room) main.className = "room";
     D = { type: s.type || V.type || "", interviewer: s.interviewer || V.interviewer || "", overall: s.overall || "", verdict: s.verdict || "", notes: s.notes || "", answers: V.items.map(function (it, i) { var a = (s.answers || [])[i] || {}; return { a: a.a || "", r: a.r || "" }; }) };
     app.innerHTML = "<h1>Interview: " + esc(V.name) + '</h1><p class="meta">' + esc([V.position, room ? "" : V.type, V.title].filter(Boolean).join(" · ")) + "</p>"
-      + (room && V.sheet ? '<div class="cols">' + sheetHtml(V.sheet) + "<div>" : "")
+      + (room && V.sheet ? '<div class="cols">' + sheetHtml(V.sheet) + "<div>" + lookHtml(V.sheet) + recCard() : "")
       + (room ? '<div class="bar"><span id="rated"></span><span class="saved" id="saved" aria-live="polite"></span></div><div class="f"><label for="type">Which interview</label><select id="type" data-iv="type">' + V.types.map(function (x) { return "<option" + (x === D.type ? " selected" : "") + ">" + esc(x) + "</option>"; }).join("") + "</select></div>" : "")
       + '<p class="hint">Read each question, rate the answer, and write what they said in their own words. It is saved as you go.</p>'
       + V.items.map(function (it, i) {
@@ -586,6 +758,12 @@
     if (room) { var two = document.querySelectorAll("#saved"); if (two[1]) two[1].remove(); }
     wireCommon();
     rated();
+    if (room && V.sheet) {
+      document.getElementById("rec-go").onclick = recToggle;
+      if (V.recorded) { REC.sent = V.recorded; recState(); }
+      drawReview("");
+      if (V.review && !V.review.fresh) makeReview();
+    }
     document.getElementById("nm").value = D.interviewer;
     document.getElementById("go").onclick = function () { submit({}, function () { done(room ? "Interview finished." : "Sent. HR has your interview.", room ? "It goes on the applicant in the HR portal by itself. You do not need to type it again." : "Thank you.", ""); }); };
   }
