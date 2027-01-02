@@ -44,11 +44,6 @@
   var st = { links: [], loaded: false, error: "", pending: null, filing: false, read: {}, ready: {} };
 
   function str(v) { return v == null ? "" : String(v); }
-  /* the 201 name box of index.html; a plain box only where the page around it is missing (tests) */
-  function namePick(id, value, opt) {
-    if (typeof window !== "undefined" && typeof window.namePick === "function") return window.namePick(id, value, opt);
-    return '<input' + (id ? ' id="' + esc(id) + '"' : "") + ((opt && opt.attrs) || "") + ' value="' + esc(value || "") + '"' + (opt && opt.lock ? " readonly" : "") + ">";
-  }
   function esc(s) {
     return str(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; });
   }
