@@ -1619,11 +1619,15 @@ function staffBox(current, opts){
   });
   return sel;
 }
-/* "Your name" is the person signed in. A name already on the record stays. Only a sign-in with no name picks one. */
+/* "Your name" is the person signed in. A name already on the record stays. Only a sign-in with no name picks one.
+   It is a locked dropdown with the ID number, so it does not look like a box to type in (Jeffrey, 2 Jan 2027). */
 function meBox(kept){
   if(!signedInName()) return staffBox(kept);
-  var i=el("input"); i.value=String(kept||"").trim()||signedInName(); i.readOnly=true; i.title="The person signed in";
-  return i;
+  var n=String(kept||"").trim()||signedInName(), api=requesterApi(), sel=el("select");
+  var known=api&&api.resolve?api.resolve(n, rosterDoc()):null;
+  sel.appendChild(new Option(known?api.label(known):n, n)); sel.value=n;
+  sel.disabled=true; sel.title="The person signed in";
+  return sel;
 }
 /* Who approves: only the names on the approver list. An approver who is signed in is already chosen and cannot be changed.
    canRefuse adds the person signed in, since anyone may reject with a reason; an approval under that name is still refused. */
@@ -20369,7 +20373,7 @@ function vrfView(){
   if(d.veh){ var v0=vehicle(d.veh); plate.value=v0?(v0.plate||"—"):""; }
   odoNote();
 
-  var pu=el("input"); pu.value=d.purpose; pu.placeholder="e.g. Requested by Engr. Roy Solis — concrete pouring";
+  var pu=el("input"); pu.value=d.purpose; pu.placeholder="e.g. Concrete pouring, 2nd floor";
   pu.addEventListener("input",function(){ d.purpose=pu.value; });
   g0.appendChild(fld("Purpose",pu));
 
