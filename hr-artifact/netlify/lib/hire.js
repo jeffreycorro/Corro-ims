@@ -111,7 +111,7 @@ const UPLOADS = Object.freeze({
   resume: "Resume or biodata", photo: "2x2 photo", govid: "Valid ID", psa: "Birth certificate", brgy: "Barangay or police clearance",
   nbi: "NBI clearance", med: "Medical certificate", drug: "Drug test", sss: "SSS number (E-1 or ID)", phic: "PhilHealth (MDR or ID)",
   hdmf: "Pag-IBIG number (MDF or ID)", tin: "TIN (1902, 2316 or ID)", tor: "TOR or diploma", certs: "Certificates",
-  license: "Driver's license", coeemp: "COE from last employer", sketch: "Sketch of where you live",
+  license: "Driver's license", prc: "PRC license", coeemp: "COE from last employer", sketch: "Sketch of where you live",
 });
 
 function str(v) { return v == null ? "" : String(v); }

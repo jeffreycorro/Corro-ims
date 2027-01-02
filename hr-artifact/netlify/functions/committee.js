@@ -46,7 +46,7 @@ const { attachFunctionEvent } = require("../lib/google-sa");
 
 const DOCS = "/rest/v1/docs";
 const LINKS = "/rest/v1/hr_hire_links";
-const LIST_FIELDS = ["name", "position", "roleId", "stage", "appliedOn", "mobile", "email", "initialInterview", "hrVerdict", "hrOn", "aiVerdict", "hiredEmpId", "hiredOn", "decision", "docs", "resumeLink", "noPapers", "hrRating", "expected", "committee", "finalInterview", "desk>at"];
+const LIST_FIELDS = ["name", "position", "roleId", "stage", "appliedOn", "mobile", "email", "initialInterview", "hrVerdict", "hrOn", "aiVerdict", "hiredEmpId", "hiredOn", "decision", "docs", "resumeLink", "noPapers", "hrRating", "expected", "committee", "finalInterview", "desk>at", "background", "noBackground"];
 const FILE_SECONDS = 8 * 3600;
 
 function enc(v) { return encodeURIComponent(String(v == null ? "" : v)); }
@@ -214,11 +214,11 @@ function makeHandler(deps) {
     const face = /^\/\.netlify\/functions\/files\?path=([^&#]+)$/.exec(sheet.photo);
     if (face) sheet.photo = await signed(hire.safePath(decodeURIComponent(face[1])));
     await Promise.all(sheet.docs.map(async function (d) { if (d.path) { const u = "/.netlify/functions/files?path=" + encodeURIComponent(d.path); if (mineDocs[u]) { d.fix = lib.fileRef(u); d.row = mineDocs[u]; } d.pic = /\.(jpe?g|png|webp)$/i.test(d.path); d.file = !d.pic && !d.audio; d.url = await signed(d.path); delete d.path; } else if (driveId(d.url)) d.drive = lib.fileRef(d.url); }));
-    const last = (a.interviews || []).slice(-1)[0] || {}, final = at.k === "final" || at.k === "decide", first = (final ? a.finalInterview : a.initialInterview) || {};
+    const last = (a.interviews || []).slice(-1)[0] || {}, final = at.k === "bg" || at.k === "final" || at.k === "decide", first = (final ? a.finalInterview : a.initialInterview) || {};
     return json(200, {
       ok: true, me: who.name, id: a.id, tile: at.tile, k: at.k, link: at.id || "", next: was ? lib.hiredText(was) : lib.NEXT[at.k],
-      missing: a.hiredEmpId ? [] : page.missingPapers(a), needs: ["govid"].concat(/driver|operator/i.test(str(a.position)) ? ["license"] : []),
-      steps: { papers: page.papersIn(a), send: !!(p.apply.done || p.apply.open || p.exam.open || p.talked || p.judged), answer: !!((p.apply.done && (p.exam.done || p.examined) && !p.mark) || p.talked || p.judged), interview: p.talked, rec: p.judged, final: p.finished, decide: /^(offer|hired|rejected)$/i.test(str(a.stage)) },
+      missing: a.hiredEmpId ? [] : page.missingPapers(a), needs: page.askedPapers(a).needs, also: page.askedPapers(a).also, held: page.heldPapers(a),
+      steps: { papers: page.papersIn(a), send: !!(p.apply.done || p.apply.open || p.exam.open || p.talked || p.judged), answer: !!((p.apply.done && (p.exam.done || p.examined) && !p.mark) || p.talked || p.judged), interview: p.talked, rec: p.judged, bg: p.checked, final: p.finished, decide: /^(offer|hired|rejected)$/i.test(str(a.stage)) },
       board: at.tile === "offer" ? at.k : a.hiredEmpId && (a.decision || {}).how === "hire" ? page.boardStep(a, mine).k : "",
       part: { apply: !!p.apply.done, exam: !!p.exam.done || p.examined },
       f: { name: str(a.name), roleId: str(a.roleId), position: str(a.position), stage: str(a.stage) || "Applied", appliedOn: str(a.appliedOn).slice(0, 10), source: str(a.source), expected: str(a.expected), mobile: str(a.mobile), email: str(a.email), hired: /^hired$/i.test(str(a.stage)) },
@@ -226,6 +226,7 @@ function makeHandler(deps) {
       review: a.aiReview && a.aiReview.comment ? a.aiReview : null, fresh: !!(a.aiReview && a.aiReview.basis === review.basisOf(input)), canReview: !!input,
       rec: { verdict: str(a.hrVerdict) || str(last.verdict), rating: str(a.hrVerdict ? a.hrRating : last.overall) || "3", notes: str(a.hrNotes) || str(last.notes), from: a.hrVerdict || !last.verdict ? "" : str(last.type || "interview") + " by " + str(last.interviewer || "HR") },
       hr: !who.emp, mySay: ((a.committee || []).filter(function (x) { return x && x.id === lib.sayer(who); })[0] || {}).say || "", meet: { at: str(first.at).slice(0, 16), status: str(first.status), final: final }, said: a.committee || [], decision: a.decision || null,
+      nobody: str(a.noBackground), nobodyWhy: lib.NOBODY,
       twins: lib.twins(a, got[1]), role: role ? { title: str(role.title), purpose: str(role.purpose), competencies: [].concat(role.competencies || []).map(str), quals: [].concat(role.quals || []).map(str) } : null,
       choices: lib.choicesFor(a, role, got[3]), papers: a.hiredEmpId ? null : lib.PAPERS, close: a.hiredEmpId || /^(hired|rejected|archived)$/i.test(str(a.stage).trim()) ? null : lib.CLOSE.map(function (x) { return x.k; }), reopen: !a.hiredEmpId && /^(rejected|archived)$/i.test(str(a.stage).trim()), roles: rolesOf(got[2]), stages: lib.STAGES, sources: lib.SOURCES,
       links: ls.slice().reverse().map(function (l) { return { id: l.id, kind: l.kind, typed: l.kind === "interview" && l.by === "applicant", title: l.title, examId: l.examId, status: l.status, toMark: l.toMark, createdAt: l.createdAt, openedAt: l.openedAt, doneAt: l.doneAt, url: l.url }; }),
@@ -339,6 +340,7 @@ function makeHandler(deps) {
     if (action === "reopen") return change(id, by, function (a) { return lib.reopenPatch(a); });
     if (action === "say") return change(id, by, function (a) { return lib.sayPatch(a, body, who, now()); });
     if (action === "refile") return change(id, by, function (a) { return lib.refilePatch(a, body, today()); });
+    if (action === "nobackground") return change(id, by, function (a) { return lib.noBackgroundPatch(a, body, by, today()); });
     if (action === "background") return change(id, by, function (a) { return lib.backgroundPatch(a, body); });
     if (action === "meet") return change(id, by, function (a) { return lib.meetPatch(a, body, by, now()); });
     if (action === "send") return (await viaHire(who, event, { action: "packet", refId: id, apply: body.apply === true, examId: body.examId, examIds: body.examIds })).raw;

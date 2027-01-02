@@ -29,7 +29,8 @@ const TILES = [
   { k: "answer", t: "Answering", d: "Waiting for the applicant, or an exam to mark" },
   { k: "interview", t: "Interview", d: "Answers are in. Interview them" },
   { k: "rec", t: "Recommend", d: "Interviewed. Write the recommendation" },
-  { k: "final", t: "Final interview", d: "Recommended. Ready for the final" },
+  { k: "bg", t: "Background check", d: "Recommended. Call a past employer" },
+  { k: "final", t: "Final interview", d: "Checked. Ready for the final" },
   { k: "decide", t: "Decide", d: "Final interview done. Hire or not" },
   { k: "offer", t: "Go signal: onboarding", d: "Somebody said go. HR is bringing them in" },
   { k: "follow", t: "Follow up", d: "Did not come, or did not pass" },
@@ -45,6 +46,7 @@ const NEXT = {
   talk: ["Start the interview", "The bio-data and scores are in. They show beside the questions. The applicant never sees the questions."],
   enter: ["Continue the interview", "An interview was started. Go back to it. What was typed is saved."],
   rec: ["Write the recommendation", "The interview is done. What the interviewer said is filled in for you."],
+  bg: ["Add a reference call", "Call a past employer and write what they said. It shows beside the questions at the final interview."],
   final: ["Start the final interview", "Everything is ready. Press this when the applicant is in front of the one who decides."],
   decide: ["Decide", "The final interview is finished. Give the go signal, keep for later, or do not hire."],
   follow: ["Interview again or close", "The applicant did not come to the interview, or did not pass it."],
@@ -57,7 +59,7 @@ const NEXT = {
 };
 const OLD_MS = 60 * 86400000;
 const LOG_MAX = 40;
-const STEPS = ["papers", "send", "answer", "interview", "rec", "final", "decide"];
+const STEPS = ["papers", "send", "answer", "interview", "rec", "bg", "final", "decide"];
 /* What the page may change directly, with the longest text each may hold. */
 const EDIT = { name: 160, roleId: 60, stage: 40, appliedOn: 10, source: 60, expected: 120, mobile: 40, email: 160 };
 const OPINIONS = ["Hire", "Not sure", "Do not hire"];
@@ -99,7 +101,7 @@ function placeOf(a, links, now) {
 /* Who shows on the list: each person once, at the step furthest along, with
    their other applications on the same row. Already hired comes before every
    step (indexOf gives -1), so one 201 takes all their records off the steps. */
-const AHEAD = ["offer", "decide", "final", "rec", "interview", "answer", "follow", "hold", "send", "papers", "old"];
+const AHEAD = ["offer", "decide", "final", "bg", "rec", "interview", "answer", "follow", "hold", "send", "papers", "old"];
 function oncePerPerson(rows) {
   const open = rows.filter(function (r) { return r.tile !== "closed" || r.hired; }).sort(function (x, y) { return AHEAD.indexOf(x.tile) - AHEAD.indexOf(y.tile) || (x.on < y.on ? 1 : x.on > y.on ? -1 : 0); });
   return page.onePerPerson(open.map(function (r) { return { name: r.name === NO_NAME ? "" : r.name, mobile: r.digits, r: r }; })).map(function (g) {
@@ -111,7 +113,7 @@ function hiredText(e) { return ["Already hired", "This person already has a 201"
 const NO_NAME = "No name yet";
 /* The date of the interview they are waiting for, until the day after it. */
 function meetOf(a, k, now) {
-  const iv = (k === "final" ? a.finalInterview : ["papers", "send", "wait", "mark", "talk", "enter"].indexOf(k) >= 0 ? a.initialInterview : null) || {};
+  const iv = (k === "final" || k === "bg" ? a.finalInterview : ["papers", "send", "wait", "mark", "talk", "enter"].indexOf(k) >= 0 ? a.initialInterview : null) || {};
   return /^(scheduled|rescheduled)$/i.test(str(iv.status)) && Date.parse(str(iv.at)) > now.getTime() - 86400000 ? str(iv.at).slice(0, 16) : "";
 }
 function sayer(who) { return who.emp || "hr:" + who.name; }
@@ -180,7 +182,7 @@ function keep(stored, payload) {
 
 /* A paper dropped on the page: a row of the applicant's documents, by the same
    keys as the 201 checklist, so it follows them there when hired. */
-const PAPERS = Object.freeze(Object.assign({ govid: "", license: "" }, hire.UPLOADS, { iqtest: "IQ test", initint: "Interview paper", recoletter: "Recommendation letter", endorse: "Endorsement letter" }));
+const PAPERS = Object.freeze(Object.assign({ govid: "", license: "", prc: "" }, hire.UPLOADS, { iqtest: "IQ test", initint: "Interview paper", recoletter: "Recommendation letter", endorse: "Endorsement letter" }));
 function attachPatch(a, body, today) {
   const k = str(body.doc);
   if (!Object.prototype.hasOwnProperty.call(PAPERS, k)) return fail(400, "bad_request", "Pick what the document is.");
@@ -224,6 +226,13 @@ function backgroundPatch(a, body) {
   const company = line(body.company, 200), result = block(body.result, 1000);
   if (!company || !result) return fail(400, "bad_request", "Write who you called and what they said.");
   return { status: 200, next: Object.assign({}, a, { background: (a.background || []).concat([{ company: company, result: result, leaving: block(body.leaving, 1000) }]).slice(-30) }) };
+}
+
+/* There is nobody to call, so the step is passed; the page says why. */
+const NOBODY = ["First job, no past employer", "Past employer could not be reached", "Applicant asked us not to call yet"];
+function noBackgroundPatch(a, body, by, today) {
+  if (NOBODY.indexOf(str(body.why)) < 0) return fail(400, "bad_request", "Choose why nobody is called.");
+  return { status: 200, next: Object.assign({}, a, { noBackground: body.why + " (" + line(by, 120) + ", " + today + ")" }) };
 }
 
 /* HR goes on without the valid ID or license; the page keeps saying Missing. */
@@ -364,4 +373,4 @@ function choicesFor(a, role, all) {
     tickIq: !doneIq && test !== "waived" && (job && job.set === "job" ? job.iq !== false : test === "needed"), tickJob: !!job && !doneJob && test !== "waived", guides: guides.map(name).sort(abc), guide: page.guideFor(a, role || {}, guides), test: test };
 }
 
-module.exports = { CLOSE, closePatch, reopenPatch, NEXT, OPINIONS, PAPERS, attachPatch, backgroundPatch, fileRef, refilePatch, sayer, uploaded, meetOf, SOURCES, STAGES, STEPS, TILES, choicesFor, decidePatch, editPatch, finalGuide, keep, meetPatch, newPass, noPapersPatch, placeOf, readPass, recPatch, oncePerPerson, hiredText, rowOf, sayPatch, stamp, twins };
+module.exports = { CLOSE, NOBODY, noBackgroundPatch, closePatch, reopenPatch, NEXT, OPINIONS, PAPERS, attachPatch, backgroundPatch, fileRef, refilePatch, sayer, uploaded, meetOf, SOURCES, STAGES, STEPS, TILES, choicesFor, decidePatch, editPatch, finalGuide, keep, meetPatch, newPass, noPapersPatch, placeOf, readPass, recPatch, oncePerPerson, hiredText, rowOf, sayPatch, stamp, twins };
