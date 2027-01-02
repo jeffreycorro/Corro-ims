@@ -20,7 +20,6 @@ const { signSession, verifySession, sessionSecret } = require("./session");
 const hire = require("./hire");
 const page = require("../../public/hr-hire.js");
 
-const MEMBERS = "hiringCommittee"; /* docs meta/hiringCommittee {ids} */
 const STAGES = ["Applied", "Screening", "Shortlisted", "On Hold", "Written Exam", "Interview", "Background Check", "Final Interview", "Offer", "Hired", "Rejected"];
 const SOURCES = ["Walk-in", "Email", "Referral", "Facebook / Online", "JobStreet", "PESO / LGU", "School", "Agency", "Mynimo"]; /* appEditor in index.html */
 const TILES = [
@@ -79,11 +78,6 @@ function newPass(kind, who, now, secret) {
 function readPass(token, kind, now, secret) {
   const p = verifySession(str(token), passKey(secret));
   return p && p.exp > now.getTime() && p.kind === "committee-" + kind ? { emp: str(p.emp), pv: p.pv, name: line(p.by, 120) } : null;
-}
-function isMember(doc, empId) { return !!empId && Array.isArray((doc || {}).ids) && doc.ids.indexOf(empId) >= 0; }
-function setMember(doc, empId, on) {
-  const ids = (Array.isArray((doc || {}).ids) ? doc.ids : []).filter(function (x) { return x !== empId; });
-  return Object.assign({}, doc, { ids: on ? ids.concat([empId]) : ids });
 }
 
 /* ---- where each applicant is ---- */
@@ -345,4 +339,4 @@ function choicesFor(a, role, all) {
   return { exams: all.filter(sittable).map(name).sort(abc), exam: examFor(a, role, all), own: ((role || {}).examIds || []).some(function (id) { return all.some(function (x) { return x.id === id && sittable(x); }); }), guides: guides.map(name).sort(abc), guide: page.guideFor(a, role || {}, guides), test: role ? (a.examWaived ? "waived" : testNeeded(role) ? "needed" : "no") : "" };
 }
 
-module.exports = { CLOSE, MEMBERS, closePatch, reopenPatch, NEXT, OPINIONS, PAPERS, attachPatch, backgroundPatch, fileRef, refilePatch, sayer, uploaded, meetOf, SOURCES, STAGES, STEPS, TILES, choicesFor, decidePatch, editPatch, finalGuide, isMember, keep, meetPatch, newPass, noPapersPatch, placeOf, readPass, recPatch, oncePerPerson, hiredText, rowOf, sayPatch, setMember, stamp, twins };
+module.exports = { CLOSE, closePatch, reopenPatch, NEXT, OPINIONS, PAPERS, attachPatch, backgroundPatch, fileRef, refilePatch, sayer, uploaded, meetOf, SOURCES, STAGES, STEPS, TILES, choicesFor, decidePatch, editPatch, finalGuide, keep, meetPatch, newPass, noPapersPatch, placeOf, readPass, recPatch, oncePerPerson, hiredText, rowOf, sayPatch, stamp, twins };
