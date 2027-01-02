@@ -724,7 +724,10 @@ const DOCS = [
   {k:"coeccd",   n:"COE (CCD)",                                              g:"Employment"},
   {k:"coeemp",   n:"COE (from employee)",                                    g:"Recruitment"},
   {k:"reqcheck", n:"Employee requirement checklist",                         g:"Recruitment"},
-  {k:"nbi",      n:"NBI Clearance",                                          g:"Clearances", exp:1}
+  {k:"nbi",      n:"NBI Clearance",                                          g:"Clearances", exp:1},
+  /* Jeffrey, 2 Jan 2027, for engineers, "if applicable": tracked with its
+     expiry, never counted as missing. */
+  {k:"prc",      n:"PRC License",                                            g:"Identification", exp:1, cond:1, opt:1}
 ];
 const DOCG = ["Recruitment","Identification","Clearances","Statutory","Employment","Records on file","Separation","Quitclaim"];
 const DSTAT = {on:"On file", miss:"Missing", exp:"For renewal", na:"N/A"};
@@ -14436,7 +14439,7 @@ function torDiplomaLabel(e){
 /* One checklist row. The onboarding tab and the 201 file both use this, so a
    TOR/Diploma scan is the same slot either way. */
 function checklistDocRow(e, d){
-  const v=(e.docs||{})[d.k]||{s:"miss",link:"",links:[],filed:"",expiry:""};
+  const v=(e.docs||{})[d.k]||{s:d.k==="prc"?"na":"miss",link:"",links:[],filed:"",expiry:""};
   const shown=docShown(e, d.k, v);
   const files=docFiles(v);
   const expd = d.exp && v.expiry ? daysFromToday(v.expiry) : null;
@@ -23512,7 +23515,8 @@ const GUESS = [
   /* identification */
   [/driver'?s?\s*licen[cs]e|drivers?[\s_-]*licen/i,"license"],
   [/\bumid\b|\bpostal\s*id\b|\bvoter'?s?\s*id\b|gov.*\bid\b|valid\s*id|\bcedula\b|passport|national\s*id|\bphil\s*sys\b/i,"govid"],
-  [/\b(prc|ptr)\b|master\s*plumber|professional.*\bid\b/i,"certs"],
+  [/\bprc\b|professional.*\bid\b/i,"prc"],
+  [/\bptr\b|master\s*plumber/i,"certs"],
   [/birth\s*cert(ificate)?|\bpsa\b|\bnso\b/i, "psa"],
   [/\bid\s*picture\b|photo|2\s*x\s*2|1\s*x\s*1/i,"photo"],
   /* clearances */

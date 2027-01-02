@@ -385,10 +385,17 @@
   }
   /* Jeffrey, 2 Jan 2027: "Valid ID , driver's license are the most important
      uploads". A driver's license is a valid ID too. It is asked for only where
-     the job is driving or operating equipment. */
+     the job is driving or operating equipment.
+     And "for engineer's let hr upload driver's license if applicable , PRC
+     license also if applicable": both are asked for, and neither holds them. A
+     PRC card is a valid ID too. */
+  function askedPapers(a) {
+    var job = str((a || {}).position), drives = /driver|operator/i.test(job);
+    return { needs: ["govid"].concat(drives ? ["license"] : []), also: /engineer/i.test(job) ? (drives ? [] : ["license"]).concat(["prc"]) : [] };
+  }
   function missingPapers(a) {
-    var has = heldPapers(a), drives = /driver|operator/i.test(str((a || {}).position));
-    return (has.indexOf("govid") < 0 && has.indexOf("license") < 0 ? ["govid"] : []).concat(drives && has.indexOf("license") < 0 ? ["license"] : []);
+    var has = heldPapers(a), drives = askedPapers(a).needs.indexOf("license") >= 0;
+    return (!["govid", "license", "prc"].some(function (k) { return has.indexOf(k) >= 0; }) ? ["govid"] : []).concat(drives && has.indexOf("license") < 0 ? ["license"] : []);
   }
   /* In, or HR said they do not have them yet. */
   function papersIn(a) { return !missingPapers(a).length || !!str((a || {}).noPapers); }
@@ -402,6 +409,7 @@
       examined: (a.exams || []).some(function (x) { return x && x.score != null && x.score !== ""; }),
       talked: (a.interviews || []).length > 0 || (!!str(first.status).trim() && !/^(scheduled|no.?show|cancel|resched|pending)/i.test(str(first.status).trim())),
       first: (a.interviews || []).length ? "" : str(first.status).trim(),
+      checked: !!str(a.noBackground) || (a.background || []).some(function (x) { return x && str(x.company).trim(); }),
       judged: !!a.hrVerdict, final: /^(for )?final interview$/i.test(str(a.stage)),
       finished: (a.interviews || []).some(function (x) { return x && /^final/i.test(str(x.type)); }),
     };
@@ -447,6 +455,7 @@
     if (CLOSED.test(str(a.stage))) return { k: "none", t: "Open", say: "This applicant is " + str(a.stage).toLowerCase() + ". There is nothing to do." };
     if (p.mark) return { k: "mark", id: p.mark.id, t: "Mark the exam", say: "The applicant typed some exam answers. Give each one its points." };
     if (p.finished) return { k: "decide", t: "Decide", say: "The final interview is finished. Open the applicant to hire, or to change the stage." };
+    if (p.judged && p.final && !p.checked && !p.room.open) return { k: "bg", t: "Background check", say: "Call a past employer and write what they said, before the final interview." };
     if (p.judged && p.final) return { k: "final", t: "Final interview", say: "Everything is ready. Press this when the applicant is in front of the one who decides." };
     if (p.judged) return { k: "rec", t: "Recommend", say: "You already have a recommendation on file. Check it, then send the applicant to the final interview." };
     if (/^fail/i.test(p.first)) return { k: "decide", t: "Decide", say: "The initial interview is marked Failed. Open the applicant to change the stage, or change the status on the list if they get another try." };
@@ -583,8 +592,8 @@
     var res = Object.values(S.resources).filter(function (r) { return r.dept === "All" || r.dept === e.dept; }).sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
     var ready = res.filter(function (r) { return r.file; });
     var missing = res.filter(function (r) { return r.required && !r.file; });
-    var keys = ["photo", "govid", "psa", "brgy", "nbi", "med", "drug", "sss", "phic", "hdmf", "tin", "resume", "tor", "certs", "license", "coeemp", "sketch"];
-    var skip = { tor: 1, certs: 1, license: 1, coeemp: 1, nbi: 1 };
+    var keys = ["photo", "govid", "psa", "brgy", "nbi", "med", "drug", "sss", "phic", "hdmf", "tin", "resume", "tor", "certs", "license", "prc", "coeemp", "sketch"];
+    var skip = { tor: 1, certs: 1, license: 1, prc: 1, coeemp: 1, nbi: 1 };
     var name = {};
     DOCS.forEach(function (d) { name[d.k] = d.n; });
     var tick = function (cls, v, label, on) { return '<label style="display:flex;gap:8px;align-items:center;padding:3px 0"><input type="checkbox" class="' + cls + '" value="' + esc(v) + '"' + (on ? " checked" : "") + ">" + esc(label) + "</label>"; };
@@ -865,7 +874,7 @@
 
   var api = {
     VIEW: VIEW, applicantPanel: applicantPanel, attach: attach, boardStep: boardStep, goList: goList, onBoard: onBoard, blankApplicant: blankApplicant, employeePanel: employeePanel, examButton: examButton, examProblem: examProblem, guideFor: guideFor,
-    store: store, fileApplication: fileApplication, fileExam: fileExam, fileInterview: fileInterview, fileReview: fileReview, nextStep: nextStep, heldPapers: heldPapers, missingPapers: missingPapers, samePerson: samePerson, hiredAs: hiredAs, hiredAmong: hiredAmong, onePerPerson: onePerPerson, people: people, papersIn: papersIn, progressOf: progressOf, reviewText: reviewText, interviewCell: interviewCell, onboardDiff: onboardDiff, onboardLinks: onboardLinks, resourceButton: resourceButton, sameAs: sameAs, state: st,
+    store: store, fileApplication: fileApplication, fileExam: fileExam, fileInterview: fileInterview, fileReview: fileReview, nextStep: nextStep, heldPapers: heldPapers, missingPapers: missingPapers, askedPapers: askedPapers, samePerson: samePerson, hiredAs: hiredAs, hiredAmong: hiredAmong, onePerPerson: onePerPerson, people: people, papersIn: papersIn, progressOf: progressOf, reviewText: reviewText, interviewCell: interviewCell, onboardDiff: onboardDiff, onboardLinks: onboardLinks, resourceButton: resourceButton, sameAs: sameAs, state: st,
   };
   return api;
 });

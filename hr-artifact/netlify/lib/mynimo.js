@@ -54,6 +54,7 @@ function docOf(name) {
   if (has(/ nbi /)) return "nbi";
   if (has(/ (brgy|barangay|police) /)) return "brgy";
   if (has(/ driver ?s? license | drivers license /)) return "license";
+  if (has(/ prc /) && !has(/ (certificate|cert) /)) return "prc";
   if (has(/ (valid|national|government|phil ?sys) id /)) return "govid";
   if (has(/ (tor|transcript|diploma) /)) return "tor";
   if (has(/ (birth|psa) /)) return "psa";

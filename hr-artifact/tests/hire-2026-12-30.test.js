@@ -500,7 +500,7 @@ test("HR is told one next step at a time", () => {
   assert.equal(k({ stage: "Applied" }, [{ ...done("exam"), toMark: true, id: "h" }]), "mark");
   assert.equal(k({ stage: "Applied" }, [done("apply")]), "talk");
   assert.equal(k({ stage: "Interview", interviews: [{ type: "Initial Interview" }] }), "rec");
-  assert.equal(k({ stage: "Final Interview", hrVerdict: "Recommend", interviews: [{}] }), "final");
+  assert.equal(k({ stage: "Final Interview", hrVerdict: "Recommend", interviews: [{}] }), "bg");
   assert.equal(k({ stage: "Final Interview", hrVerdict: "Recommend", interviews: [{ type: "Final" }] }), "decide");
   assert.equal(k({ stage: "Rejected" }), "none");
   assert.equal(k({ stage: "Interview", initialInterview: { status: "Failed" } }), "decide");
