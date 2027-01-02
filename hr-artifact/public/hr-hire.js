@@ -267,7 +267,7 @@
     var w = waiting(), live = st.links.filter(function (l) { return l.url; }), old = st.links.filter(function (l) { return !l.url && w.indexOf(l) < 0; }).slice(0, 60);
     var sec = function (t, h) { return '<div class="sect-h"><h2>' + t + '</h2><span class="rule"></span></div>' + h; };
     var card = function (h, none) { return '<div class="card">' + (h || '<div class="empty">' + none + "</div>") + "</div>"; };
-    return errorNote() + '<div class="row" style="margin-bottom:14px"><button type="button" class="btn pri" data-hh="new-apply">New applicant: send the bio-data</button><button type="button" class="btn" data-hh="reload">Refresh</button></div>'
+    return errorNote() + '<div class="row" style="margin-bottom:14px"><button type="button" class="btn pri" data-hh="new-apply">New applicant: send the bio-data</button><button type="button" class="btn" data-hh="committee">Open the hiring page</button><button type="button" class="btn" data-hh="reload">Refresh</button></div>'
       + '<div class="note">Send a form as a link, or show its QR and scan it with the office iPad. Everything else for an applicant starts from the <b>Next</b> button on their row under Recruitment, Initial interviews. Onboarding starts from the employee’s 201, Onboarding tab.</div>'
       + sec("For final interview", card(finals(), "Nobody is waiting for a final interview.")) + sec("Needs you", card(table(w, true), st.loaded ? "Nothing to check." : "Loading…")) + sec("Sent, not finished", card(table(live, true), "No open links.")) + sec("Finished and closed", card(table(old, true), "None yet."));
   }
@@ -418,7 +418,7 @@
     if (!saved) return h + '<div class="note">Save this applicant first. Then you can send the bio-data, the exam and the interview questions in one link.</div>';
     var n = nextStep(saved, linksFor(a.id)), id = 'data-ref="' + esc(a.id) + '"';
     return h + errorNote() + '<div class="row" style="align-items:center;gap:14px;flex-wrap:wrap">' + (/^\/\.netlify\/functions\/files\?/.test(str(a.photoLink)) ? '<img alt="Photo of the applicant" src="' + esc(a.photoLink) + '" style="width:84px;height:84px;object-fit:cover;border-radius:8px;border:1px solid var(--line2,#ccc)">' : "")
-      + '<div style="flex:1;min-width:220px"><b>Next: ' + esc(n.t) + '.</b><div class="hint">' + esc(n.say) + '</div></div><button type="button" class="btn pri" data-hh="talk" ' + id + ">Open the hiring steps</button></div>"
+      + '<div style="flex:1;min-width:220px"><b>Next: ' + esc(n.t) + '.</b><div class="hint">' + esc(n.say) + '</div></div><button type="button" class="btn pri" data-hh="talk" ' + id + ">Open the hiring steps</button>" + '<button type="button" class="btn" data-hh="committee" ' + id + ">Open on the hiring page</button></div>"
       + '<div class="row" style="flex-wrap:wrap;gap:8px">' + guidePick(a) + '<button type="button" class="btn sm" data-hh="interview" ' + id + ">Send to an interviewer</button></div>"
       + '<div class="hint">Save your changes here before you open the steps. Finished forms are filed by themselves once this window is closed.</div>' + table(linksFor(a.id), false);
   }
@@ -728,6 +728,18 @@
       w.location.replace(out.url);
     }).catch(function (err) { if (w) w.close(); t.disabled = false; toast(err.message, "err"); });
   }
+  /* The hiring committee's page on the second site, for whoever is signed in here. */
+  function committee(ref, t) {
+    var w = window.open("", "_blank");
+    t.disabled = true;
+    post("/.netlify/functions/committee", { action: "door" }).then(function (out) {
+      t.disabled = false;
+      var url = out.url + (ref ? "&a=" + encodeURIComponent(ref) : "");
+      if (!w) { window.location.href = url; return; }
+      w.opener = null;
+      w.location.replace(url);
+    }).catch(function (err) { if (w) w.close(); t.disabled = false; toast(err.message, "err"); });
+  }
   function keep(l) { st.links = [l].concat(st.links.filter(function (x) { return x.id !== l.id; })); }
   function interviewNow(ref, guideId, t, back, type) {
     enterRoom(function () {
@@ -757,7 +769,8 @@
     var a = t.dataset.hh, ref = t.dataset.ref, l = st.links.filter(function (x) { return x.id === t.dataset.id; })[0];
     /* back to the window the press came from */
     var back = ref ? (el("a-name") ? function () { window.appEditor(ref); } : function () { talkModal(S.applicants[ref]); }) : null;
-    if (a === "new-apply") make({ kind: "apply" });
+    if (a === "committee") committee(ref, t);
+    else if (a === "new-apply") make({ kind: "apply" });
     else if (a === "reload") refresh().then(redraw);
     else if (a === "packet") sendPacket(ref, back, t);
     else if (a === "final") interviewNow(ref, finalGuide(S.applicants[ref]), t, modalOpen() ? back : redraw, "Final");
@@ -810,7 +823,7 @@
 
   var api = {
     VIEW: VIEW, applicantPanel: applicantPanel, attach: attach, blankApplicant: blankApplicant, employeePanel: employeePanel, examButton: examButton, examProblem: examProblem, guideFor: guideFor,
-    fileApplication: fileApplication, fileExam: fileExam, fileInterview: fileInterview, fileReview: fileReview, nextStep: nextStep, reviewText: reviewText, fileWritten: fileWritten, interviewCell: interviewCell, onboardDiff: onboardDiff, onboardLinks: onboardLinks, resourceButton: resourceButton, sameAs: sameAs, state: st,
+    fileApplication: fileApplication, fileExam: fileExam, fileInterview: fileInterview, fileReview: fileReview, nextStep: nextStep, progressOf: progressOf, reviewText: reviewText, fileWritten: fileWritten, interviewCell: interviewCell, onboardDiff: onboardDiff, onboardLinks: onboardLinks, resourceButton: resourceButton, sameAs: sameAs, state: st,
   };
   return api;
 });

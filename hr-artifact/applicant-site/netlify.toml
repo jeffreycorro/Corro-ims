@@ -42,6 +42,18 @@
   status = 200
   force = true
 
+# The hiring committee, on a pass from the staff page or the HR portal (2027-01-02).
+[[redirects]]
+  from = "/committee"
+  to = "/committee.html"
+  status = 200
+
+[[redirects]]
+  from = "/api/committee"
+  to = "https://corcondev-hr.netlify.app/.netlify/functions/committee"
+  status = 200
+  force = true
+
 # A presentation, slides only (its link decides what opens).
 [[redirects]]
   from = "/present"

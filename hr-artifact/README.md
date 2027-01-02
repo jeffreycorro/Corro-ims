@@ -336,6 +336,17 @@ hr-artifact/
 - **Final interview**: uses an interview script with "final" in its title when there is one, or else `FINAL_GUIDE` (six general questions).
 - A retake is a second exam link; both papers stay on the applicant.
 
+## Hiring committee's page (2027-01-02)
+
+Jeffrey asked for the Applicant window's data and choices on the second HR site, for the hiring committee, "very easy step by step" and "with proper tiles on their status". `/committee` there (`public/committee.html`, `netlify/functions/committee.js`, `netlify/lib/committee.js`).
+
+- **Tiles** are the six steps (send the link, answering, interview, recommend, final interview, decide), then To hire, Follow up, On hold, Older applicants (no movement for 60 days) and Closed. The step is `nextStep` in `hr-hire.js`, the same rule as in the HR portal. An applicant's page has one Next button for the step they are on.
+- **Who gets in:** HR ticks Hiring committee under Staff Training, Sign-in cards (kept in `docs` `meta/hiringCommittee`, no SQL needed). The member signs in on `/staff` with employee number and PIN and presses Open hiring. HR staff are always members. Jeffrey and HR can also press Open the hiring page under Paperless Hiring, or on an applicant. Every call checks again that the person still works here, is still ticked and has the same PIN. Claude's view-only sign-in does not open it.
+- **Every member can do every step**, decide included; the name is kept with each change (Who changed what). Hire sets the stage Offer. Making the 201, deleting an applicant and a role's rate range stay in the HR portal.
+- **Finished links are filed by this page too**, by the same functions as the HR portal, so nobody has to open the portal. Filing twice puts one record, by link id.
+- **Two places now write applicants.** The portal saves a whole applicant at once. Each change made here is logged in `desk.log`, and `db.js` puts it back (`keep`) when an older copy is saved over it, unless HR typed something else in that box. Another function that writes `applicants` should go through `stamp`, or an open HR screen will undo it.
+- The AI comment is asked again only when something new came in.
+
 ## Dashboard: HR's day (2026-12-30)
 
 `public/hr-home.js` draws the top of the Dashboard: payroll, leave, final approval, contracts ending, hiring, people starting and missing 201 papers. It wraps `viewDash`, so a new `index.html` export keeps it; the older tiles and findings stay below it.
