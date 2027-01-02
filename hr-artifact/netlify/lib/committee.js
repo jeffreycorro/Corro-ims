@@ -24,7 +24,8 @@ const MEMBERS = "hiringCommittee"; /* docs meta/hiringCommittee {ids} */
 const STAGES = ["Applied", "Screening", "Shortlisted", "On Hold", "Written Exam", "Interview", "Background Check", "Final Interview", "Offer", "Hired", "Rejected"];
 const SOURCES = ["Walk-in", "Email", "Referral", "Facebook / Online", "JobStreet", "PESO / LGU", "School", "Agency"]; /* appEditor in index.html */
 const TILES = [
-  { k: "send", t: "Send the link", d: "Bio-data, exam and questions in one link" },
+  { k: "papers", t: "Add their papers", d: "HR adds the resume and papers they gave" },
+  { k: "send", t: "Send the link", d: "Bio-data and exam in one link" },
   { k: "answer", t: "Answering", d: "Waiting for the applicant, or an exam to mark" },
   { k: "interview", t: "Interview", d: "Answers are in. Interview them" },
   { k: "rec", t: "Recommend", d: "Interviewed. Write the recommendation" },
@@ -37,6 +38,7 @@ const TILES = [
   { k: "closed", t: "Closed", d: "Hired, not hired or archived" },
 ];
 const NEXT = {
+  papers: ["Add their papers", "Scan or photograph the resume and other papers they gave, and add them. The bio-data comes after."],
   send: ["Send the link", "Send one link. The applicant does the bio-data with a photo, then the exam."],
   wait: ["Show the link", "The applicant is still answering. Show the QR again, or interview now if they are already here."],
   mark: ["Mark the exam", "The applicant typed some exam answers. Give each one its points."],
@@ -55,7 +57,7 @@ const NEXT = {
 };
 const OLD_MS = 60 * 86400000;
 const LOG_MAX = 40;
-const STEPS = ["send", "answer", "interview", "rec", "final", "decide"];
+const STEPS = ["papers", "send", "answer", "interview", "rec", "final", "decide"];
 /* What the page may change directly, with the longest text each may hold. */
 const EDIT = { name: 160, roleId: 60, stage: 40, appliedOn: 10, source: 60, expected: 120, mobile: 40, email: 160 };
 const OPINIONS = ["Hire", "Not sure", "Do not hire"];
@@ -161,8 +163,12 @@ function attachPatch(a, body, today) {
   const row = Object.assign({ expiry: "" }, was, { s: "on", link: was.link || url, filed: was.filed || today, links: links.concat([{ url: url, title: PAPERS[k] + ": " + line(body.title, 100), on: today }]) });
   const n = Object.assign({}, a, { docs: Object.assign({}, a.docs, { [k]: row }) });
   if (k === "resume" && !str(a.resumeLink)) n.resumeLink = url;
+  if (k === "photo" && !str(a.photoLink) && /\.(jpe?g|png|webp)$/i.test(str(body.path))) n.photoLink = url;
   return { status: 200, next: n };
 }
+
+/* They applied with nothing in hand. */
+function noPapersPatch(a, by, today) { return { status: 200, next: Object.assign({}, a, { noPapers: line(by, 120) + ", " + today }) }; }
 
 /* What the boxes on the page may change. */
 function editPatch(a, set, roles) {
@@ -252,4 +258,4 @@ function choicesFor(a, role, all) {
   return { exams: all.filter(sittable).map(name).sort(abc), exam: examFor(a, role, all), own: ((role || {}).examIds || []).some(function (id) { return all.some(function (x) { return x.id === id && sittable(x); }); }), guides: guides.map(name).sort(abc), guide: page.guideFor(a, role || {}, guides), test: role ? (a.examWaived ? "waived" : testNeeded(role) ? "needed" : "no") : "" };
 }
 
-module.exports = { MEMBERS, NEXT, OPINIONS, PAPERS, attachPatch, SOURCES, STAGES, STEPS, TILES, choicesFor, decidePatch, editPatch, finalGuide, isMember, keep, meetPatch, newPass, placeOf, readPass, recPatch, rowOf, sayPatch, setMember, stamp, twins };
+module.exports = { MEMBERS, NEXT, OPINIONS, PAPERS, attachPatch, SOURCES, STAGES, STEPS, TILES, choicesFor, decidePatch, editPatch, finalGuide, isMember, keep, meetPatch, newPass, noPapersPatch, placeOf, readPass, recPatch, rowOf, sayPatch, setMember, stamp, twins };

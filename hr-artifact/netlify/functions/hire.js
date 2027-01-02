@@ -28,6 +28,7 @@ const supabase = require("../lib/supabase");
 const storage = require("../lib/supabase-storage");
 const docSign = require("../lib/doc-sign");
 const lib = require("../lib/hire");
+const page = require("../../public/hr-hire.js");
 const { recordHtml } = require("../lib/hire-record");
 const review = require("../lib/hire-review");
 
@@ -117,7 +118,9 @@ function makeHandler(deps) {
       /* the form still opens if the steps cannot be read */
       try { steps = lib.stepsOf(await person(row), row, now(), function (r) { return lib.linkOf(r, originOf(event), secret); }); } catch (e) { steps = []; }
     }
-    const out = lib.viewOf(row, now(), steps);
+    let held = null;
+    if (row && row.kind === "apply" && row.ref_id && row.status !== "Done") held = lib.onFile(await store.doc("applicants", row.ref_id));
+    const out = lib.viewOf(row, now(), steps, held);
     if (out.status !== 200) return no(out);
     if (!row.opened_at && row.status === "Open") await store.patch(row, { opened_at: now().toISOString() });
     return json(200, await withUrls(out.body));
@@ -274,6 +277,7 @@ function makeHandler(deps) {
     const meta = { ip: docSign.clientIp(h), userAgent: h["user-agent"] || h["User-Agent"] || "", hr: who ? who.email || who.sub || "HR" : "" };
     for (let i = 0; i < 2; i += 1) {
       const row = await (find || byToken)(body);
+      if (row && row.kind === "apply" && row.ref_id && row.status !== "Done") meta.photo = lib.onFile(await store.doc("applicants", row.ref_id)).photo;
       const out = lib.submitPatch(row, body, meta, now());
       if (out.status !== 200) return no(out);
       if (await store.patch(row, out.patch)) return json(200, { ok: true });
@@ -281,6 +285,9 @@ function makeHandler(deps) {
     return busy();
   }
 
+  /* Jeffrey, 2 Jan 2027: "when filling up bio-data , the submitted docs of that
+     applicant should already be uploaded first by hr". */
+  function papersFirst() { return json(409, { code: "papers_first", error: "Add the papers this applicant gave first, or say they brought none. Then send the bio-data." }); }
   async function create(body, who, event) {
     const kind = String(body.kind || "");
     const src = {};
@@ -292,6 +299,7 @@ function makeHandler(deps) {
       src.applicant = await store.doc("applicants", body.refId);
       if (!src.applicant) return json(404, { code: "not_found", error: "Save the applicant first, then make the link." });
     }
+    if (kind === "apply" && src.applicant && !page.papersIn(src.applicant)) return papersFirst();
     if (kind === "exam") src.exam = await store.doc("exams", body.examId);
     if (kind === "interview") src.guide = body.guideId === lib.FINAL_GUIDE.id ? lib.FINAL_GUIDE : await store.doc("exams", body.guideId);
     if (kind === "interview" && body.room === true && body.refId) {
@@ -311,6 +319,7 @@ function makeHandler(deps) {
     const a = body.refId ? await store.doc("applicants", body.refId) : null;
     if (!a) return json(404, { code: "not_found", error: "Save the applicant first, then make the link." });
     const want = [];
+    if (body.apply === true && !page.papersIn(a)) return papersFirst();
     if (body.apply === true) want.push({ input: { kind: "apply" }, src: { applicant: a }, same: function (r) { return r.kind === "apply"; } });
     if (body.examId) want.push({ input: { kind: "exam" }, src: { applicant: a, exam: await store.doc("exams", body.examId) }, same: function (r) { return r.kind === "exam" && r.payload.examId === String(body.examId); } });
     if (!want.length) return json(400, { code: "bad_request", error: "Tick at least one." });

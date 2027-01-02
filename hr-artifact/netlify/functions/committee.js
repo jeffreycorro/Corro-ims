@@ -211,7 +211,7 @@ function makeHandler(deps) {
     const last = (a.interviews || []).slice(-1)[0] || {}, first = a.initialInterview || {};
     return json(200, {
       ok: true, me: who.name, id: a.id, tile: at.tile, k: at.k, link: at.id || "", next: lib.NEXT[at.k],
-      steps: { send: !!(p.apply.done || p.talked || p.judged), answer: !!((p.apply.done && (p.exam.done || p.examined) && !p.mark) || p.talked || p.judged), interview: p.talked, rec: p.judged, final: p.finished, decide: /^(offer|hired|rejected)$/i.test(str(a.stage)) },
+      steps: { papers: page.papersIn(a), send: !!(p.apply.done || p.talked || p.judged), answer: !!((p.apply.done && (p.exam.done || p.examined) && !p.mark) || p.talked || p.judged), interview: p.talked, rec: p.judged, final: p.finished, decide: /^(offer|hired|rejected)$/i.test(str(a.stage)) },
       board: at.tile === "offer" ? at.k : a.hiredEmpId && (a.decision || {}).how === "hire" ? page.boardStep(a, mine).k : "",
       part: { apply: !!p.apply.done, exam: !!p.exam.done || p.examined },
       f: { name: str(a.name), roleId: str(a.roleId), position: str(a.position), stage: str(a.stage) || "Applied", appliedOn: str(a.appliedOn).slice(0, 10), source: str(a.source), expected: str(a.expected), mobile: str(a.mobile), email: str(a.email), hired: /^hired$/i.test(str(a.stage)) },
@@ -303,6 +303,7 @@ function makeHandler(deps) {
     if (action === "review") return read(who, body);
     if (action === "upload") return upload(body);
     if (action === "attach") return attachPaper(body, by);
+    if (action === "nopapers") return change(id, by, function (a) { return lib.noPapersPatch(a, by, today()); });
     if (action === "save") { const roles = await store.roles(); return change(id, by, function (a) { return lib.editPatch(a, body.set, roles); }); }
     if (action === "rec") return change(id, by, function (a) { return lib.recPatch(a, body, by, today()); });
     if (action === "decide") return change(id, by, function (a) { return lib.decidePatch(a, body, by, today()); });

@@ -273,7 +273,7 @@
     var w = waiting(), live = st.links.filter(function (l) { return l.url; }), old = st.links.filter(function (l) { return !l.url && w.indexOf(l) < 0; }).slice(0, 60);
     var sec = function (t, h) { return '<div class="sect-h"><h2>' + t + '</h2><span class="rule"></span></div>' + h; };
     var card = function (h, none) { return '<div class="card">' + (h || '<div class="empty">' + none + "</div>") + "</div>"; };
-    return errorNote() + '<div class="row" style="margin-bottom:14px"><button type="button" class="btn pri" data-hh="new-apply">New applicant: send the bio-data</button><button type="button" class="btn" data-hh="committee">Open the Hiring Committee page</button><button type="button" class="btn" data-hh="screens">Screens</button><button type="button" class="btn" data-hh="reload">Refresh</button></div>'
+    return errorNote() + '<div class="row" style="margin-bottom:14px"><button type="button" class="btn pri" data-hh="new-apply">Add an applicant</button><button type="button" class="btn" data-hh="committee">Open the Hiring Committee page</button><button type="button" class="btn" data-hh="screens">Screens</button><button type="button" class="btn" data-hh="reload">Refresh</button></div>'
       + '<div class="note">Send a form as a link, or show its QR and scan it with the office iPad. Interviews, recommendations and decisions are on the Hiring Committee page; the <b>Next</b> button on a row under Recruitment opens the person there. Onboarding starts from the employee’s 201, Onboarding tab.</div>'
       + sec("Go signal: start the onboarding", card(goTable(), "Nobody has a go signal waiting."))
       + sec("For final interview", card(finals(), "Nobody is waiting for a final interview.")) + sec("Needs you", card(table(w, true), st.loaded ? "Nothing to check." : "Loading…")) + sec("Sent, not finished", card(table(live, true), "No open links.")) + sec("Finished and closed", card(table(old, true), "None yet."));
@@ -299,6 +299,17 @@
 
   var CLOSED = /^(hired|rejected|archived)$/i;
   /* Where the applicant is: what came in, what is out, who spoke to them. */
+  /* The papers a person brought when they applied: what HR scanned in, or the
+     resume that came by email. HR's own papers about them do not count. */
+  var OURS = ["initint", "iqtest", "reqcheck", "recoletter"];
+  function heldPapers(a) {
+    var d = a && a.docs && typeof a.docs === "object" ? a.docs : {};
+    var has = Object.keys(d).filter(function (k) { var v = d[k] || {}; return OURS.indexOf(k) < 0 && (!!v.link || (Array.isArray(v.links) && v.links.length > 0)); });
+    if (str((a || {}).resumeLink).trim() && has.indexOf("resume") < 0) has.unshift("resume");
+    return has;
+  }
+  /* Or HR said they brought none. */
+  function papersIn(a) { return heldPapers(a).length > 0 || !!str((a || {}).noPapers) || (Array.isArray((a || {}).linkedDocs) && a.linkedDocs.length > 0); }
   function progressOf(a, links) {
     var has = function (f) { return links.filter(f); };
     var part = function (is) { return { done: has(function (l) { return is(l) && l.status === "Done"; })[0] || null, open: has(function (l) { return is(l) && !!l.url; })[0] || null }; };
@@ -361,6 +372,7 @@
     if (p.talked) return { k: "rec", t: "Recommend", say: "The interview is done. Write your recommendation. What the interviewer said is filled in for you." };
     if (p.room.open) return { k: "enter", id: p.room.open.id, t: "Continue the interview", say: "You started an interview. Go back to it. What you typed is saved." };
     if (out) return { k: "wait", id: out.id, t: "Show the link", say: "The applicant is still answering: " + kindOf(out).toLowerCase() + ". Show the QR again, or interview now if they are here." };
+    if (!p.apply.done && !p.exam.done && !papersIn(a)) return { k: "papers", t: "Add their papers", say: "Scan or photograph the resume and other papers they gave, and add them. The bio-data comes after." };
     if (!p.apply.done && !p.exam.done) return { k: "send", t: "Send the link", say: "Send one link. The applicant does the bio-data with a photo, then the exam." };
     return { k: "talk", t: "Interview now", say: "The bio-data and scores are in. They show beside the questions on the Hiring Committee page." };
   }
@@ -698,12 +710,12 @@
   /* ---- clicks ---- */
 
   /* The hiring committee's page on the second site, for whoever is signed in here. */
-  function committee(ref, t) {
+  function committee(ref, t, more) {
     var w = window.open("", "_blank");
     t.disabled = true;
     post("/.netlify/functions/committee", { action: "door" }).then(function (out) {
       t.disabled = false;
-      var url = out.url + (ref ? "&a=" + encodeURIComponent(ref) : "");
+      var url = out.url + (ref ? "&a=" + encodeURIComponent(ref) : "") + (more || "");
       if (!w) { window.location.href = url; return; }
       w.opener = null;
       w.location.replace(url);
@@ -713,7 +725,7 @@
   function onClick(t) {
     var a = t.dataset.hh, ref = t.dataset.ref, l = st.links.filter(function (x) { return x.id === t.dataset.id; })[0];
     if (a === "committee") committee(ref, t);
-    else if (a === "new-apply") make({ kind: "apply" });
+    else if (a === "new-apply") committee("", t, "&add=1"); /* the person, then their papers, then the bio-data */
     else if (a === "reload") refresh().then(redraw);
     else if (a === "openapp") window.appEditor(ref);
     else if (a === "board") boardModal(S.applicants[ref]);
@@ -768,7 +780,7 @@
 
   var api = {
     VIEW: VIEW, applicantPanel: applicantPanel, attach: attach, boardStep: boardStep, goList: goList, onBoard: onBoard, blankApplicant: blankApplicant, employeePanel: employeePanel, examButton: examButton, examProblem: examProblem, guideFor: guideFor,
-    store: store, fileApplication: fileApplication, fileExam: fileExam, fileInterview: fileInterview, fileReview: fileReview, nextStep: nextStep, progressOf: progressOf, reviewText: reviewText, interviewCell: interviewCell, onboardDiff: onboardDiff, onboardLinks: onboardLinks, resourceButton: resourceButton, sameAs: sameAs, state: st,
+    store: store, fileApplication: fileApplication, fileExam: fileExam, fileInterview: fileInterview, fileReview: fileReview, nextStep: nextStep, heldPapers: heldPapers, papersIn: papersIn, progressOf: progressOf, reviewText: reviewText, interviewCell: interviewCell, onboardDiff: onboardDiff, onboardLinks: onboardLinks, resourceButton: resourceButton, sameAs: sameAs, state: st,
   };
   return api;
 });

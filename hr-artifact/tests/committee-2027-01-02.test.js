@@ -87,7 +87,8 @@ test("the HR portal's door is for HR, and works once it is changed for a pass", 
 test("each applicant is on the tile of the next step", () => {
   const now = new Date("2027-01-02T01:00:00Z"), on = "2026-12-30", link = (x) => ({ createdAt: "2027-01-01T00:00:00Z", status: "Open", url: "u", kind: "apply", by: "", id: "h", ...x });
   const at = (a, l) => lib.placeOf({ appliedOn: on, ...a }, l || [], now).tile;
-  assert.equal(at({}), "send");
+  assert.equal(at({}), "papers");
+  assert.equal(at({ resumeLink: "u" }), "send");
   assert.equal(at({}, [link()]), "answer");
   assert.equal(at({}, [link({ status: "Done", url: "", kind: "exam", toMark: true })]), "answer");
   assert.equal(at({}, [link({ status: "Done", url: "" })]), "interview");
@@ -113,6 +114,10 @@ test("each applicant is on the tile of the next step", () => {
 
 test("a finished form is filed without the HR portal, and the exam waits for its marks", async () => {
   const w = world();
+  assert.equal((await w.post("send", { id: "a1", apply: true })).body.code, "papers_first");
+  assert.equal((await w.post("nopapers", { id: "a1" })).status, 200);
+  assert.match(w.a("a1").noPapers, /, 20/);
+  assert.equal((await w.post("one", { id: "a1" })).body.tile, "send");
   const sent = await w.post("send", { id: "a1", apply: true, examId: "x1", guideId: "g1" });
   assert.deepEqual(sent.body.links.map((l) => l.kind), ["apply", "exam"], "never the interview questions");
   const done = (kind, result) => { const r = w.rows.find((x) => x.kind === kind); Object.assign(r, { status: "Done", done_at: w.at.toISOString(), result }); return r; };
@@ -189,7 +194,7 @@ test("a new interview date keeps the old one and restarts the step", async () =>
   assert.equal((await w.post("meet", { id: "a1", at: "2030-01-01T09:00", reason: "Sick" })).status, 200);
   const iv = w.a("a1").initialInterview;
   assert.deepEqual([iv.status, iv.originalAt, iv.reschedules[0].reason], ["Rescheduled", "2026-12-30T09:00", "Sick"]);
-  assert.equal((await w.post("one", { id: "a1" })).body.tile, "send");
+  assert.equal((await w.post("one", { id: "a1" })).body.tile, "papers");
 });
 
 test("an HR screen left open cannot undo what the committee did", () => {

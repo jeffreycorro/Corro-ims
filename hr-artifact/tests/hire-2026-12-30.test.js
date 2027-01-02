@@ -19,7 +19,7 @@ const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(4
 function world() {
   const w = { rows: [], files: {}, at: new Date("2026-12-30T01:00:00Z"), who: HR };
   const docs = {
-    applicants: { a1: { id: "a1", name: "Reyes, Ana", position: "Mason", roleId: "r1" } },
+    applicants: { a1: { id: "a1", name: "Reyes, Ana", position: "Mason", roleId: "r1", noPapers: "HR One, 2026-12-30" } },
     employees: { e1: { id: "e1", name: "Cruz, Ben", empNo: "9001", position: "Driver", mobile: "09170000000", docs: {} } },
     exams: {
       x1: { id: "x1", kind: "exam", title: "Aptitude", timeMin: 10, passing: 2, items: [{ q: "1+1", opts: ["1", "2"], a: 1, c: "Math" }, { q: "2+2", opts: ["4", "5"], a: 0, c: "Math" }], written: [{ q: "Why?", model: "SECRET-MODEL", pts: 5 }] },
@@ -142,8 +142,8 @@ test("the bio-data asks no age or birth date, and needs consent and a signature"
   assert.equal((await send({ privacy: false })).status, 400);
   assert.equal((await send({ signature: "" })).status, 400);
   assert.equal((await send({ draft: { form: { ...form, position: "" } } })).status, 400);
-  assert.equal((await w.post({ action: "upload", token: l.token, key: "resume", name: "cv.jpg", data: JPG })).status, 200);
-  assert.equal((await w.post({ action: "upload", token: l.token, key: "resume", name: "x.exe", data: Buffer.from("MZ-not-a-photo").toString("base64") })).status, 400);
+  assert.equal((await w.post({ action: "upload", token: l.token, key: "resume", name: "cv.jpg", data: JPG })).status, 400, "applicants do not add papers");
+  assert.equal((await w.post({ action: "upload", token: l.token, key: "photo", name: "x.exe", data: Buffer.from("MZ-not-a-photo").toString("base64") })).status, 400);
   assert.match((await send({})).body.error, /photo/, "no bio-data without a photo");
   assert.equal((await photo(w, l, Buffer.from("%PDF-1.4 not a face").toString("base64"))).status, 400);
   assert.equal((await photo(w, l)).status, 200);
@@ -156,7 +156,6 @@ test("the bio-data asks no age or birth date, and needs consent and a signature"
   assert.equal(got.result.form.age, undefined);
   const a = page.fileApplication(page.blankApplicant("a_" + l.id, "2026-12-30"), got);
   assert.equal(a.name, "Lim, Cara");
-  assert.match(a.resumeLink, /files\?path=hire%2F/);
   assert.match(a.photoLink, /files\?path=hire%2F.*photo-/);
   assert.equal(page.fileApplication({ name: "Typed by HR" }, got).name, "Typed by HR");
   assert.equal(page.sameAs(a, [{ id: "old", name: "Cara Lim" }]).id, "old");
@@ -286,6 +285,23 @@ test("live links all open on the second HR site, the interviews too", async () =
   } finally { if (was == null) delete process.env.URL; else process.env.URL = was; }
 });
 
+
+test("HR adds the papers first; the applicant's page asks for none and uses a photo HR has", async () => {
+  const w = world(), a = w.docs.applicants.a1;
+  a.noPapers = "";
+  for (const b of [{ action: "packet", refId: "a1", apply: true }, { action: "create", kind: "apply", refId: "a1" }]) assert.equal((await w.post(b)).body.code, "papers_first");
+  assert.equal(w.rows.length, 0);
+  Object.assign(a, { resumeLink: "https://drive.google.com/cv", docs: { tor: { s: "on", links: [{ url: "https://drive.google.com/tor" }] } } });
+  const l = await w.make({ kind: "apply", refId: "a1" });
+  const seen = (await w.post({ action: "view", token: l.token })).body;
+  assert.deepEqual(seen.uploads.map((u) => u.k), ["photo"]);
+  assert.deepEqual(seen.onFile, { papers: ["Resume or biodata", "TOR or diploma"], photo: false });
+  const send = () => w.post({ action: "submit", token: l.token, draft: { form: { lastName: "Reyes", firstName: "Ana", mobile: "0917", address: "Lahug", position: "Mason" } }, signedName: "Ana Reyes", signature: SIG, agree: true, privacy: true });
+  assert.match((await send()).body.error, /photo/);
+  a.docs.photo = { link: "/.netlify/functions/files?path=x.jpg" };
+  assert.equal((await w.post({ action: "view", token: l.token })).body.onFile.photo, true);
+  assert.equal((await send()).status, 200);
+});
 
 test("no link shows interview questions, the ones already sent included", async () => {
   const w = world();
@@ -466,7 +482,9 @@ test("a recording is kept only when the applicant agreed, and goes with the inte
 test("HR is told one next step at a time", () => {
   const k = (a, links) => page.nextStep(a, links || []).k;
   const done = (kind, by) => ({ kind, by, status: "Done" });
-  assert.equal(k({ stage: "Applied" }), "send");
+  assert.equal(k({ stage: "Applied" }), "papers");
+  assert.equal(k({ stage: "Applied", docs: { initint: { link: "u" }, tor: { s: "on", links: [] } } }), "papers", "HR's own papers, or a tick without a file, do not count");
+  for (const a of [{ resumeLink: "u" }, { noPapers: "HR" }, { docs: { tor: { links: [{ url: "u" }] } } }]) assert.equal(k({ stage: "Applied", ...a }), "send");
   assert.equal(k({ stage: "Applied", initialInterview: { status: "Scheduled" } }, [{ kind: "apply", status: "Open", url: "u", id: "h" }]), "wait");
   assert.equal(k({ stage: "Applied" }, [{ ...done("exam"), toMark: true, id: "h" }]), "mark");
   assert.equal(k({ stage: "Applied" }, [done("apply")]), "talk");
@@ -476,7 +494,7 @@ test("HR is told one next step at a time", () => {
   assert.equal(k({ stage: "Rejected" }), "none");
   assert.equal(k({ stage: "Interview", initialInterview: { status: "Failed" } }), "decide");
   assert.equal(k({ stage: "Interview", initialInterview: { status: "No-show" } }), "decide");
-  assert.equal(k({ stage: "Interview", initialInterview: { status: "Rescheduled" } }), "send");
+  assert.equal(k({ stage: "Interview", initialInterview: { status: "Rescheduled" }, resumeLink: "u" }), "send");
 });
 
 test("an exam filed on the applicant counts once, also when its link id was lost; a retake still shows", () => {
